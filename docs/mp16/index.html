@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crackdown Recompiled — 16P/6P Lockstep Multiplayer Plan</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge">16P</span>
+      <span>
+        Crackdown Recompiled
+        <span class="brand-sub">Deterministic Lockstep Expansion</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="Documentation pages">
+      <a href="index.html" class="active">Overview &amp; Fork Strategy</a>
+      <a href="phase-1.html">Phase 1: Free-Roam Sandbox</a>
+      <a href="phase-2.html">Phase 2: Shared World &amp; JIP</a>
+      <a href="testing.html">Testing &amp; Verification</a>
+    </nav>
+    <button id="theme-toggle" class="theme-btn" type="button">Light Theme</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="On this page">
+      <div class="toc-title">On This Page</div>
+      <ul class="toc">
+        <li><a href="#executive-summary">Executive Summary</a></li>
+        <li><a href="#decisions">Locked-In Decisions</a></li>
+        <li><a href="#why-2p">Why Shipped Co-op Caps at 2</a></li>
+        <li><a href="#architecture">Target 16P Architecture</a></li>
+        <li><a href="#fork-strategy">Fork &amp; Merge-Back PR Strategy</a></li>
+        <li><a href="#fork-isolation" class="toc-sub">Directory &amp; Hook Isolation</a></li>
+        <li><a href="#pr-slices" class="toc-sub">Upstreamable PR Slices</a></li>
+        <li><a href="#doc-map">Documentation Roadmap</a></li>
+      </ul>
+    </aside>
+
+    <main class="content">
+      <div class="hero">
+        <span class="eyebrow">Architecture &amp; Engineering Plan · TU6 First</span>
+        <h1>Extending Deterministic Lockstep Multiplayer (16 Slots Advertised · 6-Player Validated)</h1>
+        <p>
+          A complete engineering roadmap for expanding Crackdown Recompiled's deterministic lockstep netcode from
+          2 players up to 16 advertised slots (validated and tuned primarily for 6-player PC sessions) by replacing
+          the guest's hardcoded 2-slot sync, input, and player-management layers cleanly in C++ host source.
+        </p>
+        <div class="meta-strip">
+          <span class="meta-pill"><strong>Architecture:</strong> Native C++ Host-Star Lockstep</span>
+          <span class="meta-pill"><strong>Target Build:</strong> Title Update 6 first, Base (TU0) Phase 2</span>
+          <span class="meta-pill"><strong>Primary Test Target:</strong> 2 → 4 → 6 Players</span>
+          <span class="meta-pill"><strong>Streaming Default:</strong> 4 Clustered Focal Points</span>
+          <span class="meta-pill"><strong>Phase 1 Entry:</strong> Lobby-Start + Per-Player Agent Picker</span>
+        </div>
+      </div>
+
+      <section id="executive-summary">
+        <h2>1. Executive Summary</h2>
+        <p>
+          Crackdown's shipped co-op runs on <strong>pure deterministic lockstep</strong>: both consoles run the full
+          simulation independently at 30 FPS from exchanged raw pad inputs and validate world state every tick via a
+          floating-point object checksum (<code>sync_checksum_manager</code>). The PC port already replaces Xbox LIVE
+          services, matchmaking, NAT traversal, and relay framing cleanly without touching gameplay replication.
+        </p>
+        <p>
+          Rather than rewriting the game into a state-replicated mod or applying fragile in-place binary patches to
+          Xbox 360 structs, this plan extends the <strong>deterministic lockstep engine directly in C++ source</strong>
+          using ReXGlue function-entry hooks (<code>CRACKDOWN_BIND</code>). By owning the lockstep core, transport
+          multiplexing, input-provider heap pool, and player registry in C++, we keep the fork clean, testable
+          headlessly, and structured for selective upstream merge-back PRs.
+        </p>
+
+        <div class="grid-4">
+          <div class="card">
+            <div class="stat-value">16 / 6</div>
+            <div class="stat-label">Advertised Max Slots / Primary Test Target</div>
+          </div>
+          <div class="card">
+            <div class="stat-value">108</div>
+            <div class="stat-label">Unique TU6 Two-Player Sites (75+17+20 Audited)</div>
+          </div>
+          <div class="card">
+            <div class="stat-value">15 Pairs</div>
+            <div class="stat-label">Host-Star Topology Links (vs. 120 Full Mesh)</div>
+          </div>
+          <div class="card">
+            <div class="stat-value">4 Bubbles</div>
+            <div class="stat-label">Default Clustered World-Streaming Focal Points</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="decisions">
+        <h2>2. Locked-In Design Decisions</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Decision</th>
+                <th>Technical Rationale</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Multiplayer Model</strong></td>
+                <td><span class="badge badge-p1">Native C++ Lockstep</span></td>
+                <td>Replaces the 872-byte guest <code>coop_session</code> in C++ source via <code>CRACKDOWN_BIND</code>. Preserves full Havok physics, explosions, ragdolls, and vehicle interaction fidelity across all players.</td>
+              </tr>
+              <tr>
+                <td><strong>Player Capacity</strong></td>
+                <td><strong>16 advertised</strong> · <strong>6 tested</strong></td>
+                <td>Protocol, Worker rooms, relay frames, and C++ registries use 16-slot capacity (<code>kMaxParty = 16</code>, <code>uint16_t</code> active masks), while Phase 1 verification focuses on rock-solid 2 → 4 → 6-player PC sessions.</td>
+              </tr>
+              <tr>
+                <td><strong>Platform Budget</strong></td>
+                <td>PC Port (Clean-Room Recomp)</td>
+                <td>No Xbox 360 512 MB hardware ceiling. Only internal fixed-size guest structures (e.g., 2-slot <code>0x82E79778 + 288</code>, static object pools) need software expansion in guest/host heap.</td>
+              </tr>
+              <tr>
+                <td><strong>World Streaming</strong></td>
+                <td><strong>Spatial Bubble Clustering</strong> (default <code>K = 4</code>)</td>
+                <td>Nearby players deterministically merge into shared streaming bubbles, capping active world-streaming focal points at 4 by default (host-configurable) to keep entity/crowd pools and CPU frame time smooth.</td>
+              </tr>
+              <tr>
+                <td><strong>Session Entry</strong></td>
+                <td><strong>Lobby-Start Only</strong> (Phase 1)</td>
+                <td>All players launch from the ImGui lobby with identical seed and roster. Mid-match guest drop-out is handled cleanly via synchronized slot eviction; mid-game join-in-progress (world serialization) moves to Phase 2.</td>
+              </tr>
+              <tr>
+                <td><strong>Agent Appearance</strong></td>
+                <td><strong>Per-Player Preset Picker</strong></td>
+                <td>Each player chooses their own Agent preset in the lobby before launch; all choices are locked into <code>kEvtSessionStart</code> so every peer spawns identical Agent models deterministically.</td>
+              </tr>
+              <tr>
+                <td><strong>Target Builds</strong></td>
+                <td><strong>TU6 First</strong> → Base (TU0) in Phase 2</td>
+                <td>Avoids maintaining parallel guest address tables while prototyping hooks. Once TU6 is proven, offsets are mapped back into <code>config/tu6/address-map.csv</code> and <code>src/guest_bindings_base.cpp</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="why-2p">
+        <h2>3. Technical Baseline: Why Shipped Crackdown Caps at 2 Players</h2>
+        <p>
+          Static analysis of the recompiled TU6 binary (<code>generated/tu6/</code>) shows that although Crackdown's
+          lowest session node pool (<code>sub_824B8AD0</code>, <code>kSessionGlobal</code> at <code>0x82E7B33C</code>)
+          retains a 16-entry allocator from early Arena/Deathmatch prototyping, every layer above it is structurally
+          compiled for two players:
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Transport &amp; Session Gates</h3>
+            <ul>
+              <li><code>sub_82475278</code> (slot count): switches over all 8 multiplayer modes and returns literal <code>2</code>.</li>
+              <li><code>sub_824B9060</code> (<code>members_ready</code>): walks <code>session+700</code> and checks exact equality <code>ready_members == 2</code>.</li>
+              <li><code>sub_824B43A0</code> (host TCP accept): allocates a 327 KiB peer block and overwrites a <strong>single pointer</strong> at <code>server+136</code> (<code>0x82E7B334</code>).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Lockstep Sync Object (<code>0x82E7B344</code>)</h3>
+            <ul>
+              <li>872-byte struct referenced by <strong>188 functions</strong>; no <code>Player[N]</code> loop.</li>
+              <li>Two parallel input queues (<code>+52/+56</code> and <code>+72/+76</code>), two checksum lists (<code>+84/+92</code> and <code>+104/+112</code>), two controller pointers (<code>+124</code>, <code>+128</code>), and two 100-byte history arrays (<code>+621..820</code>).</li>
+              <li>Unrolled two-branch code in <code>sync_ready</code>, <code>sync_advance</code>, and <code>sync_apply</code>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Input Manager (<code>0x82E27CB4</code>)</h3>
+            <ul>
+              <li>23,648-byte struct initialized in <code>sub_8245C358</code> with exactly two network input providers (<code>+15400</code>, <code>+17332</code>, stride 1,932 B) and two state buffer pairs (<code>+3872</code>, <code>+7712</code>).</li>
+              <li><code>sub_82558858</code> + 19 sibling functions branch <code>ctrl == net-&gt;p0-&gt;ctrl ? +15400 : +17332</code>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Player Pointers &amp; Streaming</h3>
+            <ul>
+              <li><code>kNetworkGlobal</code> (<code>0x82E79C44</code>): two hardcoded player fields at <code>+1048</code>/<code>+1052</code> (and <code>+1240</code>/<code>+1244</code>) read across <strong>75 functions</strong>.</li>
+              <li>Adjacent <code>.bss</code> globals: <code>g_pLocalPlayerController</code> (<code>0x82E7B3DC</code>, 371 refs) and <code>g_pRemotePlayerController</code> (<code>0x82E7B3E0</code>, 17 refs).</li>
+              <li>Streaming focal-point table (<code>0x82E79778 + 288</code>, <code>sub_82566D60</code>): fixed <strong>2 × 160 B</strong> array.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture">
+        <h2>4. Target 16-Player Host-Star Lockstep Architecture</h2>
+        <div class="diagram-card">
+          <svg viewBox="0 0 980 430" width="980" height="430" role="img" aria-label="16-Player Host-Star Lockstep Architecture">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#40a6f2"/>
+              </marker>
+            </defs>
+            <!-- Layer boxes -->
+            <rect x="16" y="16" width="948" height="82" rx="10" fill="rgba(64,166,242,0.08)" stroke="#2e4564"/>
+            <text x="32" y="38" fill="#40a6f2" font-size="12" font-weight="700" font-family="sans-serif">LAYER 1 · CLOUDFLARE WORKER &amp; HOST-STAR TRANSPORT (server/crackdown · src/online · src/netplay)</text>
+            <rect x="32" y="48" width="270" height="38" rx="6" fill="#151f2e" stroke="#40a6f2"/>
+            <text x="167" y="71" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">Hub &amp; MatchRoom (MAX_PARTY=16)</text>
+            <rect x="348" y="48" width="280" height="38" rx="6" fill="#151f2e" stroke="#40a6f2"/>
+            <text x="488" y="71" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">Star Topology (15 Host↔Guest Pairs)</text>
+            <rect x="674" y="48" width="274" height="38" rx="6" fill="#151f2e" stroke="#40a6f2"/>
+            <text x="811" y="71" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">LobbyMux (kMaxSlot=16 · UDP / SR Relay)</text>
+            <line x1="302" y1="67" x2="346" y2="67" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+            <line x1="628" y1="67" x2="672" y2="67" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Layer 2 -->
+            <rect x="16" y="122" width="948" height="96" rx="10" fill="rgba(52,211,153,0.07)" stroke="#2e4564"/>
+            <text x="32" y="144" fill="#34d399" font-size="12" font-weight="700" font-family="sans-serif">LAYER 2 · NATIVE C++ 16P LOCKSTEP ENGINE (src/lockstep16/ — replaces 872B guest coop_session)</text>
+            <rect x="32" y="156" width="210" height="48" rx="6" fill="#151f2e" stroke="#34d399"/>
+            <text x="137" y="177" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">Host Input Aggregator</text>
+            <text x="137" y="194" fill="#98aec8" font-size="11" text-anchor="middle" font-family="monospace">15 inputs → 1 MTU bundle</text>
+            <rect x="266" y="156" width="215" height="48" rx="6" fill="#151f2e" stroke="#34d399"/>
+            <text x="373" y="177" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">16-Slot Ring Buffers</text>
+            <text x="373" y="194" fill="#98aec8" font-size="11" text-anchor="middle" font-family="monospace">30 Hz tick · NACK resend</text>
+            <rect x="505" y="156" width="210" height="48" rx="6" fill="#151f2e" stroke="#34d399"/>
+            <text x="610" y="177" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">Synchronized Events</text>
+            <text x="610" y="194" fill="#98aec8" font-size="11" text-anchor="middle" font-family="monospace">Start · Evict · PvP Toggle</text>
+            <rect x="739" y="156" width="209" height="48" rx="6" fill="#151f2e" stroke="#34d399"/>
+            <text x="843" y="177" fill="#e6eef8" font-size="12.5" font-weight="600" text-anchor="middle" font-family="sans-serif">Checksum Verifier</text>
+            <text x="843" y="194" fill="#98aec8" font-size="11" text-anchor="middle" font-family="monospace">0x82C3F4D8 + class dump</text>
+
+            <!-- Vertical arrow Layer 1 -> Layer 2 -->
+            <line x1="811" y1="86" x2="811" y2="120" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+            <line x1="167" y1="120" x2="167" y2="88" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Layer 3 -->
+            <rect x="16" y="242" width="948" height="92" rx="10" fill="rgba(167,139,250,0.08)" stroke="#2e4564"/>
+            <text x="32" y="264" fill="#a78bfa" font-size="12" font-weight="700" font-family="sans-serif">LAYER 3 · TU6 GUEST ENGINE HOOKS (src/mp16/ · CRACKDOWN_BIND in src/guest_bindings_tu6.cpp)</text>
+            <rect x="32" y="276" width="210" height="44" rx="6" fill="#151f2e" stroke="#a78bfa"/>
+            <text x="137" y="295" fill="#e6eef8" font-size="12" font-weight="600" text-anchor="middle" font-family="sans-serif">16-Slot cInputProvider Pool</text>
+            <text x="137" y="311" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">sub_82558858 + 19 sites</text>
+            <rect x="266" y="276" width="215" height="44" rx="6" fill="#151f2e" stroke="#a78bfa"/>
+            <text x="373" y="295" fill="#e6eef8" font-size="12" font-weight="600" text-anchor="middle" font-family="sans-serif">PlayerRegistry16 &amp; Spawner</text>
+            <text x="373" y="311" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">16 Agents · Per-Slot Preset</text>
+            <rect x="505" y="276" width="210" height="44" rx="6" fill="#151f2e" stroke="#a78bfa"/>
+            <text x="610" y="295" fill="#e6eef8" font-size="12" font-weight="600" text-anchor="middle" font-family="sans-serif">4-Bubble Spatial Streaming</text>
+            <text x="610" y="311" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">0x82E79778 + 288 expanded</text>
+            <rect x="739" y="276" width="209" height="44" rx="6" fill="#151f2e" stroke="#a78bfa"/>
+            <text x="843" y="295" fill="#e6eef8" font-size="12" font-weight="600" text-anchor="middle" font-family="sans-serif">Phase 1 &amp; 2 Gameplay Hooks</text>
+            <text x="843" y="311" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">PvP · Vehicles · AI · Orbs</text>
+
+            <line x1="373" y1="218" x2="373" y2="240" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+            <line x1="610" y1="218" x2="610" y2="240" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Layer 4 -->
+            <rect x="16" y="356" width="948" height="60" rx="10" fill="rgba(245,158,11,0.07)" stroke="#2e4564"/>
+            <text x="32" y="376" fill="#f59e0b" font-size="12" font-weight="700" font-family="sans-serif">LAYER 4 · NATIVE IMGUI OVERLAYS (src/mp16/mp16_overlay.* · src/orb_map.cpp)</text>
+            <text x="32" y="400" fill="#e6eef8" font-size="12.5" font-family="sans-serif">
+              16P Lobby &amp; Agent Preset Picker  ·  In-Game Scoreboard &amp; Sync HUD  ·  3D World Nameplates  ·  Minimap &amp; Pause-Map Multi-Player Blips
+            </text>
+            <line x1="373" y1="334" x2="373" y2="354" stroke="#40a6f2" stroke-width="2" marker-end="url(#arrow)"/>
+          </svg>
+          <div class="diagram-caption">Figure 1 — End-to-end 4-layer architecture keeping native 2P intact while replacing the guest lockstep bottleneck in C++ source.</div>
+        </div>
+      </section>
+
+      <section id="fork-strategy">
+        <h2>5. Fork &amp; Upstream Merge-Back PR Strategy</h2>
+        <p>
+          We will develop this work in a <strong>fork of <code>crackdown-xbox360-recompiled</code></strong> with strict
+          module boundaries so upstream updates rebase cleanly and high-value infrastructure improvements can be
+          submitted back as small, self-contained pull requests.
+        </p>
+
+        <h3 id="fork-isolation">Directory &amp; Hook Isolation Rules</h3>
+        <div class="callout ok">
+          <div class="callout-title">Key ReXGlue Hygiene Advantage</div>
+          <p style="margin-bottom:0;">
+            In this repository (see <code>docs/title-update-6.md</code>), function-entry hooks registered via
+            <code>CRACKDOWN_BIND</code> in <code>src/guest_bindings_tu6.cpp</code> do <strong>not</strong> require
+            regenerating <code>generated/tu6/</code>. Only midasm hooks in <code>config/tu6/overrides.toml</code>
+            trigger <code>codegen-tu6.ps1</code>. Keeping Phase 1 strictly on <code>CRACKDOWN_BIND</code> + new
+            directories means near-zero merge conflicts when rebasing on upstream.
+          </p>
+        </div>
+        <ul>
+          <li><strong>New self-contained directories:</strong> Put all new multiplayer engine code in <code>src/lockstep16/</code>, TU6 engine hooks &amp; overlays in <code>src/mp16/</code>, tests in <code>tests/lockstep16/</code>, and planning docs in <code>docs/mp16/</code>.</li>
+          <li><strong>Minimal diffs in upstream-owned files:</strong> Touch existing files (<code>src/guest_hooks.h</code>, <code>src/guest_bindings_tu6.cpp</code>, <code>src/guest_layout.h</code>, <code>src/online_bridge.cpp</code>, <code>src/orb_map.cpp</code>, <code>CMakeLists.txt</code>) only for thin registration points and feature-flagged dispatch.</li>
+          <li><strong>Preserve stock 2-player co-op path:</strong> Gate <code>LockstepEngine16</code> behind session mode / slot count (or an explicit setting) so stock 2P regressions can be A/B tested against our new C++ lockstep engine.</li>
+          <li><strong>Protocol separation:</strong> Bump <code>kOnlineBuild</code> (or advertise a <code>lockstep16</code> capability / dedicated Worker deployment URL during fork development) so fork builds never disrupt production 2-player lobbies.</li>
+        </ul>
+
+        <h3 id="pr-slices">Recommended Upstream Merge-Back PR Slices</h3>
+        <p>When features stabilize in the fork, split merge-back PRs along clean dependency seams:</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>PR Slice</th>
+                <th>Files Touched</th>
+                <th>Upstream Value</th>
+                <th>Conflict Risk</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>PR 1:</strong> Star-Topology &amp; Configurable Room Slots</td>
+                <td class="mono">server/crackdown/src/{protocol,room,hub}.js, src/netplay/relay_frame.h</td>
+                <td>Improves Worker scalability and removes hardcoded 2/4 limits without changing default 2P behavior.</td>
+                <td><span class="badge badge-ok">Low</span></td>
+              </tr>
+              <tr>
+                <td><strong>PR 2:</strong> Enhanced Lockstep Telemetry &amp; Checksum Diffing</td>
+                <td class="mono">src/sync_checksum_dump.h, src/lockstep_monitor.h, tests/</td>
+                <td>Immediately useful to upstream 2P co-op debugging (multi-peer checksum comparison &amp; stall diagnostics).</td>
+                <td><span class="badge badge-ok">Low</span></td>
+              </tr>
+              <tr>
+                <td><strong>PR 3:</strong> Generic Multi-Marker API on Minimap &amp; Pause Map</td>
+                <td class="mono">src/orb_map.{h,cpp}</td>
+                <td>Lets any overlay (orbs, players, custom waypoints) project onto <code>HUD_cMap</code> and <code>XUIFE_S_M_cMap</code> cleanly.</td>
+                <td><span class="badge badge-ok">Low</span></td>
+              </tr>
+              <tr>
+                <td><strong>PR 4:</strong> Native C++ <code>LockstepEngine16</code> &amp; TU6 16P/6P Mode</td>
+                <td class="mono">src/lockstep16/*, src/mp16/*, guest_bindings_tu6.cpp, address-map.csv</td>
+                <td>Core feature PR — cleanly guarded, backed by headless 6P/16P tests and verified TU6 address-map entries.</td>
+                <td><span class="badge badge-warn">Medium</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="doc-map">
+        <h2>6. Documentation Suite</h2>
+        <div class="grid-3">
+          <a class="card card-link" href="phase-1.html">
+            <span class="badge badge-p1">Phase 1 · Achievable Core</span>
+            <h3 style="margin-top:10px;">Phase 1: Free-Roam Sandbox →</h3>
+            <p style="color:var(--text-muted);font-size:13.5px;">
+              Exact specs for Worker star-topology, <code>LockstepEngine16</code> wire protocol, 16-slot
+              <code>cInputProvider</code> pool, 4-bubble spatial streaming clustering, per-player Agent picker, and
+              ImGui HUD/map overlays.
+            </p>
+          </a>
+          <a class="card card-link" href="phase-2.html">
+            <span class="badge badge-p2">Phase 2 · Extensive Deep Dive</span>
+            <h3 style="margin-top:10px;">Phase 2: Shared World, AI &amp; JIP →</h3>
+            <p style="color:var(--text-muted);font-size:13.5px;">
+              Full interactive 108-function TU6 audit table, AI/gang aggro generalization, campaign bosses/orbs/supply
+              points, mid-game JIP world serialization architectures, pool scaling, and Base (TU0) backport guide.
+            </p>
+          </a>
+          <a class="card card-link" href="testing.html">
+            <span class="badge badge-ok">Testing · 2 → 4 → 6 Target</span>
+            <h3 style="margin-top:10px;">Testing &amp; Verification Playbook →</h3>
+            <p style="color:var(--text-muted);font-size:13.5px;">
+              4-tier test pyramid: Worker star-topology tests, headless 6P/16P lossy lockstep harness, local
+              <code>online-instance.ps1</code> 6-player runbook, and <code>type=8</code> desync triage workflow.
+            </p>
+          </a>
+        </div>
+      </section>
+
+      <footer class="doc-footer">
+        <span>Crackdown Recompiled · 16P/6P Deterministic Lockstep Planning Docs</span>
+        <span>Next: <a href="phase-1.html">Phase 1: Free-Roam Sandbox →</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

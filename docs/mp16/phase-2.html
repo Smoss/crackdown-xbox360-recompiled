@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phase 2: Shared World, AI, Missions &amp; JIP — Crackdown 16P/6P Plan</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge">16P</span>
+      <span>
+        Crackdown Recompiled
+        <span class="brand-sub">Deterministic Lockstep Expansion</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="Documentation pages">
+      <a href="index.html">Overview &amp; Fork Strategy</a>
+      <a href="phase-1.html">Phase 1: Free-Roam Sandbox</a>
+      <a href="phase-2.html" class="active">Phase 2: Shared World &amp; JIP</a>
+      <a href="testing.html">Testing &amp; Verification</a>
+    </nav>
+    <button id="theme-toggle" class="theme-btn" type="button">Light Theme</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="On this page">
+      <div class="toc-title">Phase 2 Contents</div>
+      <ul class="toc">
+        <li><a href="#vision">1. Phase 2 Vision &amp; Dependencies</a></li>
+        <li><a href="#audit-table">2. Complete TU6 2P Audit (108 Unique Sites)</a></li>
+        <li><a href="#ai-crowds">3. AI, Gang Aggro &amp; Crowds</a></li>
+        <li><a href="#ai-tiebreak" class="toc-sub">Deterministic Target Selection</a></li>
+        <li><a href="#ai-scaling" class="toc-sub">6-Player Difficulty &amp; Spawners</a></li>
+        <li><a href="#campaign">4. Campaign, Bosses, Orbs &amp; Supply Points</a></li>
+        <li><a href="#world-ownership" class="toc-sub">Host World vs. Guest Saves</a></li>
+        <li><a href="#orbs-supply" class="toc-sub">Orbs &amp; Supply Points</a></li>
+        <li><a href="#cutscenes" class="toc-sub">Boss Triggers &amp; Cutscenes</a></li>
+        <li><a href="#jip-deep-dive">5. Mid-Game JIP &amp; Serialization</a></li>
+        <li><a href="#jip-options" class="toc-sub">3 JIP Architectures Compared</a></li>
+        <li><a href="#jip-recommended" class="toc-sub">Recommended Hybrid Flow</a></li>
+        <li><a href="#pools-streaming">6. Engine Pools &amp; Streaming Relaxation</a></li>
+        <li><a href="#minigames">7. TU6 DLC Mini-Games &amp; Races</a></li>
+        <li><a href="#base-backport">8. Base (TU0) Backport Strategy</a></li>
+        <li><a href="#risk-matrix">9. Risk Matrix &amp; Sub-Phase Plan</a></li>
+      </ul>
+    </aside>
+
+    <main class="content">
+      <div class="hero">
+        <span class="eyebrow">Phase 2 · Extensive Technical Design Document</span>
+        <h1>Phase 2: Shared World, Campaign AI, Mid-Game JIP &amp; Base Backport</h1>
+        <p>
+          Once Phase 1 delivers a rock-solid 6-player (16-slot advertised) Free-Roam Sandbox, Phase 2 tackles the
+          harder half of Crackdown's engine: generalizing Pacific City's gang AI, boss encounters, campaign saves,
+          Agility/Hidden Orbs, Supply Points, mid-game join-in-progress world serialization, internal fixed-size guest
+          pools, DLC mini-games, and backporting all verified hooks to Base (TU0).
+        </p>
+        <div class="meta-strip">
+          <span class="meta-pill"><strong>Unique TU6 Sites Audited:</strong> 108 (35 Phase 1 · 73 Phase 2)</span>
+          <span class="meta-pill"><strong>Sub-Phases:</strong> 2A (AI/Crowds) → 2B (Campaign/Orbs) → 2C (JIP) → 2D (Pools/Mini-Games) → 2E (Base TU0)</span>
+        </div>
+      </div>
+
+      <section id="vision">
+        <h2>1. Phase 2 Vision &amp; Subsystem Dependency Graph</h2>
+        <p>
+          Phase 1 deliberately leaves campaign progression, gang AI targeting, orbs, and mid-game join-in-progress in
+          their shipped 2-player state (slots 0 &amp; 1 drive legacy triggers while slots 2..15 play freely in the
+          sandbox). Phase 2 systematically lifts every remaining 2-player assumption in the engine in five independent,
+          testable sub-phases (<strong>2A through 2E</strong>) so each milestone can be validated at 6 players and
+          optionally merged upstream without boiling the ocean.
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 960 270" width="960" height="270" role="img" aria-label="Phase 2 Sub-Phase Dependency Graph">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#40a6f2"/>
+              </marker>
+            </defs>
+            <!-- Phase 1 exit -->
+            <rect x="16" y="96" width="146" height="74" rx="8" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5"/>
+            <text x="89" y="124" fill="#34d399" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">Phase 1 Complete</text>
+            <text x="89" y="143" fill="#e6eef8" font-size="11" text-anchor="middle" font-family="sans-serif">6P Free-Roam</text>
+            <text x="89" y="158" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">4-Bubble Clustering</text>
+
+            <!-- 2A -->
+            <rect x="206" y="20" width="185" height="68" rx="8" fill="#151f2e" stroke="#40a6f2" stroke-width="1.5"/>
+            <text x="298" y="44" fill="#40a6f2" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">2A · AI, Gang Aggro &amp; Crowds</text>
+            <text x="298" y="61" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">0x8221-8223 · 0x8236-8237</text>
+            <text x="298" y="76" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">Deterministic N-target tie-break</text>
+
+            <!-- 2B -->
+            <rect x="206" y="102" width="185" height="68" rx="8" fill="#151f2e" stroke="#40a6f2" stroke-width="1.5"/>
+            <text x="298" y="126" fill="#40a6f2" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">2B · Campaign, Bosses &amp; Orbs</text>
+            <text x="298" y="143" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">0x821B-821C · 0x8254 · Orbs</text>
+            <text x="298" y="158" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">Supply Points · Cutscenes</text>
+
+            <!-- 2D -->
+            <rect x="206" y="184" width="185" height="68" rx="8" fill="#151f2e" stroke="#a78bfa" stroke-width="1.5"/>
+            <text x="298" y="208" fill="#a78bfa" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">2D · Pools &amp; DLC Mini-Games</text>
+            <text x="298" y="225" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">Entity/Havok Pools · 6+ Bubbles</text>
+            <text x="298" y="240" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">Street Races · Rocket Tag</text>
+
+            <!-- 2C -->
+            <rect x="444" y="60" width="225" height="84" rx="8" fill="#151f2e" stroke="#f59e0b" stroke-width="1.5"/>
+            <text x="556" y="86" fill="#f59e0b" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">2C · Mid-Game JIP &amp; Snapshots</text>
+            <text x="556" y="105" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">Hybrid Checkpoint + Replay Tail</text>
+            <text x="556" y="122" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">Synchronized kEvtJipFreeze</text>
+            <text x="556" y="136" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">Drop-in / Reconnect for Slots 2..16</text>
+
+            <!-- 2E -->
+            <rect x="720" y="96" width="220" height="74" rx="8" fill="#151f2e" stroke="#34d399" stroke-width="1.5"/>
+            <text x="830" y="122" fill="#34d399" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">2E · Base (TU0) Backport</text>
+            <text x="830" y="140" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">config/tu6/address-map.csv</text>
+            <text x="830" y="156" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="sans-serif">guest_bindings_base.cpp + SHA pins</text>
+
+            <!-- Connectors -->
+            <line x1="162" y1="115" x2="204" y2="56" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="162" y1="133" x2="204" y2="136" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="162" y1="152" x2="204" y2="215" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="391" y1="54" x2="442" y2="90" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="391" y1="136" x2="442" y2="112" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="669" y1="102" x2="718" y2="124" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+            <line x1="391" y1="218" x2="718" y2="148" stroke="#40a6f2" stroke-width="1.8" marker-end="url(#arr2)"/>
+          </svg>
+          <div class="diagram-caption">Figure 1 — Phase 2 sub-phases (2A, 2B, 2D can progress in parallel after Phase 1; 2C JIP builds on deterministic 2A/2B state; 2E backports all finalized hooks to Base TU0).</div>
+        </div>
+      </section>
+
+      <section id="audit-table">
+        <h2>2. Complete TU6 Two-Player Site Audit (108 Unique Functions)</h2>
+        <p>
+          Programmatically extracted from <code>generated/tu6/crackdown_recomp.*.cpp</code>. This table catalogs every
+          unique TU6 function referencing <code>kNetworkGlobal+1048/+1052</code> (75 sites),
+          <code>g_pRemotePlayerController</code> <code>0x82E7B3E0</code> (17 sites), or
+          <code>cInputManager+15400/+17332</code> (20 sites)—deduplicated across overlaps into
+          <strong>108 concrete engineering targets</strong>. Use the filter bar below to slice by
+          subsystem, phase, or search any address/tag.
+        </p>
+
+        <div class="filter-bar">
+          <input id="audit-search" type="search" placeholder="Search address (e.g. 8221EF28), tag (streaming_pt, net_1240), or note..." aria-label="Filter TU6 audit table">
+          <select id="audit-group" aria-label="Filter by subsystem">
+            <option value="all">All Subsystems</option>
+            <option value="Camera/Audio">Camera/Audio</option>
+            <option value="City/AI">City/AI</option>
+            <option value="Crowds/Physics">Crowds/Physics</option>
+            <option value="Frontend/Map">Frontend/Map</option>
+            <option value="Input">Input</option>
+            <option value="Lockstep">Lockstep</option>
+            <option value="Net/HUD">Net/HUD</option>
+            <option value="Player/Spawn">Player/Spawn</option>
+            <option value="Streaming/Core">Streaming/Core</option>
+            <option value="Targeting/PvP">Targeting/PvP</option>
+            <option value="Vehicles/Net">Vehicles/Net</option>
+            <option value="World/Missions">World/Missions</option>
+            <option value="World/Orbs">World/Orbs</option>
+          </select>
+          <select id="audit-phase" aria-label="Filter by phase">
+            <option value="all">Phase 1 &amp; Phase 2</option>
+            <option value="P1">Phase 1 Only (35)</option>
+            <option value="P2">Phase 2 Only (73)</option>
+          </select>
+          <select id="audit-source" aria-label="Filter by primary pattern">
+            <option value="all">All Patterns</option>
+            <option value="net_1048">network+1048/1052</option>
+            <option value="remote_ctrl">0x82E7B3E0 (remote)</option>
+            <option value="input_prov">cInputMgr 15400/17332</option>
+          </select>
+          <span id="audit-count" class="filter-count">Showing 108 of 108 audited TU6 sites</span>
+        </div>
+
+        <div class="table-wrap audit-scroll">
+          <table id="tu6-audit-table">
+            <thead>
+              <tr>
+                <th style="width:125px;">TU6 Address</th>
+                <th style="width:130px;">Subsystem</th>
+                <th style="width:90px;">Phase</th>
+                <th style="width:230px;">Detected Patterns &amp; Tags</th>
+                <th>Engineering Analysis &amp; Generalization Plan</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-group="Streaming/Core" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x821408B8</strong><br><span style="color:var(--text-dim);font-size:11px;">3 insns</span></td>
+                <td>Streaming/Core</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> </td>
+                <td>Tiny getter returning g_pRemotePlayerController (0x82E7B3E0); audit callers to route via PlayerRegistry16.</td>
+              </tr>
+              <tr data-group="Streaming/Core" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x821456E8</strong><br><span style="color:var(--text-dim);font-size:11px;">75 insns</span></td>
+                <td>Streaming/Core</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Checks local &amp; remote controller pointers in streaming/world tracker; generalize over active cluster leaders.</td>
+              </tr>
+              <tr data-group="Streaming/Core" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8215CF98</strong><br><span style="color:var(--text-dim);font-size:11px;">282 insns</span></td>
+                <td>Streaming/Core</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Core world/entity container query comparing network+1048/+1052; generalize to loop over PlayerRegistry16.</td>
+              </tr>
+              <tr data-group="World/Missions" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x821B5CB8</strong><br><span style="color:var(--text-dim);font-size:11px;">158 insns</span></td>
+                <td>World/Missions</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Mission/boss state check over player 0 &amp; 1; generalize to check any active agent in district.</td>
+              </tr>
+              <tr data-group="World/Missions" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x821B6D28</strong><br><span style="color:var(--text-dim);font-size:11px;">830 insns</span></td>
+                <td>World/Missions</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">streaming_pt</span> <span class="badge badge-tag">port_7940</span></td>
+                <td>Large world/mission &amp; JIP-linked controller (830 insns, touches streaming_pt &amp; port 7940); key Phase 2 campaign &amp; JIP anchor.</td>
+              </tr>
+              <tr data-group="World/Missions" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x821C17E8</strong><br><span style="color:var(--text-dim);font-size:11px;">227 insns</span></td>
+                <td>World/Missions</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Mission/trigger proximity check using streaming focal points of player 0 &amp; 1; generalize to all active agents.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82215298</strong><br><span style="color:var(--text-dim);font-size:11px;">19 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8221EF28</strong><br><span style="color:var(--text-dim);font-size:11px;">1358 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Major city/gang AI &amp; district spawner routine (1,358 insns); evaluates player 0 &amp; 1 distances/aggro—generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82221C40</strong><br><span style="color:var(--text-dim);font-size:11px;">51 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x822223F0</strong><br><span style="color:var(--text-dim);font-size:11px;">74 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82222518</strong><br><span style="color:var(--text-dim);font-size:11px;">33 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x822225A0</strong><br><span style="color:var(--text-dim);font-size:11px;">111 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x822259D8</strong><br><span style="color:var(--text-dim);font-size:11px;">141 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82226510</strong><br><span style="color:var(--text-dim);font-size:11px;">60 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82226690</strong><br><span style="color:var(--text-dim);font-size:11px;">75 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82227790</strong><br><span style="color:var(--text-dim);font-size:11px;">35 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8222ADA8</strong><br><span style="color:var(--text-dim);font-size:11px;">79 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8222B080</strong><br><span style="color:var(--text-dim);font-size:11px;">212 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x8222B708</strong><br><span style="color:var(--text-dim);font-size:11px;">251 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8222CE60</strong><br><span style="color:var(--text-dim);font-size:11px;">160 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x8222D2D8</strong><br><span style="color:var(--text-dim);font-size:11px;">191 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8222DF08</strong><br><span style="color:var(--text-dim);font-size:11px;">87 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x8222E738</strong><br><span style="color:var(--text-dim);font-size:11px;">60 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="City/AI" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82230D88</strong><br><span style="color:var(--text-dim);font-size:11px;">81 insns</span></td>
+                <td>City/AI</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>City district / AI spawner / distance check over player 0 &amp; 1; generalize with deterministic slot tie-break.</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x822914D0</strong><br><span style="color:var(--text-dim);font-size:11px;">2438 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Massive presentation/camera/cutscene coordinator (2,438 insns); isolate local camera vs. shared world cutscene triggers.</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x822B0EC8</strong><br><span style="color:var(--text-dim);font-size:11px;">396 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Camera detach/reset using local controller &amp; streaming_pt; pin strictly to local_slot.</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x822B23B8</strong><br><span style="color:var(--text-dim);font-size:11px;">250 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Camera input lookup branching on cInputManager +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x822B58D0</strong><br><span style="color:var(--text-dim);font-size:11px;">618 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Camera controller/input update touching network+1048/+1052 and +15400/+17332; lock local camera to local_slot.</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x822B71E8</strong><br><span style="color:var(--text-dim);font-size:11px;">734 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Camera aim/lift state machine reading +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Camera/Audio" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x822BE028</strong><br><span style="color:var(--text-dim);font-size:11px;">264 insns</span></td>
+                <td>Camera/Audio</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Camera/audio input query branching on +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82301100</strong><br><span style="color:var(--text-dim);font-size:11px;">232 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Character/physics/crowd proximity check against player 0 &amp; 1; generalize to active streaming bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823469C0</strong><br><span style="color:var(--text-dim);font-size:11px;">577 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Character/physics/crowd proximity check against player 0 &amp; 1; generalize to active streaming bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8234EE60</strong><br><span style="color:var(--text-dim);font-size:11px;">469 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Character/physics/crowd proximity check against player 0 &amp; 1; generalize to active streaming bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82358F10</strong><br><span style="color:var(--text-dim);font-size:11px;">250 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Character/physics/crowd proximity check against player 0 &amp; 1; generalize to active streaming bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8236B390</strong><br><span style="color:var(--text-dim);font-size:11px;">1081 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Large crowd/pedestrian simulation loop (1,081 insns) checking player 0 &amp; 1 proximity; generalize to clustered focal points.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8236D428</strong><br><span style="color:var(--text-dim);font-size:11px;">474 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Crowd movement/despawn check against player 0 &amp; 1 (adjacent to crowd_move_step 0x8236D92C); generalize over active bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82375FB0</strong><br><span style="color:var(--text-dim);font-size:11px;">524 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Traffic/crowd spawner distance check across player 0 &amp; 1; generalize to 4+ streaming bubbles.</td>
+              </tr>
+              <tr data-group="Crowds/Physics" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82379BA0</strong><br><span style="color:var(--text-dim);font-size:11px;">213 insns</span></td>
+                <td>Crowds/Physics</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Shared streaming/crowd reference touching local_ctrl, remote_ctrl, network+1048/+1052, and streaming_pt.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823C97D0</strong><br><span style="color:var(--text-dim);font-size:11px;">242 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x823CAB90</strong><br><span style="color:var(--text-dim);font-size:11px;">45 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Sets/binds remote player controller (0x82E7B3E0) &amp; net+1240 during session init; replace with PlayerRegistry16 binding.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823CB638</strong><br><span style="color:var(--text-dim);font-size:11px;">81 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823D0438</strong><br><span style="color:var(--text-dim);font-size:11px;">104 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823D1628</strong><br><span style="color:var(--text-dim);font-size:11px;">29 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x823D18D0</strong><br><span style="color:var(--text-dim);font-size:11px;">42 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x824060F8</strong><br><span style="color:var(--text-dim);font-size:11px;">260 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">net_1240</span> <span class="badge badge-tag">net_err</span></td>
+                <td>Main kNetworkGlobal per-frame tick &amp; error pump; generalize slot 0/1 checks across active_mask.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x824065D0</strong><br><span style="color:var(--text-dim);font-size:11px;">33 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Session-ready check verifying network+1048/+1052 ready byte +321; generalize to all active slots.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x824077B8</strong><br><span style="color:var(--text-dim);font-size:11px;">41 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Toggles controller+2732 enable flag on network+1048/+1052; loop over all active controllers.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82407860</strong><br><span style="color:var(--text-dim);font-size:11px;">73 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Swaps local/remote controller + streaming bit 0x04; lock local slot cleanly in 16P mode.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82410CE0</strong><br><span style="color:var(--text-dim);font-size:11px;">119 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x824126A8</strong><br><span style="color:var(--text-dim);font-size:11px;">47 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x824129E8</strong><br><span style="color:var(--text-dim);font-size:11px;">201 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Network/HUD/minimap status check for 2 players; audit &amp; route multi-player display to ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82432158</strong><br><span style="color:var(--text-dim);font-size:11px;">39 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>HUD minimap partner indicator (adjacent to orb minimap 0x82432CD8); superseded by native ImGui multi-blip overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x82440C48</strong><br><span style="color:var(--text-dim);font-size:11px;">178 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>HUD world marker / partner indicator reading local &amp; remote controller; superseded or extended for 6-16 players.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x8244A3C0</strong><br><span style="color:var(--text-dim);font-size:11px;">187 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>HUD icon batching for partner status (adjacent to HUD icon flush 0x8244A9A4); extend via ImGui overlay.</td>
+              </tr>
+              <tr data-group="Net/HUD" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x8244BF40</strong><br><span style="color:var(--text-dim);font-size:11px;">212 insns</span></td>
+                <td>Net/HUD</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>HUD co-op status &amp; net+1240 display; extend via native 16P scoreboard/HUD.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8245C358</strong><br><span style="color:var(--text-dim);font-size:11px;">73 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> </td>
+                <td>cInputManager constructor (23,648 B); keep intact while allocating 16-slot InputPool16 on guest heap via sub_8245B9F8/sub_8245AB60.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8245C4E8</strong><br><span style="color:var(--text-dim);font-size:11px;">77 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> </td>
+                <td>cInputManager destructor/reset; hook to cleanly tear down InputPool16.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8245C620</strong><br><span style="color:var(--text-dim);font-size:11px;">110 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> </td>
+                <td>cInputManager per-frame pump; pump all active slots in InputPool16.</td>
+              </tr>
+              <tr data-group="Vehicles/Net" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82494738</strong><br><span style="color:var(--text-dim);font-size:11px;">62 insns</span></td>
+                <td>Vehicles/Net</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Vehicle or network session helper checking player 0 &amp; 1; generalize over active slots.</td>
+              </tr>
+              <tr data-group="Lockstep" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x824BC3A0</strong><br><span style="color:var(--text-dim);font-size:11px;">479 insns</span></td>
+                <td>Lockstep</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>sync_apply: replaced directly in C++ by LockstepEngine16::SyncApply() iterating active slots 0..15.</td>
+              </tr>
+              <tr data-group="Vehicles/Net" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82536360</strong><br><span style="color:var(--text-dim);font-size:11px;">34 insns</span></td>
+                <td>Vehicles/Net</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Vehicle or network session helper checking player 0 &amp; 1; generalize over active slots.</td>
+              </tr>
+              <tr data-group="World/Orbs" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8254C178</strong><br><span style="color:var(--text-dim);font-size:11px;">97 insns</span></td>
+                <td>World/Orbs</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Entity/pickup lifecycle hook (near EntityDestroyed 0x8254B008 &amp; OrbConstructed 0x8254EF28); audit orb/pickup attribution.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x82555688</strong><br><span style="color:var(--text-dim);font-size:11px;">48 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Player controller input helper reading +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x82555748</strong><br><span style="color:var(--text-dim);font-size:11px;">48 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Player controller input helper reading +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Player/Spawn" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x82557408</strong><br><span style="color:var(--text-dim);font-size:11px;">152 insns</span></td>
+                <td>Player/Spawn</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>cPlayerController teardown clearing 0x82E7B3DC/0x82E7B3E0; hook for safe N-slot cleanup &amp; eviction.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x82558858</strong><br><span style="color:var(--text-dim);font-size:11px;">18 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>GetInputProvider(ctrl): primary helper branching on network+1048 -&gt; +15400 vs +17332; replace with InputPool16 lookup.</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x825588A0</strong><br><span style="color:var(--text-dim);font-size:11px;">180 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Player controller action/input reader using +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x825591D0</strong><br><span style="color:var(--text-dim);font-size:11px;">773 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>GameplayInput (already hooked in src/guest_bindings_tu6.cpp); extend to resolve InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8255A3B8</strong><br><span style="color:var(--text-dim);font-size:11px;">230 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Controller driving/movement input reader (+15400/+17332); route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x825638C0</strong><br><span style="color:var(--text-dim);font-size:11px;">355 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Controller weapon/combat input reader (+15400/+17332); route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Input" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x82564188</strong><br><span style="color:var(--text-dim);font-size:11px;">99 insns</span></td>
+                <td>Input</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Controller secondary input reader (+15400/+17332); route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Player/Spawn" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x825646A0</strong><br><span style="color:var(--text-dim);font-size:11px;">1125 insns</span></td>
+                <td>Player/Spawn</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Main cPlayerController update &amp; 4-second respawn state machine (1,125 insns); generalize across all 16 controllers.</td>
+              </tr>
+              <tr data-group="Player/Spawn" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82565E40</strong><br><span style="color:var(--text-dim);font-size:11px;">783 insns</span></td>
+                <td>Player/Spawn</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Player state/co-op interaction update (783 insns) reading network+1048/+1052; generalize for Phase 1 freeroam.</td>
+              </tr>
+              <tr data-group="Streaming/Core" data-phase="P1" data-source="remote_ctrl">
+                <td class="mono"><strong>0x82566D60</strong><br><span style="color:var(--text-dim);font-size:11px;">153 insns</span></td>
+                <td>Streaming/Core</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">streaming_pt</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Allocates 160B streaming tracker from 2-slot array 0x82E79778+288; replace with 16-slot heap allocator + 4-bubble clustering.</td>
+              </tr>
+              <tr data-group="Player/Spawn" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82567A18</strong><br><span style="color:var(--text-dim);font-size:11px;">73 insns</span></td>
+                <td>Player/Spawn</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Controller helper reading network+1048/+1052; generalize over PlayerRegistry16.</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82577000</strong><br><span style="color:var(--text-dim);font-size:11px;">65 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82577B00</strong><br><span style="color:var(--text-dim);font-size:11px;">89 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82577F48</strong><br><span style="color:var(--text-dim);font-size:11px;">95 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P1" data-source="net_1048">
+                <td class="mono"><strong>0x82578760</strong><br><span style="color:var(--text-dim);font-size:11px;">129 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Player targeting/lock-on filter against partner; hook for synchronized PvP/friendly-fire toggle.</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82578968</strong><br><span style="color:var(--text-dim);font-size:11px;">91 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">streaming_pt</span></td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82596278</strong><br><span style="color:var(--text-dim);font-size:11px;">215 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x82598090</strong><br><span style="color:var(--text-dim);font-size:11px;">142 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x825985F0</strong><br><span style="color:var(--text-dim);font-size:11px;">25 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8259ADA0</strong><br><span style="color:var(--text-dim);font-size:11px;">128 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8259B290</strong><br><span style="color:var(--text-dim);font-size:11px;">290 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8259B7B0</strong><br><span style="color:var(--text-dim);font-size:11px;">108 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>AI/weapon input branch reading +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x8259B960</strong><br><span style="color:var(--text-dim);font-size:11px;">110 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>AI/weapon input branch reading +15400/+17332; route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x8259C8D0</strong><br><span style="color:var(--text-dim);font-size:11px;">325 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Targeting, AI combat, or mini-game rule evaluating player 0 &amp; 1; generalize in Phase 2 (or PvP hook in Phase 1).</td>
+              </tr>
+              <tr data-group="Targeting/PvP" data-phase="P1" data-source="input_prov">
+                <td class="mono"><strong>0x825E4EA8</strong><br><span style="color:var(--text-dim);font-size:11px;">485 insns</span></td>
+                <td>Targeting/PvP</td>
+                <td><span class="badge badge-p1">Phase 1</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Targeting system input check (near TargetLock 0x825E2FF8); route via InputPool16(controller).</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="input_prov">
+                <td class="mono"><strong>0x8269B210</strong><br><span style="color:var(--text-dim);font-size:11px;">113 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">cInputMgr 15400/17332</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Frontend screen input query reading +15400/+17332; safe in Phase 1 (ImGui lobby), audit for Phase 2 UI.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B3E98</strong><br><span style="color:var(--text-dim);font-size:11px;">594 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>OrbMapViewConstructed (pause map view, already hooked in src/orb_map.cpp); Phase 1 adds multi-player blips via ImGui.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B6600</strong><br><span style="color:var(--text-dim);font-size:11px;">133 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B6858</strong><br><span style="color:var(--text-dim);font-size:11px;">892 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B7AB0</strong><br><span style="color:var(--text-dim);font-size:11px;">455 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B81D0</strong><br><span style="color:var(--text-dim);font-size:11px;">234 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B8660</strong><br><span style="color:var(--text-dim);font-size:11px;">249 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B98F8</strong><br><span style="color:var(--text-dim);font-size:11px;">25 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826B9960</strong><br><span style="color:var(--text-dim);font-size:11px;">109 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826C9030</strong><br><span style="color:var(--text-dim);font-size:11px;">139 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826C9260</strong><br><span style="color:var(--text-dim);font-size:11px;">199 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826C9BE0</strong><br><span style="color:var(--text-dim);font-size:11px;">179 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826DB9B8</strong><br><span style="color:var(--text-dim);font-size:11px;">653 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>TU6 Lobby DLC capability check (calls 0x82409930); extend to validate all N peers&#x27; DLC masks in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826DC598</strong><br><span style="color:var(--text-dim);font-size:11px;">22 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826E93B8</strong><br><span style="color:var(--text-dim);font-size:11px;">78 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">net_1240</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826F3500</strong><br><span style="color:var(--text-dim);font-size:11px;">426 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> <span class="badge badge-tag">coop_session</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x826F7178</strong><br><span style="color:var(--text-dim);font-size:11px;">967 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">coop_session</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="remote_ctrl">
+                <td class="mono"><strong>0x826FA208</strong><br><span style="color:var(--text-dim);font-size:11px;">96 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">0x82E7B3E0 (remote)</span> <span class="badge badge-tag">local_ctrl</span></td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+              <tr data-group="Frontend/Map" data-phase="P2" data-source="net_1048">
+                <td class="mono"><strong>0x826FA440</strong><br><span style="color:var(--text-dim);font-size:11px;">168 insns</span></td>
+                <td>Frontend/Map</td>
+                <td><span class="badge badge-p2">Phase 2</span></td>
+                <td><span class="badge badge-tag">network+1048/1052</span> </td>
+                <td>Pause map, frontend menu, mini-game, or 2-row XUI lobby helper; bypassed by ImGui lobby in Phase 1, audited in Phase 2.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="ai-crowds">
+        <h2>3. Sub-Phase 2A: AI, Gang Aggro, Crowds &amp; Spawners</h2>
+        <p>
+          In Crackdown's TU6 binary, two major address clusters drive city life and enemy combat:
+          <strong>16 city/AI functions in <code>0x82215298–0x82230D88</code></strong> (anchored by
+          <code>sub_8221EF28</code> at 1,358 instructions) and <strong>crowd/traffic loops in
+          <code>0x8236B390–0x82379BA0</code></strong> (anchored by <code>sub_8236B390</code> at 1,081 instructions).
+          All of them currently evaluate only <code>network+1048</code> (Player 0) and <code>network+1052</code>
+          (Player 1). Without Phase 2A, gang enemies will still react to damage from Players 3–6, but proximity
+          spawners, ambient aggro sweeps, and hit-squad targeting will disproportionately favor Players 0 and 1.
+        </p>
+
+        <h3 id="ai-tiebreak">Deterministic N-Player Target Selection</h3>
+        <div class="callout warn">
+          <div class="callout-title">Determinism Hazard: Distance Ties &amp; Pointer Order</div>
+          <p style="margin-bottom:0;">
+            Every generalized "find closest Agent" helper in <code>src/mp16/ai_hooks.cpp</code> must iterate active
+            slots in <strong>strict ascending slot index (<code>0 → 15</code>)</strong> and break exact squared-distance
+            ties strictly by lower slot index—never by guest memory pointer address or hash-map iteration order.
+          </p>
+        </div>
+        <div class="code-wrap">
+          <pre><code>// Deterministic nearest-agent query used by hooked AI/aggro/spawner functions.
+uint32_t FindNearestActivePlayer(const PlayerRegistry16& reg, Vec3 origin, float max_dist_sq) {
+  uint32_t best_player = 0;
+  float best_d2 = max_dist_sq;
+  for (uint8_t slot = 0; slot &lt; 16; ++slot) {
+    if (!reg.Alive(slot)) continue;
+    const float d2 = DistSq(origin, reg.Position(slot));
+    if (d2 &lt; best_d2) { // Strict '&lt;' guarantees deterministic lowest-slot tie-breaking
+      best_d2 = d2;
+      best_player = reg.PlayerObject(slot);
+    }
+  }
+  return best_player;
+}</code></pre>
+        </div>
+
+        <h3 id="ai-scaling">6-Player Difficulty, Hit Squads &amp; Crowd Density Scaling</h3>
+        <ul>
+          <li><strong>Aggro &amp; Hit-Squad Targeting:</strong> Generalize Los Muertos / Volk / Shai-Gen retaliation hit-squad timers so gangs track threat per Agent (or per district cluster) and dispatch squads toward whichever Agent triggered high notoriety.</li>
+          <li><strong>Crowd &amp; Traffic Spawners (<code>sub_8236B390</code>, <code>sub_8236D428</code>, <code>sub_82375FB0</code>):</strong> Evaluate pedestrian/traffic spawn &amp; despawn radii against the <strong>4 active spatial streaming clusters</strong> rather than 16 individual players, preventing crowd-pool starvation when 6 players split across the map.</li>
+          <li><strong>Optional Dynamic Difficulty Multiplier (Host Setting):</strong> Because 6 maxed-out Agents will shred standard 2-player gang strongholds, expose a lockstep-synchronized host multiplier (<code>1.0x</code> stock, <code>1.5x</code>, <code>2.0x</code>) scaling gang health/reinforcement wave caps deterministically in <code>DamageEntry</code> / spawner hooks.</li>
+        </ul>
+      </section>
+
+      <section id="campaign">
+        <h2>4. Sub-Phase 2B: Campaign Progression, Bosses, Orbs &amp; Supply Points</h2>
+
+        <h3 id="world-ownership">Host Campaign World vs. Guest Persistent Agents</h3>
+        <p>
+          Shipped Crackdown splits persistence cleanly: the <strong>Host owns the campaign world state</strong> (which
+          of the 21 gang kingpins/generals are alive, gang crime level, unlocked Supply Points), while <strong>each
+          Guest keeps their own Agent profile</strong> (5 skill levels, XP, unlocked Agency weapons, collected orbs).
+          Phase 2B preserves this exact model for 6–16 players so nobody's personal campaign save is corrupted when
+          joining a friend's lobby:
+        </p>
+        <ul>
+          <li>On lobby-start (<code>kSessionStart</code>), each guest transmits their serialized Agent skill/weapon profile (~256 B) into the locked session-start manifest so all peers construct identical skill levels/jump heights/strength multipliers for every slot before tick 0.</li>
+          <li>On match end or graceful leave, each client commits only its own <code>local_slot</code> Agent XP/skill deltas back to its local <code>Crackdown.sav</code> (via the existing <code>src/save_generation.*</code> path), while the Host saves campaign world progression.</li>
+        </ul>
+
+        <h3 id="orbs-supply">Agility &amp; Hidden Orbs (<code>0x820BAD38</code>) and Supply Points (<code>0x82E79AD4</code>)</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Agility &amp; Hidden Orbs (<code>cPickup</code>)</h3>
+            <ul>
+              <li>Crackdown creates all 500 Agility + 300 Hidden Orbs on city load (tracked in <code>src/orb_map.cpp</code> via vtable <code>0x820BAD38</code>, state byte <code>+288</code> bit <code>0x01</code>).</li>
+              <li><strong>Rule choice (Host Setting):</strong>
+                <ul>
+                  <li><em>Per-Player Instanced Collection (Recommended):</em> Maintain a deterministic <code>uint16_t collected_mask[800]</code> in C++ so each Agent can collect orbs they personally haven't grabbed yet, while the local renderer hides orbs collected by <code>local_slot</code>.</li>
+                  <li><em>Shared World Collection (Simpler):</em> First Agent to touch an orb collects it for the session (lowest slot wins on same-tick collision).</li>
+                </ul>
+              </li>
+              <li>Because orb state participates in world checksums, per-player masking must keep the guest <code>cPickup+288</code> byte identical on all peers and hide collected orbs strictly in the render/collision filter!</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Agency Supply Points (44 × 64 B)</h3>
+            <ul>
+              <li>Stored at <code>orb_supply_points</code> (<code>0x82E79AD4</code>). Unlocking a Supply Point by <em>any</em> slot <code>0..15</code> sets the unlock bit identically on all peers, immediately making it available as a respawn/extraction point for all 6–16 Agents.</li>
+              <li>Hook <code>sub_825646A0</code> (respawn screen) so each dead Agent independently selects their respawn Supply Point without blocking or forcing camera transitions on living Agents.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 id="cutscenes">Boss Triggers, Announcements &amp; Multi-District Cutscenes</h3>
+        <p>
+          Functions <code>sub_821B5CB8</code>, <code>sub_821B6D28</code> (830 insns), <code>sub_821C17E8</code>, and
+          <code>sub_822914D0</code> (2,438 insns) coordinate boss introductions, Agency Director voiceovers, and boss
+          death cameras. In a 6-player game across multiple districts, hijacking all 6 players' cameras when Player 4
+          walks into a Shai-Gen warehouse is jarring—and worse, camera-driven frame pauses can desync if triggered only
+          locally.
+        </p>
+        <ul>
+          <li><strong>Rule 1 (Zero simulation pauses for cosmetic cutscenes):</strong> Suppress full-screen boss intro camera locks in 3+ player sessions (or restrict the camera pan strictly to players within 120 m of the boss while keeping the simulation tick running identically for everyone).</li>
+          <li><strong>Rule 2 (Kill credit &amp; Agency voiceover):</strong> Broadcast boss defeat announcements to all players via HUD toast + Agency Director audio without halting lockstep ticks.</li>
+        </ul>
+      </section>
+
+      <section id="jip-deep-dive">
+        <h2>5. Sub-Phase 2C: Mid-Game Join-in-Progress (JIP) &amp; World Serialization Deep Dive</h2>
+        <p>
+          Phase 1 intentionally ships <strong>lobby-start only</strong> because deterministic lockstep requires every
+          participant to start from a bit-identical world state. Shipped Crackdown actually supports 2-player JIP via a
+          secondary TCP listener on <strong>port 7940</strong> (see the 20 functions referencing <code>7940</code>
+          around <code>0x8246F570–0x824FFFF8</code> and <code>sub_821B6D28</code>), where the host pauses, serializes
+          its campaign/world state, sends it to the single guest, and both enter frame 0 together.
+        </p>
+        <p>
+          Extending JIP to 6–16 players in lockstep is significantly trickier: you are not syncing 1 host + 1 joiner,
+          you are syncing <strong>5 live players already mid-air, driving vehicles, firing rockets, and throwing
+          ragdolled cars</strong>—and every Havok rigid body, active projectile, exploded prop, AI state machine, and
+          PRNG state must match across all 6 machines on the exact handoff tick.
+        </p>
+
+        <h3 id="jip-options">Comparing the 3 Concrete JIP Architectures</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Architecture</th>
+                <th>How It Works</th>
+                <th>Pros</th>
+                <th>Cons &amp; Engineering Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Option 1: Synchronized Pause &amp; Full Guest Snapshot</strong></td>
+                <td>Host broadcasts <code>kEvtJipFreeze(T)</code>. At tick <code>T</code>, all peers pause; Host serializes deterministic heap/world state (or guest memory delta compressed with zstd) and streams to joiner; joiner loads and all resume at <code>T+1</code>.</td>
+                <td>Instant catch-up regardless of session length (works 3 hours into a session). Works identically for reconnects after a crash!</td>
+                <td><span class="badge badge-danger">High Complexity</span> Guest memory includes non-deterministic render/audio/GPU pointers mixed into simulation objects—raw RAM snapshots crash D3D12/XAudio unless simulation objects are cleanly separated from host/GPU handles.</td>
+              </tr>
+              <tr>
+                <td><strong>Option 2: Pure Deterministic Input Replay</strong></td>
+                <td>Host records the compact <code>kHostTickBundle</code> stream from tick <code>0</code> (~15–40 KB/s = ~50 MB/hr). Joiner loads from <code>kSessionStart</code> and fast-forwards simulation with rendering/audio disabled until caught up to live tick <code>T</code>.</td>
+                <td><span class="badge badge-ok">Zero Custom Serialization</span> 100% guaranteed bit-identical state by construction; tiny implementation footprint.</td>
+                <td>Catch-up time scales linearly with session age. If headless fast-forward runs at 8×–12× real-time (~240–360 sim FPS on modern PC CPU), a 5-min session catches up in ~30 s, but a 60-min session takes ~5–7 minutes.</td>
+              </tr>
+              <tr>
+                <td><strong>Option 3: Hybrid Save-Checkpoint + Short Replay Tail</strong> <span class="badge badge-ok">Recommended</span></td>
+                <td>Combines Crackdown's <em>own</em> campaign/world serializer (used by shipped save &amp; port-7940 JIP) as a clean periodic/on-demand checkpoint with Option 2's fast-forward replay for the trailing 0–5 minutes of input bundles!</td>
+                <td>Bounded catch-up time (always &lt; 15–30 s even hours into a match), zero raw-GPU-pointer snapshot fragility, reuses Crackdown's native serializer.</td>
+                <td><span class="badge badge-warn">Medium Complexity</span> Requires pausing live players for ~1–2 s during an on-demand checkpoint (or taking clean checkpoints at district/supply-point boundaries) plus adding a "fast-forward no-present" mode in <code>FrameLoop</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="jip-recommended">Recommended Hybrid JIP Sequence (Sub-Phase 2C)</h3>
+        <div class="diagram-card">
+          <svg viewBox="0 0 940 310" width="940" height="310" role="img" aria-label="Hybrid Checkpoint + Replay Tail JIP Sequence">
+            <defs>
+              <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#40a6f2"/>
+              </marker>
+            </defs>
+            <!-- Lifelines -->
+            <rect x="60" y="14" width="140" height="34" rx="6" fill="#151f2e" stroke="#40a6f2"/>
+            <text x="130" y="36" fill="#e6eef8" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">Joining Peer (Slot 6)</text>
+            <line x1="130" y1="48" x2="130" y2="294" stroke="#2e4564" stroke-dasharray="4 4"/>
+
+            <rect x="380" y="14" width="180" height="34" rx="6" fill="#151f2e" stroke="#34d399"/>
+            <text x="470" y="36" fill="#e6eef8" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">Host (Slot 1 · Aggregator)</text>
+            <line x1="470" y1="48" x2="470" y2="294" stroke="#2e4564" stroke-dasharray="4 4"/>
+
+            <rect x="720" y="14" width="170" height="34" rx="6" fill="#151f2e" stroke="#a78bfa"/>
+            <text x="805" y="36" fill="#e6eef8" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">Live Guests (Slots 2..5)</text>
+            <line x1="805" y1="48" x2="805" y2="294" stroke="#2e4564" stroke-dasharray="4 4"/>
+
+            <!-- Step 1 -->
+            <line x1="130" y1="78" x2="466" y2="78" stroke="#40a6f2" stroke-width="2" marker-end="url(#arr3)"/>
+            <text x="298" y="71" fill="#e6eef8" font-size="11.5" text-anchor="middle" font-family="sans-serif">1. kMsgJipRequest { slot=6, agent_preset, skill_profile }</text>
+
+            <!-- Step 2 -->
+            <line x1="470" y1="114" x2="134" y2="114" stroke="#34d399" stroke-width="2" marker-end="url(#arr3)"/>
+            <text x="302" y="107" fill="#e6eef8" font-size="11.5" text-anchor="middle" font-family="sans-serif">2. Stream latest Checkpoint(T_chk) + InputLog[T_chk .. T_now]</text>
+
+            <!-- Step 3 -->
+            <rect x="34" y="132" width="192" height="44" rx="6" fill="rgba(245,158,11,0.14)" stroke="#f59e0b"/>
+            <text x="130" y="151" fill="#f59e0b" font-size="11.5" font-weight="700" text-anchor="middle" font-family="sans-serif">3. No-Render Fast-Forward</text>
+            <text x="130" y="167" fill="#98aec8" font-size="10.5" text-anchor="middle" font-family="monospace">Replay ticks T_chk → T_now</text>
+
+            <!-- Step 4 -->
+            <line x1="130" y1="202" x2="466" y2="202" stroke="#40a6f2" stroke-width="2" marker-end="url(#arr3)"/>
+            <text x="298" y="195" fill="#e6eef8" font-size="11.5" text-anchor="middle" font-family="sans-serif">4. kMsgJipCaughtUp { tick=T_catch, checksum_local }</text>
+
+            <!-- Step 5 -->
+            <line x1="470" y1="238" x2="801" y2="238" stroke="#34d399" stroke-width="2" marker-end="url(#arr3)"/>
+            <line x1="470" y1="238" x2="134" y2="238" stroke="#34d399" stroke-width="2" marker-end="url(#arr3)"/>
+            <text x="636" y="231" fill="#e6eef8" font-size="11.5" text-anchor="middle" font-family="sans-serif">5. Broadcast kEvtSlotJoin(slot=6, T_join)</text>
+            <text x="302" y="231" fill="#e6eef8" font-size="11.5" text-anchor="middle" font-family="sans-serif">5. Confirm checksum == host &amp; join at T_join</text>
+
+            <!-- Step 6 -->
+            <rect x="290" y="256" width="380" height="30" rx="6" fill="rgba(52,211,153,0.14)" stroke="#34d399"/>
+            <text x="480" y="276" fill="#34d399" font-size="12" font-weight="700" text-anchor="middle" font-family="sans-serif">6. Tick T_join: All 6 peers spawn Slot 6 at Supply Point &amp; run in lockstep</text>
+          </svg>
+          <div class="diagram-caption">Figure 2 — Hybrid JIP flow: live players experience zero pause while the joiner replays the short input tail, then all peers spawn Slot 6 atomically on tick T_join.</div>
+        </div>
+
+        <p><strong>Key implementation prerequisites for Hybrid JIP:</strong></p>
+        <ul>
+          <li><strong>No-Render Fast-Forward Mode:</strong> Add a fast-forward flag to <code>FrameLoop</code> (<code>0x8272F7C0</code>) and <code>SwapBuilder</code> (<code>0x82745E30</code>) that steps simulation ticks back-to-back without waiting on 30 Hz frame pacing or GPU Present—keeping audio muted until caught up.</li>
+          <li><strong>Deterministic Replay Verifier:</strong> Prove 100% replay determinism first in a single-PC test: record 10 minutes of 6-player inputs, replay from tick 0 in no-render mode, and assert the final <code>sync_checksum_manager+56</code> double matches bit-for-bit!</li>
+          <li><strong>Checkpoint Hooks:</strong> Tap Crackdown's existing campaign save/JIP serializer (<code>sub_821B6D28</code> / port <code>7940</code> handlers) or trigger clean Supply-Point checkpoints every 5 minutes so the replay tail never exceeds ~9,000 ticks (~10–25 s catch-up).</li>
+        </ul>
+      </section>
+
+      <section id="pools-streaming">
+        <h2>6. Sub-Phase 2D-1: Internal Guest Pools &amp; Streaming Relaxation</h2>
+        <p>
+          Even though this is a native PC port with abundant host RAM, the recompiled Xbox 360 code runs inside
+          <strong>fixed guest virtual-address heaps and static engine pool tables</strong> inherited from the 2007
+          executable. Moving from 4 clustered streaming bubbles to 6+ unclustered districts (or scaling to 10–16
+          players) requires profiling and—where needed—expanding internal software limits:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Internal Guest Pool / Limit</th>
+                <th>Symptom Under Heavy 6P–16P Split</th>
+                <th>PC Port Expansion Strategy</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Streaming Focal-Point Table</strong><br><span class="mono">0x82E79778 + 288</span> (2 × 160 B)</td>
+                <td>Null tracker crash on slot ≥ 2</td>
+                <td>Already replaced with 16-slot guest-heap pool in Phase 1; raise default <code>max_bubbles</code> from <code>4</code> to <code>6</code> (or <code>16</code>) after profiling below.</td>
+              </tr>
+              <tr>
+                <td><strong>Guest Physical / Virtual Heap</strong><br><span class="mono">tests/title_memory_budget_tests</span></td>
+                <td>Allocator <code>sub_823C03C0</code> returns null when 6+ districts load textures/collision simultaneously</td>
+                <td>Benchmark peak guest heap usage at 2, 4, 6 bubbles; tune ReXGlue guest heap reservation / LRU geometry eviction before relaxing bubble cap.</td>
+              </tr>
+              <tr>
+                <td><strong>Visibility Grid</strong><br><span class="mono">src/visibility_grid_guard.cpp</span></td>
+                <td>Grid cell overflow or out-of-bounds indices when many active projectiles/vehicles exist across districts</td>
+                <td>Monitor guard hit counters during 6-player stress runs; widen grid cell buckets if contention appears.</td>
+              </tr>
+              <tr>
+                <td><strong>Crowd / Vehicle / Entity Pools</strong><br><span class="mono">cEntityManager (0x82E7B3CC)</span></td>
+                <td>Streets look empty in District B because District A consumed the shared pedestrian/car cap</td>
+                <td>Enforce per-bubble crowd/traffic quotas (e.g., <code>pool_cap / active_bubbles</code>) so every active streaming bubble stays populated fairly.</td>
+              </tr>
+              <tr>
+                <td><strong>XAudio Voice / Wave Pool</strong><br><span class="mono">src/audio_wave_timeout.cpp</span></td>
+                <td>Distant explosions in another district steal local audio voices</td>
+                <td>Drop/cull wave creation for non-local events farther than 250 m from <code>local_slot</code>'s camera listener (purely cosmetic, zero simulation impact!).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="minigames">
+        <h2>7. Sub-Phase 2D-2: TU6 DLC Mini-Games, Street Races &amp; Agency Olympics</h2>
+        <p>
+          As documented in <code>docs/online.md</code>, TU6 + Free-For-All / Getting Busy introduces Street Races,
+          Rocket Tag, Checkpoint Chase, and Agency Olympics—currently gated to <strong>exactly 2 players</strong>
+          (handled in the <code>0x826C9030–0x826DC598</code> cluster and <code>0x82596278–0x8259C8D0</code>).
+        </p>
+        <ul>
+          <li><strong>Street Races &amp; Rooftop Races:</strong> Generalize checkpoint progress array from <code>[2]</code> to <code>[16]</code> in a host-side <code>RaceState16</code> struct; draw live 1st–6th/16th placement leaderboard via ImGui overlay.</li>
+          <li><strong>Rocket Tag:</strong> Generalize single "tagged partner" boolean to a <code>uint8_t tagged_slot</code> (0..15) so tag ownership transfers deterministically to whichever Agent scores the hit.</li>
+          <li><strong>Keys to the City (KTTC):</strong> Already works natively in TU6 Free-For-All! Verify KTTC cheat-spawner menus (vehicle/prop spawns, stat toggles) flow through the lockstep input/event stream cleanly for all 6–16 Agents (making 6-player KTTC sandbox chaos an immediate crowd-pleaser!).</li>
+        </ul>
+      </section>
+
+      <section id="base-backport">
+        <h2>8. Sub-Phase 2E: Base (TU0) Backport Strategy</h2>
+        <p>
+          Because our architecture follows the repo's strict TU6/Base separation (<code>docs/title-update-6.md</code>),
+          all core logic in <code>src/lockstep16/</code> and <code>src/mp16/</code> is <strong>100% build-agnostic</strong>:
+          it reads every guest global and struct offset through <code>Layout()</code> (<code>src/guest_layout.h</code>)
+          and never hardcodes TU6 addresses.
+        </p>
+        <ol>
+          <li><strong>Match TU6 → Base (TU0) functions:</strong> For each new hook in <code>src/guest_bindings_tu6.cpp</code>, locate its Base (<code>tu0</code>) counterpart in <code>generated/default/</code> using instruction-skeleton matching and data-reference cross-checks (note: core lockstep functions are already mapped in <code>tests/guest/sync_base.guest</code>!).</li>
+          <li><strong>Record pinned evidence:</strong> Add every matched <code>fn</code>, <code>data</code>, and <code>layout</code> row to <code>config/tu6/address-map.csv</code> and run <code>python tools/verify-address-map.py</code> to verify instruction-skeleton similarity against both pinned SHA-256 guest images.</li>
+          <li><strong>Bind Base hooks:</strong> Populate <code>kLayoutBase</code> in <code>src/guest_layout.h</code> and add matching <code>CRACKDOWN_BIND</code> entries in <code>src/guest_bindings_base.cpp</code>.</li>
+          <li><strong>Verify Base pools separately:</strong> Keep Base (<code>base</code>) and TU6 (<code>tu6</code>) matchmaking pools strictly separated on the Worker since their serialized object layouts differ.</li>
+        </ol>
+      </section>
+
+      <section id="risk-matrix">
+        <h2>9. Phase 2 Risk Matrix &amp; Execution Order</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Risk</th>
+                <th>Likelihood</th>
+                <th>Impact</th>
+                <th>Mitigation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Subtle 1-bit FP desync</strong> in generalized AI/crowd loops (<code>sub_8221EF28</code>, <code>sub_8236B390</code>)</td>
+                <td><span class="badge badge-warn">High</span></td>
+                <td><span class="badge badge-danger">High</span></td>
+                <td>Strict ascending slot loops, deterministic tie-breakers, automated 6-peer replay determinism tests, and immediate <code>sync_checksum_dump.h</code> vtable diffing.</td>
+              </tr>
+              <tr>
+                <td><strong>Cutscene / boss camera deadlocks</strong> when 6 players occupy different districts</td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td>Audit <code>sub_822914D0</code> (2,438 insns) early in 2B; decouple cosmetic camera presentation from simulation pause flags.</td>
+              </tr>
+              <tr>
+                <td><strong>JIP Replay Fast-Forward too slow</strong> on long sessions without checkpoints</td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td>Use Hybrid Checkpoint + Replay Tail (Sub-Phase 2C) capped at ≤ 5 min input tails; benchmark no-render sim speed early.</td>
+              </tr>
+              <tr>
+                <td><strong>Guest heap exhaustion</strong> if bubble cap raised from 4 → 6+ or 16</td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td><span class="badge badge-danger">High</span></td>
+                <td>Keep 4-bubble clustering as default; gate higher bubble caps behind empirical 6-instance guest-heap profiling in 2D.</td>
+              </tr>
+              <tr>
+                <td><strong>Upstream merge drift</strong> while maintaining fork</td>
+                <td><span class="badge badge-ok">Low</span></td>
+                <td><span class="badge badge-warn">Medium</span></td>
+                <td>Keep code isolated in <code>src/lockstep16/</code> &amp; <code>src/mp16/</code>, avoid midasm <code>overrides.toml</code> changes, and merge PR Slices 1–3 upstream early.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="doc-footer">
+        <span><a href="phase-1.html">← Phase 1: Free-Roam Sandbox</a></span>
+        <span>Next: <a href="testing.html">Testing &amp; Verification Playbook →</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
