@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phase 1: Free-Roam Sandbox Blueprint — Crackdown 16P/6P Plan</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge">16P</span>
+      <span>
+        Crackdown Recompiled
+        <span class="brand-sub">Deterministic Lockstep Expansion</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="Documentation pages">
+      <a href="index.html">Overview &amp; Fork Strategy</a>
+      <a href="phase-1.html" class="active">Phase 1: Free-Roam Sandbox</a>
+      <a href="phase-2.html">Phase 2: Shared World &amp; JIP</a>
+      <a href="testing.html">Testing &amp; Verification</a>
+    </nav>
+    <button id="theme-toggle" class="theme-btn" type="button">Light Theme</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="On this page">
+      <div class="toc-title">Phase 1 Contents</div>
+      <ul class="toc">
+        <li><a href="#scope">1. Phase 1 Scope &amp; Non-Goals</a></li>
+        <li><a href="#worker-transport">2. Worker &amp; Host-Star Transport</a></li>
+        <li><a href="#bandwidth-math" class="toc-sub">Packet &amp; Bandwidth Math</a></li>
+        <li><a href="#lockstep-engine">3. Native C++ LockstepEngine16</a></li>
+        <li><a href="#wire-protocol" class="toc-sub">Wire Protocol Spec</a></li>
+        <li><a href="#eviction" class="toc-sub">Synchronized Dropout Eviction</a></li>
+        <li><a href="#tu6-hooks">4. TU6 Engine Hooks (src/mp16/)</a></li>
+        <li><a href="#input-pool" class="toc-sub">16-Slot cInputProvider Pool</a></li>
+        <li><a href="#player-spawning" class="toc-sub">PlayerRegistry16 &amp; Spawning</a></li>
+        <li><a href="#streaming-clusters" class="toc-sub">4-Bubble Spatial Streaming</a></li>
+        <li><a href="#gameplay-hooks" class="toc-sub">Phase 1 Gameplay Hooks</a></li>
+        <li><a href="#imgui-ui">5. ImGui Lobby, Picker &amp; Map UI</a></li>
+        <li><a href="#milestones">6. Phase 1 Delivery Milestones</a></li>
+      </ul>
+    </aside>
+
+    <main class="content">
+      <div class="hero">
+        <span class="eyebrow">Phase 1 · Technical Blueprint · TU6</span>
+        <h1>Phase 1: Free-Roam Sandbox (Lobby-Start, 16 Advertised / 6 Validated)</h1>
+        <p>
+          Concrete component-by-component design for getting 2 → 4 → 6 players (with 16-slot protocol capacity)
+          spawning, moving, shooting, driving vehicles, toggling PvP, and streaming Pacific City together in
+          deterministic 30 FPS lockstep.
+        </p>
+        <div class="meta-strip">
+          <span class="meta-pill"><strong>Entry:</strong> Lobby-Start Only</span>
+          <span class="meta-pill"><strong>Dropout:</strong> Synchronized Slot Eviction</span>
+          <span class="meta-pill"><strong>Streaming:</strong> Spatial Clustering (Default K = 4)</span>
+          <span class="meta-pill"><strong>Appearance:</strong> Per-Player Agent Preset Picker</span>
+        </div>
+      </div>
+
+      <section id="scope">
+        <h2>1. Phase 1 Scope &amp; Non-Goals</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3 style="color:var(--ok);">In Scope (Phase 1)</h3>
+            <ul>
+              <li>Worker &amp; transport expansion to 16 slots with <strong>host-star topology</strong> (5 links for 6P, 15 max for 16P).</li>
+              <li>Native C++ <code>LockstepEngine16</code> replacing guest <code>coop_session</code> (<code>0x82E7B344</code>).</li>
+              <li>16-slot guest-heap <code>cInputProvider</code> pool + <code>sub_82558858</code> &amp; 19 sibling input hooks.</li>
+              <li>Deterministic lobby-start spawning of 2–16 Agents using <strong>each player's chosen Agent preset</strong>.</li>
+              <li><strong>Spatial bubble clustering</strong> defaulting to 4 active world-streaming focal points (<code>0x82E79778 + 288</code>).</li>
+              <li>Full movement, jumping, ragdoll, weapons, grenades/explosions, vehicles, death/respawn, and synchronized PvP toggle.</li>
+              <li>Graceful mid-match guest dropout without stalling or terminating the session.</li>
+              <li>ImGui 16P Lobby, Agent preset picker, live scoreboard/sync HUD, 3D world nameplates, and minimap/pause-map blips.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3 style="color:var(--text-muted);">Explicitly Deferred to Phase 2</h3>
+            <ul>
+              <li>Mid-game join-in-progress (JIP) / live world-state serialization (<code>port 7940</code>).</li>
+              <li>Full campaign mission, boss cutscene, and gang territory generalization across 6+ players.</li>
+              <li>Shared vs. per-player Agility/Hidden Orb collection rules and Supply Point unlock sync.</li>
+              <li>TU6 DLC Mini-Games / Street Races / Rocket Tag generalization beyond 2 players.</li>
+              <li>Base (<code>tu0</code>) address mapping &amp; backport in <code>src/guest_bindings_base.cpp</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="worker-transport">
+        <h2>2. Cloudflare Worker &amp; Host-Star Transport</h2>
+        <p>
+          Crackdown's existing Worker (<code>server/crackdown/</code>) and relay frame header (<code>SR</code>, 16 bytes)
+          already use 1-byte <code>src</code> and <code>dst</code> slot IDs. Expanding it to 16 slots requires only
+          updating constants, scaling relay budgets, and switching rooms with <code>slots &gt; 2</code> from full-mesh
+          pairing to <strong>host-star pairing</strong>.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Planned Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">server/crackdown/src/protocol.js</td>
+                <td>Raise <code>MAX_PARTY = 16</code>, <code>ROOM_SLOTS = 16</code>, <code>LIMITS.roomSockets = 34</code>; raise <code>RELAY.match</code> budgets to sustain 15 relayed guests at 30 Hz; bump <code>WORKER_BUILD</code>.</td>
+              </tr>
+              <tr>
+                <td class="mono">server/crackdown/src/room.js</td>
+                <td>Add <code>topology: 'star'</code> when <code>slots &gt; 2</code>: create <code>pairs</code> rows only for <code>(1, s)</code> where <code>s ∈ 2..slots</code>. Reject non-star relay frames when star topology is active.</td>
+              </tr>
+              <tr>
+                <td class="mono">server/crackdown/src/hub.js</td>
+                <td>Accept <code>slots</code> in <code>2..16</code> for <code>pm.host</code> / <code>party.create</code>. Store comma-separated guest list / peak player count cleanly in <code>session_history</code>.</td>
+              </tr>
+              <tr>
+                <td class="mono">src/online/protocol.h</td>
+                <td>Raise <code>kMaxParty = 16</code>; bump <code>kOnlineBuild = 3</code> (isolating fork/16P clients from stock 2P lobbies).</td>
+              </tr>
+              <tr>
+                <td class="mono">src/netplay/relay_frame.h</td>
+                <td>Raise <code>kMaxSlot = 16</code>; shift loopback base from <code>0x7F0000F0u</code> to <code>0x7F0000E0u</code> so all 16 relayed slots sit cleanly in <code>127.0.0.225..240</code>.</td>
+              </tr>
+              <tr>
+                <td class="mono">src/online/online_service.cpp<br>src/online_bridge.cpp</td>
+                <td>In star mode, guests only run STUN/hole-punch/relay establishment against slot 1 (host). Expose a direct <code>LockstepPeerLink</code> on <code>LobbyMux</code> (virtual port <code>16000</code>) so <code>LockstepEngine16</code> completely bypasses the guest's single-client <code>cNetServerManager</code> pointer at <code>server+136</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="bandwidth-math">Packet &amp; Bandwidth Math (30 Hz Lockstep)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Topology &amp; Size</th>
+                <th>NAT Pairs</th>
+                <th>Packets / Sec (Total Lobby)</th>
+                <th>Host Upload</th>
+                <th>Guest Upload / Download</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Shipped 2P (Peer-to-Peer)</td>
+                <td>1</td>
+                <td>60 pkt/s</td>
+                <td>~2.5 KB/s</td>
+                <td>~2.5 / 2.5 KB/s</td>
+              </tr>
+              <tr>
+                <td>Naive 16P Full Mesh <span class="badge badge-danger">Avoided</span></td>
+                <td>120</td>
+                <td>7,200 pkt/s</td>
+                <td>~38 KB/s</td>
+                <td>~38 / 38 KB/s (120 NAT links)</td>
+              </tr>
+              <tr>
+                <td><strong>Target 6P Host-Star</strong> <span class="badge badge-ok">Primary</span></td>
+                <td><strong>5</strong></td>
+                <td><strong>300 pkt/s</strong></td>
+                <td><strong>~82 KB/s</strong> (5 × ~550 B @ 30 Hz)</td>
+                <td>~3 KB/s up / ~16.5 KB/s down</td>
+              </tr>
+              <tr>
+                <td><strong>Max 16P Host-Star</strong> <span class="badge badge-p1">Advertised</span></td>
+                <td><strong>15</strong></td>
+                <td><strong>900 pkt/s</strong></td>
+                <td><strong>~610 KB/s</strong> (15 × ~1,350 B @ 30 Hz)</td>
+                <td>~3 KB/s up / ~40.5 KB/s down</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size:13px;color:var(--text-muted);">
+          Note: A single bundled 16-player tick packet (<code>16 × 80 B = 1,280 B</code> uncompressed, or <code>~400–750 B</code>
+          with delta/zero-run compression of neutral sticks) fits comfortably inside the existing <code>1,472</code>-byte
+          UDP/relay MTU with zero IP fragmentation.
+        </p>
+      </section>
+
+      <section id="lockstep-engine">
+        <h2>3. Native C++ Lockstep Engine (<code>src/lockstep16/</code>)</h2>
+        <p>
+          Instead of patching Crackdown's 872-byte <code>coop_session</code> struct (<code>0x82E7B344</code>), we keep
+          a minimal valid sentinel object in guest memory (so <code>coop_session != nullptr</code> checks stay true) and
+          replace its entry points with a native C++ class <code>LockstepEngine16</code>.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>TU6 Guest Symbol</th>
+                <th>TU6 Address</th>
+                <th>C++ Hook Replacement</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">sync_construct</td><td class="mono">0x824BBE10</td><td>Allocates/resets sentinel guest block + initializes <code>LockstepEngine16</code></td></tr>
+              <tr><td class="mono">sync_setup</td><td class="mono">0x824BBFA0</td><td>Resets 16 ring buffers, logical tick 0, active slot mask from <code>kEvtSessionStart</code></td></tr>
+              <tr><td class="mono">sync_gate</td><td class="mono">0x82359B40</td><td>Polls <code>LockstepEngine16::Tick()</code>; suspends <code>timing_object+14</code> while awaiting frame bundle</td></tr>
+              <tr><td class="mono">sync_tick</td><td class="mono">0x824BCC68</td><td>Drives local input capture, packet send/recv, host bundling, timeout/eviction checks</td></tr>
+              <tr><td class="mono">sync_ready</td><td class="mono">0x824BCB20</td><td>Returns <code>true</code> iff all slots in <code>active_mask</code> have inputs buffered for <code>frame - delay</code></td></tr>
+              <tr><td class="mono">sync_apply</td><td class="mono">0x824BC3A0</td><td>Loops over active slots <code>0..15</code> and feeds each slot's 80-byte pad frame into its guest <code>cInputProvider</code> (vtable <code>+76</code>)</td></tr>
+              <tr><td class="mono">sync_advance</td><td class="mono">0x824BCED0</td><td>Compares local <code>sync_checksum_manager+56</code> double against host's checksum; triggers <code>ReadSyncChecksum</code> dump on divergence</td></tr>
+              <tr><td class="mono">sync_send_input / sync_receive</td><td class="mono">0x824BD220 / 0x824BE438</td><td>Replaced directly by <code>LobbyMux</code> port <code>16000</code> wire transport</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="wire-protocol">Wire Protocol Specification (<code>src/lockstep16/wire_protocol.h</code>)</h3>
+        <div class="code-wrap">
+          <pre><code>// Carried over LobbyMux (virtual port 16000), big-endian, max 1400 bytes/datagram.
+enum class WireMsgType : uint8_t {
+  kLobbyState     = 0x01,  // Pre-launch: roster, per-player Agent preset ID, ready flag, host settings
+  kSessionStart   = 0x02,  // Host -> All: locked RNG seed, active_mask, agent_presets[16], pvp, cluster_k
+  kClientInput    = 0x10,  // Guest -> Host: current frame + 2 redundant prior frames + checksum_low32
+  kHostTickBundle = 0x11,  // Host -> Guests: bundled inputs for all active slots + host checksum + control events
+  kResendRequest  = 0x12,  // Peer -> Host (or Host -> Guest): explicit NACK for missing frame range
+};
+
+struct ControlEvent {
+  enum class Kind : uint8_t { kSlotEvict = 1, kPvpMode = 2, kStreamingCap = 3 };
+  Kind     kind;
+  uint32_t target_frame;   // Exact logical tick on which ALL peers execute the event
+  uint8_t  slot;           // Affected slot (for kSlotEvict)
+  uint8_t  value;          // Mode/reason payload
+};</code></pre>
+        </div>
+
+        <h3 id="eviction">Graceful Mid-Match Dropout (Synchronized Slot Eviction)</h3>
+        <div class="callout info">
+          <div class="callout-title">No Single-Peer Lobby Kills</div>
+          <p style="margin-bottom:0;">
+            In shipped 2P co-op, if a guest stalls for 10 s the match aborts. In <code>LockstepEngine16</code>, if
+            guest slot <code>s</code> stops responding for <code>kGuestTimeoutMs</code> (e.g., 5–8 s) or disconnects
+            from the room, the host schedules <code>ControlEvent{kSlotEvict, current_frame + input_delay + 2, s}</code>
+            inside <code>kHostTickBundle</code> and injects neutral inputs for slot <code>s</code> until
+            <code>target_frame</code>. Every surviving peer removes slot <code>s</code>'s controller/agent on the
+            <strong>exact same tick</strong>, keeping world checksums bit-identical.
+          </p>
+        </div>
+      </section>
+
+      <section id="tu6-hooks">
+        <h2>4. TU6 Guest Engine Extensions (<code>src/mp16/</code>)</h2>
+
+        <h3 id="input-pool">4.1 16-Slot <code>cInputProvider</code> Pool (<code>src/mp16/input_pool.*</code>)</h3>
+        <p>
+          In TU6, <code>sub_8245C358</code> constructs <code>cInputManager</code> (<code>0x82E27CB4</code>, 23,648 B)
+          with exactly two network providers at <code>+15400</code> and <code>+17332</code> (each 1,932 B, initialized
+          by <code>sub_8245B9F8</code>) and paired 1,920 B state buffers (initialized by <code>sub_8245AB60</code>).
+          Controllers look up their provider through <code>sub_82558858</code> and 19 inlined sites.
+        </p>
+        <ul>
+          <li><strong>Clean guest-heap pool:</strong> On session start, allocate 16 blocks of <code>1,932 + 2 × 1,920 = 5,772 B</code> (~92 KiB total) using the game's allocator <code>sub_823C03C0</code> and initialize each via <code>sub_8245B9F8</code> + <code>sub_8245AB60</code>.</li>
+          <li><strong>Controller → Slot routing:</strong> Register every spawned <code>cPlayerController*</code> in a fast host-side flat map <code>controller_addr → slot (0..15)</code>.</li>
+          <li><strong>Hook coverage:</strong> Replace <code>sub_82558858</code> to return <code>pool[slot].provider</code>, and hook/redirect the remaining 19 sites (full list in <a href="phase-2.html#audit-table">Phase 2 Audit Table</a>) so all 16 controllers read independent lockstep inputs.</li>
+        </ul>
+
+        <h3 id="player-spawning">4.2 <code>PlayerRegistry16</code> &amp; Deterministic Spawning</h3>
+        <ul>
+          <li><strong>Session gate hooks:</strong> Hook <code>sub_82475278</code> (return configured session slot count <code>2..16</code>) and <code>sub_824B9060</code> (<code>members_ready</code>: return <code>1</code> when all lobby-start slots in <code>active_mask</code> are loaded).</li>
+          <li><strong>Deterministic ring spawn:</strong> Hook the post-level-load player spawner to iterate <code>slot = 0..15</code> in strict ascending bit order for each set bit in <code>active_mask</code>. Reuse the engine's own Player 2 controller + character creation routine, passing each player's lobby-selected <strong>Agent preset ID</strong> from <code>kEvtSessionStart</code> and placing Agents on a deterministic circle (radius 3.5 m, <code>2π·k/N</code>) around the Agency Tower launch pad so no Havok capsules overlap.</li>
+          <li><strong>Local controller invariant:</strong> Keep <code>g_pLocalPlayerController</code> (<code>0x82E7B3DC</code>) pinned strictly to <code>registry[local_slot].controller</code> so camera, HUD, targeting reticle, and audio listener always track the local player. Keep <code>kNetworkGlobal+1048/+1052</code> populated with slots 0 and 1 so untouched legacy checks never null-dereference.</li>
+          <li><strong>Safe teardown (<code>sub_82557408</code>):</strong> Hook controller destruction to clear the matching slot in <code>PlayerRegistry16</code> and only clear <code>0x82E7B3DC</code> if the destroyed controller belongs to <code>local_slot</code>.</li>
+        </ul>
+
+        <h3 id="streaming-clusters">4.3 Spatial Bubble Clustering (Default <code>K = 4</code> Streaming Focal Points)</h3>
+        <p>
+          Our TU6 audit discovered that <code>sub_82566D60</code> allocates each player's 160-byte streaming tracker
+          (stored at <code>controller+5280</code>) from a hardcoded <strong>2 × 160 B</strong> table at
+          <code>0x82E79778 + 288</code>. We expand this cleanly in C++ source:
+        </p>
+        <ol>
+          <li>Hook <code>sub_82566D60</code> to heap-allocate 16 valid 160-byte tracker structs via <code>sub_82145BA8</code> so no controller ever holds a null <code>controller+5280</code>.</li>
+          <li>Run a <strong>deterministic greedy spatial clustering pass</strong> every N ticks (e.g., every 15 ticks = 0.5 s) over active players sorted by <code>slot = 0..15</code>:</li>
+        </ol>
+        <div class="code-wrap">
+          <pre><code>// Deterministic K-bubble streaming assignment (default K = 4, host-configurable 1..16).
+// Uses integer-quantized XZ coordinates (1-meter grid) so clustering is 100% bit-identical on all PCs.
+constexpr int32_t kMergeRadiusMetersSq = 180 * 180; // Players within 180m share 1 streaming bubble
+
+void UpdateStreamingClusters(PlayerRegistry16& reg, uint8_t max_bubbles /*= 4*/) {
+  std::vector&lt;Cluster&gt; clusters;
+  for (uint8_t slot = 0; slot &lt; 16; ++slot) {
+    if (!reg.Active(slot)) continue;
+    const IntXZ pos = QuantizeMeters(reg.Position(slot));
+    int best = FindNearestClusterWithin(clusters, pos, kMergeRadiusMetersSq);
+    if (best &gt;= 0) {
+      clusters[best].members.push_back(slot);
+    } else if (clusters.size() &lt; max_bubbles) {
+      clusters.push_back({pos, slot, {slot}});
+    } else {
+      // Fallback: assign to nearest existing cluster (optional HUD indicator when outside bubble)
+      clusters[FindNearestCluster(clusters, pos)].members.push_back(slot);
+    }
+  }
+  // Enable full world-streaming bit (tracker+136 |= 0x04 via sub_82145E88) only for cluster leaders.
+  ApplyClusterStreamingFlags(reg, clusters);
+}</code></pre>
+        </div>
+
+        <h3 id="gameplay-hooks">4.4 Phase 1 Gameplay Hooks</h3>
+        <ul>
+          <li><strong>Camera &amp; Audio (<code>sub_822B58D0</code>, <code>sub_82407860</code>):</strong> Lock camera follow and audio listener exclusively to <code>local_slot</code>.</li>
+          <li><strong>Death &amp; Respawn (<code>sub_825646A0</code>):</strong> Generalize respawn timer (<code>controller+8052/+8056</code>) and supply-point respawn logic across all active controllers.</li>
+          <li><strong>Synchronized PvP Toggle (<code>DamageEntry</code> <code>0x822CC508</code>, <code>sub_82578760</code>):</strong> Gate player-vs-player damage and lock-on targeting deterministically via <code>LockstepEngine16::PvpEnabled()</code>.</li>
+          <li><strong>Vehicles (<code>VehicleAction</code> <code>0x824F4600</code>, <code>sub_8250B408</code>, <code>sub_825117C8</code>):</strong> Generalize driver/passenger controller lookup so all 6–16 Agents can drive, hijack, and share multi-seat Agency/civilian vehicles.</li>
+          <li><strong>Network Manager Loops (<code>sub_824060F8</code>, <code>sub_824065D0</code>, <code>sub_82407478</code>, <code>sub_824077B8</code>):</strong> Iterate over <code>PlayerRegistry16::ActiveSlots()</code> instead of only <code>network+1048/+1052</code>.</li>
+        </ul>
+      </section>
+
+      <section id="imgui-ui">
+        <h2>5. Native ImGui Lobby, Agent Picker &amp; Map Overlays</h2>
+        <p>
+          Shipped Xbox 360 XUI scenes (<code>XUIFrontEnd/Scene.xzp</code>) are hardcoded to 2 player rows. Rather than
+          patching binary <code>.xur</code> files, Phase 1 renders all 16-player UI natively via the port's existing
+          ImGui overlay pipeline (following <code>src/invite_ui.cpp</code> and <code>src/orb_map.cpp</code>):
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>16P Lobby &amp; Per-Player Agent Picker</h3>
+            <ul>
+              <li>Lists all connected players (up to 16), slot color, transport (Direct UDP / Relay), RTT, and Ready state.</li>
+              <li><strong>Agent Preset Picker:</strong> Every player selects their own Agent model/appearance before launch; changes broadcast via <code>kLobbyState</code> and lock into <code>kSessionStart</code>.</li>
+              <li><strong>Host Controls:</strong> Max players (2–16, default 6), PvP toggle, Streaming Focal Points slider (default 4), Start Match, and Kick.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>In-Game HUD, Nameplates &amp; Map Blips</h3>
+            <ul>
+              <li><strong>3D World Nameplates:</strong> Projects each remote <code>cCharacter + 0x140</code> through the active camera matrix to draw player name + health bar.</li>
+              <li><strong>Minimap &amp; Pause Map (<code>src/orb_map.cpp</code>):</strong> Reuses existing <code>HUD_cMap</code> (<code>0x82432CD8</code>) and <code>XUIFE_S_M_cMap</code> (<code>0x826B3E98</code>) projection hooks to draw color-coded blips for all remote Agents.</li>
+              <li><strong>Sync Overlay (<code>Tab</code> / <code>F3</code>):</strong> Shows live lockstep tick, input delay, per-peer RTT, active streaming bubble count, and desync alerts.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="milestones">
+        <h2>6. Phase 1 Delivery Milestones</h2>
+        <ul class="checklist">
+          <li><span class="chk-box"></span><div><strong>M1 · Worker &amp; Star Transport:</strong> Expand <code>server/crackdown</code> + <code>src/netplay</code> to 16 slots, host-star topology, and pass all Worker 6P &amp; 16P Node tests.</div></li>
+          <li><span class="chk-box"></span><div><strong>M2 · Headless <code>LockstepEngine16</code>:</strong> Implement <code>src/lockstep16/</code> + wire protocol and pass 6-peer &amp; 16-peer headless tests (loss/jitter, synchronized dropout, checksum drift).</div></li>
+          <li><span class="chk-box"></span><div><strong>M3 · 2-Player Parity on TU6:</strong> Hook TU6 lockstep entry points to <code>LockstepEngine16</code> and run 10+ min 2-instance sessions with zero <code>type=8</code> desyncs.</div></li>
+          <li><span class="chk-box"></span><div><strong>M4 · 4-Player Free-Roam Sandbox:</strong> Enable 16-slot <code>cInputProvider</code> pool, <code>PlayerRegistry16</code>, per-player Agent preset picker, 4-bubble streaming, PvP toggle, and ImGui HUD/map markers across 4 TU6 instances.</div></li>
+          <li><span class="chk-box"></span><div><strong>M5 · 6-Player Target Sign-Off:</strong> Run full 6-player validation across districts (testing 4-bubble clustering, vehicles, combat, and mid-match guest dropout) with verified checksum parity.</div></li>
+        </ul>
+      </section>
+
+      <footer class="doc-footer">
+        <span><a href="index.html">← Overview &amp; Fork Strategy</a></span>
+        <span>Next: <a href="phase-2.html">Phase 2: Shared World, AI &amp; JIP (Extensive) →</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

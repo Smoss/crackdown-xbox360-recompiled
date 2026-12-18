@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Testing &amp; Verification Playbook — Crackdown 16P/6P Plan</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge">16P</span>
+      <span>
+        Crackdown Recompiled
+        <span class="brand-sub">Deterministic Lockstep Expansion</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="Documentation pages">
+      <a href="index.html">Overview &amp; Fork Strategy</a>
+      <a href="phase-1.html">Phase 1: Free-Roam Sandbox</a>
+      <a href="phase-2.html">Phase 2: Shared World &amp; JIP</a>
+      <a href="testing.html" class="active">Testing &amp; Verification</a>
+    </nav>
+    <button id="theme-toggle" class="theme-btn" type="button">Light Theme</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="On this page">
+      <div class="toc-title">Testing Contents</div>
+      <ul class="toc">
+        <li><a href="#pyramid">1. 4-Tier Testing Pyramid</a></li>
+        <li><a href="#tier1-worker">2. Tier 1: Worker &amp; Room Tests</a></li>
+        <li><a href="#tier2-headless">3. Tier 2: Headless 6P/16P Lockstep</a></li>
+        <li><a href="#tier3-build">4. Tier 3: Build &amp; Address-Map Gates</a></li>
+        <li><a href="#tier4-live">5. Tier 4: Live 2 → 4 → 6 Runbook</a></li>
+        <li><a href="#multi-instance" class="toc-sub">Running 6 Local Instances</a></li>
+        <li><a href="#milestone-matrix" class="toc-sub">Acceptance Matrix</a></li>
+        <li><a href="#desync-triage">6. Desync (type=8) Triage Playbook</a></li>
+      </ul>
+    </aside>
+
+    <main class="content">
+      <div class="hero">
+        <span class="eyebrow">Verification Strategy · Target: 6 Players · Max: 16 Slots</span>
+        <h1>Testing &amp; Validation Playbook (2 → 4 → 6 Players)</h1>
+        <p>
+          How we verify correctness, network resilience, and bit-identical lockstep determinism at every step—starting
+          with sub-second headless simulations for 6 and 16 peers before scaling live TU6 instances from 2 to 4 to our
+          6-player validation target.
+        </p>
+        <div class="meta-strip">
+          <span class="meta-pill"><strong>Primary Live Target:</strong> 6 TU6 Instances</span>
+          <span class="meta-pill"><strong>Headless Coverage:</strong> 6P &amp; 16P Simulated Peers</span>
+          <span class="meta-pill"><strong>Desync Oracle:</strong> sync_checksum_manager (0x82C3F4D8)</span>
+        </div>
+      </div>
+
+      <section id="pyramid">
+        <h2>1. The 4-Tier Verification Pyramid</h2>
+        <p>
+          Debugging a 6-player lockstep desync manually across 6 live windows is slow if basic protocol or state bugs
+          slip through. We leverage this repo's existing headless guest-test infrastructure (<code>tests/sync_guest_tests.cpp</code>,
+          <code>tests/coop_guest_tests.cpp</code>, and <code>server/crackdown</code> Node tests) to catch 90%+ of bugs
+          in automated CI before launching multiple game windows.
+        </p>
+
+        <div class="diagram-card">
+          <svg viewBox="0 0 920 290" width="920" height="290" role="img" aria-label="4-Tier Testing Pyramid">
+            <!-- Tier 4 -->
+            <polygon points="360,16 560,16 615,74 305,74" fill="rgba(245,158,11,0.18)" stroke="#f59e0b" stroke-width="1.5"/>
+            <text x="460" y="42" fill="#e6eef8" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">Tier 4 · Live Multi-Instance (2 → 4 → 6 TU6)</text>
+            <text x="460" y="60" fill="#98aec8" font-size="11" text-anchor="middle" font-family="sans-serif">Real gameplay, vehicles, 4-bubble streaming, PvP, dropout</text>
+
+            <!-- Tier 3 -->
+            <polygon points="295,84 625,84 680,142 240,142" fill="rgba(167,139,250,0.16)" stroke="#a78bfa" stroke-width="1.5"/>
+            <text x="460" y="110" fill="#e6eef8" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">Tier 3 · Build, Address-Map &amp; Guest-Extract Gates</text>
+            <text x="460" y="128" fill="#98aec8" font-size="11" text-anchor="middle" font-family="sans-serif">verify-address-map.py · GuestLayout tests · RelWithDebInfo runtime suite</text>
+
+            <!-- Tier 2 -->
+            <polygon points="230,152 690,152 745,210 175,210" fill="rgba(64,166,242,0.16)" stroke="#40a6f2" stroke-width="1.5"/>
+            <text x="460" y="178" fill="#e6eef8" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">Tier 2 · Headless 6-Peer &amp; 16-Peer C++ Lockstep Harness</text>
+            <text x="460" y="196" fill="#98aec8" font-size="11" text-anchor="middle" font-family="sans-serif">tests/lockstep16_tests.cpp · Loss/jitter · Synchronized eviction · 4-cluster determinism</text>
+
+            <!-- Tier 1 -->
+            <polygon points="165,220 755,220 810,278 110,278" fill="rgba(52,211,153,0.15)" stroke="#34d399" stroke-width="1.5"/>
+            <text x="460" y="246" fill="#e6eef8" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">Tier 1 · Worker &amp; MatchRoom Protocol Tests (Node.js)</text>
+            <text x="460" y="264" fill="#98aec8" font-size="11" text-anchor="middle" font-family="sans-serif">16-slot rooms · Host-star pairing (5 &amp; 15 pairs) · SR relay frames · Quota &amp; budget limits</text>
+          </svg>
+          <div class="diagram-caption">Figure 1 — Every code change must pass Tiers 1–3 automatically before running Tier 4 live 6-player tests.</div>
+        </div>
+      </section>
+
+      <section id="tier1-worker">
+        <h2>2. Tier 1: Cloudflare Worker &amp; MatchRoom Tests</h2>
+        <p>
+          Located in <code>server/crackdown/</code> and executed by <code>.\tools\test.ps1 -Online</code>. We extend
+          the existing room/hub/relay test suite with explicit 6-slot and 16-slot scenarios:
+        </p>
+        <ul>
+          <li><strong>Star Topology Enforcement:</strong> Hosting a 6-slot party creates exactly <strong>5</strong> pairs <code>(1,2)..(1,6)</code>; hosting a 16-slot party creates exactly <strong>15</strong> pairs <code>(1,2)..(1,16)</code>—verifying zero guest-to-guest pairs are allocated.</li>
+          <li><strong>SR Relay Framing (Slots 1..16):</strong> Binary <code>SR</code> frames with <code>src/dst ∈ 1..16</code> forward cleanly along star edges and reject guest-to-guest relay attempts with <code>dst_invalid</code>.</li>
+          <li><strong>Sustained 30 Hz Relay Budget:</strong> Simulates 6P (300 pkt/s) and 16P (900 pkt/s, ~1,350 B host bundles) for 60 simulated seconds to verify zero false overrun disconnects under <code>RELAY.match</code> budgets.</li>
+          <li><strong>Slot Eviction &amp; Reuse:</strong> Verifies kicking or timing out slot 4 in a 6-player room frees its seat cleanly while keeping slots 1, 2, 3, 5, 6 connected without altering their slot generations.</li>
+        </ul>
+        <div class="code-wrap">
+          <pre><code>.\tools\test.ps1 -Online
+.\tools\worker.ps1 -DryRun</code></pre>
+        </div>
+      </section>
+
+      <section id="tier2-headless">
+        <h2>3. Tier 2: Headless 6-Peer &amp; 16-Peer C++ Lockstep Tests</h2>
+        <p>
+          Modelled directly on <code>tests/sync_guest_tests.cpp</code>, a new fast headless test binary
+          <code>tests/lockstep16_tests.cpp</code> exercises <code>LockstepEngine16</code>, wire serialization,
+          spatial bubble clustering, and guest memory hooks without needing a GPU or live network:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Test Case</th>
+                <th>Peers</th>
+                <th>What It Proves</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">RunsInStep_CleanNetwork</td>
+                <td>2, 6, 16</td>
+                <td>All peers run 1,800 ticks (60 s) with identical logical frame, exact input delivery per slot, and matching <code>kEvtSessionStart</code> Agent presets.</td>
+              </tr>
+              <tr>
+                <td class="mono">RecoversFromLossAndJitter</td>
+                <td>6, 16</td>
+                <td>Injects 5% random UDP drop + 50–150 ms variable RTT; verifies redundant 2-frame bundling + <code>kMsgResendRequest</code> advance smoothly without stalling.</td>
+              </tr>
+              <tr>
+                <td class="mono">SynchronizedGuestDropout</td>
+                <td>6, 16</td>
+                <td>Kills 2 guest peers at tick 450; verifies host schedules <code>kEvtSlotEvict</code> and all surviving peers drop those slots on the exact same tick with zero checksum drift.</td>
+              </tr>
+              <tr>
+                <td class="mono">StreamingClusterDeterminism</td>
+                <td>6, 16</td>
+                <td>Feeds identical floating-point positions with shuffled input order; proves quantized integer clustering (<code>K = 4</code>) yields identical leader bitmasks on every peer.</td>
+              </tr>
+              <tr>
+                <td class="mono">DetectsOneBitChecksumDrift</td>
+                <td>6</td>
+                <td>Flips 1 LSB in one peer's <code>sync_checksum_manager+56</code> double; verifies immediate mismatch flag + structured <code>FormatSyncChecksum</code> class/vtable log output.</td>
+              </tr>
+              <tr>
+                <td class="mono">InputPoolIsolation</td>
+                <td>6, 16</td>
+                <td>Verifies all 16 guest-heap <code>cInputProvider</code> objects remain non-overlapping and route distinct button/stick frames to their bound <code>cPlayerController*</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-wrap">
+          <pre><code>.\tools\test.ps1 -Online -RuntimeConfig RelWithDebInfo
+.\tools\test.ps1 -Filter "lockstep16|sync_guest|coop_guest"</code></pre>
+        </div>
+      </section>
+
+      <section id="tier3-build">
+        <h2>4. Tier 3: Build, Address-Map &amp; Regression Gates</h2>
+        <p>
+          Every TU6 address added to <code>src/guest_bindings_tu6.cpp</code> or <code>src/guest_layout.h</code> must
+          be recorded in <code>config/tu6/address-map.csv</code> and checked against the pinned guest image SHA-256:
+        </p>
+        <div class="code-wrap">
+          <pre><code>python tools/verify-address-map.py
+.\tools\test.ps1 -Group all
+.\tools\build.ps1</code></pre>
+        </div>
+        <div class="callout info">
+          <div class="callout-title">Stock 2-Player Non-Regression Rule</div>
+          <p style="margin-bottom:0;">
+            All existing headless suites (<code>sync_guest_tests</code>, <code>coop_guest_tests</code>,
+            <code>join_guest_tests</code>, <code>invite_guest_tests</code>, <code>orb_map</code>, and
+            <code>sync_checksum_dump</code>) must continue passing 100% untouched.
+          </p>
+        </div>
+      </section>
+
+      <section id="tier4-live">
+        <h2>5. Tier 4: Live Multi-Instance Runbook (2 → 4 → 6 Players)</h2>
+        <p>
+          We validate live gameplay incrementally using <code>tools/online-instance.ps1</code> against the local
+          development Worker first (zero cloud latency/quota noise, instant logs), then against the deployed Worker
+          over real WAN/NAT connections across 2+ PCs.
+        </p>
+
+        <h3 id="multi-instance">Running 6 Local TU6 Instances on One Dev PC</h3>
+        <div class="callout warn">
+          <div class="callout-title">Practical PC Resource Tips for 6 Simultaneous Windows</div>
+          <ul style="margin-bottom:0;">
+            <li>Lower resolution (e.g., <code>640×360</code> or <code>720p</code> windowed) and disable VSync/MSAA in test instance configs so 6 instances share one GPU cleanly at 30 FPS.</li>
+            <li>Each instance gets an isolated folder under <code>build\online-instances\&lt;name&gt;</code> with its own identity, settings, TU6 install, and gameplay UDP port (auto-allocated beyond <code>7001–7004</code>).</li>
+            <li>Because all gamepads feed the focused window (see <code>docs/online.md</code>), use quick Alt-Tab or an optional test flag (<code>--auto-roam-input</code> in debug builds) to inject deterministic walking/jumping/shooting inputs into background instances while you actively drive Instance <code>a</code>!</li>
+          </ul>
+        </div>
+        <div class="code-wrap">
+          <pre><code># Terminal 1: Start local Cloudflare Worker simulator on loopback
+node server/crackdown/local/server.js
+
+# Terminals 2..7: Launch 6 isolated TU6 instances (a = Host, b..f = Guests)
+.\tools\online-instance.ps1 -Name a
+.\tools\online-instance.ps1 -Name b
+.\tools\online-instance.ps1 -Name c
+.\tools\online-instance.ps1 -Name d
+.\tools\online-instance.ps1 -Name e
+.\tools\online-instance.ps1 -Name f</code></pre>
+        </div>
+
+        <h3 id="milestone-matrix">Staged Acceptance Matrix (2 → 4 → 6 Players)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th>Instances</th>
+                <th>Pass Criteria</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Stage A: 2P Parity</strong></td>
+                <td><code>a, b</code></td>
+                <td>Both connect via <code>LockstepEngine16</code>, pick distinct Agent presets in ImGui lobby, launch together, play 10+ min (combat, driving, explosives, death/respawn) with <strong>0</strong> <code>type=8</code> desyncs.</td>
+              </tr>
+              <tr>
+                <td><strong>Stage B: 4P Sandbox</strong></td>
+                <td><code>a..d</code></td>
+                <td>All 4 Agents spawn cleanly in a non-overlapping ring with chosen skins; all 4 drive vehicles &amp; fire weapons; PvP toggle works deterministically; minimap/pause-map/nameplates show all 3 remote players; closing <code>d</code> mid-match keeps <code>a..c</code> running cleanly.</td>
+              </tr>
+              <tr>
+                <td><strong>Stage C: 6P Target Sign-Off</strong></td>
+                <td><code>a..f</code></td>
+                <td>6 Agents play 15+ min across multiple districts exercising <strong>4-bubble spatial clustering</strong>; verified steady 30 FPS lockstep, zero guest heap/pool crashes, clean eviction when 1–2 guests drop, and bit-identical <code>sync checksum</code> across all surviving logs.</td>
+              </tr>
+              <tr>
+                <td><strong>Stage D: WAN / Relay Check</strong></td>
+                <td>2+ PCs (4–6 total)</td>
+                <td>Mix of direct UDP hole-punched peers and Worker-relayed peers in the same star room; verify <code>[NETPLAY] peer routed slot=... transport=direct|relay</code> and acceptable input latency.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="desync-triage">
+        <h2>6. Desync (<code>type=8</code>) Triage Playbook</h2>
+        <p>
+          Deterministic lockstep makes desync bugs <strong>diagnosable down to the exact object class</strong> using
+          the existing <code>src/sync_checksum_dump.h</code> instrumentation:
+        </p>
+        <ol>
+          <li><strong>Locate the first divergence tick:</strong> Search all 6 instance logs for <code>co-op lockstep</code> and <code>sync checksum sum=</code> on the failing frame number.</li>
+          <li><strong>Diff class lines between Host and diverging Guest:</strong> Each log prints <code>sync checksum class vtable=XXXXXXXX objects=N sum=HEX</code>. Compare host vs. guest to immediately isolate which C++ guest class (e.g., <code>cCharacter</code>, <code>cVehicle</code>, <code>cProjectile</code>, <code>cCrowdPed</code>) diverged first.</li>
+          <li><strong>Check the 4 classic lockstep culprits:</strong>
+            <ul>
+              <li><em>Local-only branch:</em> A guest function branched on <code>g_pLocalPlayerController</code> (<code>0x82E7B3DC</code>) or camera position when mutating simulation state instead of iterating all active slots identically.</li>
+              <li><em>Slot-order violation:</em> Iterating an unordered map or pointer-sorted set instead of strict slot index <code>0..15</code>.</li>
+              <li><em>Streaming cluster mismatch:</em> Two peers activated different streaming focal points (prevented by integer-quantized clustering in <code>UpdateStreamingClusters</code>).</li>
+              <li><em>Unseeded / local RNG or wall-clock read:</em> Calling host clock or unhooked timing outside <code>timing_object+16</code>.</li>
+            </ul>
+          </li>
+          <li><strong>Lock in a regression test:</strong> Once fixed, capture the minimal reproduction in <code>tests/lockstep16_tests.cpp</code> so that divergence class can never regress.</li>
+        </ol>
+      </section>
+
+      <footer class="doc-footer">
+        <span><a href="phase-2.html">← Phase 2: Shared World &amp; JIP</a></span>
+        <span><a href="index.html">Back to Overview →</a></span>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
