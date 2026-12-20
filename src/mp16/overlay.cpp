@@ -582,6 +582,7 @@ void Launch(Session& state, int slots) {
   // extra costume and agree to the admission protocol in Start.
   state.lobby.settings.late_join = (state.lobby.settings.late_join || Mp16JoinTest()) &&
       state.lobby.settings.mask == Bit(slots)-1;
+  if (Mp16BubbleTest()) state.lobby.settings.bubbles = 6;
   if (state.lobby.Launch(tag, tag ^ 0x167ac45u, std::move(*campaign))) {
     if (state.lobby.settings.late_join) return;
     online::SessionOptions locked;

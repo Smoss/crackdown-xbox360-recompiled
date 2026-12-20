@@ -1,4 +1,5 @@
 #include "mp16/input.h"
+#include "visibility_grid_guard.h"
 #include "mp16/join.h"
 #include "mp16/ai.h"
 #include "mp16/campaign.h"
@@ -112,9 +113,9 @@ void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t f
       frame, slot, node == head, nearby);
 }
 
-// Two test controllers with independent inline character positions. The
+// Test controllers with independent inline character positions. The
 // fixture never enters TU6's lists and cannot despawn an actual pedestrian.
-constexpr uint32_t kProbeBytes = 64 + 2 * 3200;
+constexpr uint32_t kProbeBytes = 128 + CrowdPool::capacity * 3200;
 void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
              uint32_t list, uint32_t frame) {
   const auto& calls = *SelectedGuest().calls;
@@ -150,7 +151,7 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
   if (alive & Bit(3)) {
     // One candidate at slot 3, one 30 m away. Reverse order every second
     // to distinguish distance selection from the first-entry fallback.
-    const auto near_agent = list + 64, away = near_agent + 3200;
+    const auto near_agent = list + 128, away = near_agent + 3200;
     const bool reverse = (frame / 30) % 2;
     guest::Store32(base, list + 16, list + 40);
     guest::Store32(base, list + 32, reverse ? away : near_agent);
@@ -165,6 +166,25 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
         guest::StoreFloat(base, body + kCharacterPositionOffset, guest::LoadFloat(base, xyz) + 30);
     }
     protected_agent = Call(ctx, base, calls.crowd_candidate, list) == away;
+  }
+  if (Mp16BubbleTest() && roster.leaders == 63 && (alive & 5) == 5) {
+    // One pedestrian 60 m from agent one, 17 less than 20 m from
+    // agent three. The last one is ineligible. A distance-only
+    // recycler would evict the sole pedestrian near agent one.
+    guest::Store32(base, list + 16, list + 32 + 4 * CrowdPool::capacity);
+    for (unsigned i = 0; i < CrowdPool::capacity; ++i) {
+      const auto controller = list + 128 + 3200 * i;
+      const auto body = controller + 2720;
+      const auto xyz = roster.characters[i ? 2 : 0] + kCharacterPositionOffset;
+      guest::Store32(base, list + 32 + 4*i, controller);
+      guest::Store32(base, controller + 292, body + 32);
+      guest::Store8(base, controller + 2689, i < CrowdPool::capacity - 1);
+      std::memcpy(base + body + kCharacterPositionOffset, base + xyz, 12);
+      guest::StoreFloat(base, body + kCharacterPositionOffset, guest::LoadFloat(base, xyz) + (i ? float(i) : 60.f));
+    }
+    const auto victim = Call(ctx, base, calls.crowd_candidate, list);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "crowd quota frame={} balanced={}", frame,
+        victim == list + 128 + (CrowdPool::capacity-2)*3200);
   }
   probing_ai = false;
   CRACKDOWN_ONLINE_EVENT("[MP16]", "ai probe frame={} alive={} matched={} protected={}",
@@ -562,7 +582,7 @@ std::optional<Pose> StreamingDestination(uint8_t* base, Pose origin, int seat) {
   if (!guest::Plausible(table)) return {};
   const auto count = mem.Load32(table + 8).value_or(0);
   if (!count || count > 64 || !mem.Readable(table, count * 64 + 12)) return {};
-  std::array<Pose, 4> selected{origin};
+  std::array<Pose, 6> selected{origin};
   if (seat < 2 || seat > int(selected.size())) return {};
   // Pick the point farthest from its nearest existing leader. The
   // table is geographically ordered, so taking adjacent rows would
@@ -1249,10 +1269,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     const bool driver = Mp16DriverTest();
     const bool tunnel = Mp16TunnelTest();
-    const bool returning = f.tick == 1200;
+    const bool profiling = Mp16BubbleTest();
+    const unsigned interval = profiling ? 150 : 300;
+    const unsigned regroup = profiling ? 1050 : 1200;
+    const bool returning = f.tick == regroup;
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
-                                           : f.tick % 300 == 0;
+                                           : f.tick % interval == 0;
     if (fixed_step && placed && f.mask == 15 && Mp16OrbTest() &&
         (f.tick == 180 || f.tick == 270 || f.tick == 360)) {
       const int s = f.tick == 270 ? 4 : 3;
@@ -1282,14 +1305,15 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "orb approach slot={} frame={} object={:08X}", s, f.tick, object);
       }
     }
-    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !Mp16JoinTest() && !supply_test && !Mp16OrbTest() &&
-        f.tick >= 300 && f.tick <= 1200 && move_agent) {
+    if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
+        !Mp16JoinTest() && !supply_test && !Mp16OrbTest() &&
+        f.tick >= interval && f.tick <= regroup && move_agent) {
       const int docks = Mp16DocksSlot();
-      for (int s = 2; s <= 4; ++s) {
+      for (int s = 2; s <= (profiling ? 6 : 4); ++s) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
         const int route = s == docks ? 2 : s == 2 ? docks : s;
-        if ((driver || tunnel) ? s != 3 : (!returning && route != 1 + int(f.tick / 300))) continue;
+        if ((driver || tunnel) ? s != 3 : (!returning && route != 1 + int(f.tick / interval))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
         auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
@@ -1414,10 +1438,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const bool loaded = guest::Plausible(model) && mem.Readable(model, 3) && guest::Load8(base, model);
       if (inspect) {
         const auto tracker = guest::Load32(base, r.controller + 5280);
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "sector slot={} frame={} flags={:02X} display={} members={} xyz={},{},{}",
+        // Accelerated catch-up can inspect several full rosters in one
+        // second. Keep the last seats visible in the parity log.
+        static LogBudget sectors(256, 100);
+        WriteOnlineLog(sectors, "[MP16]", std::format(
+            "sector slot={} frame={} flags={:02X} display={} members={} xyz={},{},{}",
             s, f.tick, flags, guest::Load32(base, body + 240), guest::Load32(base, body + 244),
             guest::LoadFloat(base, tracker + 96), guest::LoadFloat(base, tracker + 100),
-            guest::LoadFloat(base, tracker + 104));
+            guest::LoadFloat(base, tracker + 104)), OnlineLogKind::kDetail);
       }
       if (!spawning_now) continue;
       if (!loaded && model && mem.Readable(model,3))
@@ -1453,6 +1481,24 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       });
       world.leaders = updated ? std::popcount(leaders) : 0;
       region_mask = updated ? leaders : 0;
+      const auto* thread = rex::kernel::ThreadState::Get();
+      if (Mp16StreamingTest() && thread && thread->GetAddressSpace()) {
+        // Same disjoint heaps as GuestAddressSpace::PlotProfile. The A/C/E
+        // physical views alias the backing heap and must not be added.
+        auto& space = *thread->GetAddressSpace();
+        auto committed = [](const auto* heap) {
+          return uint64_t(heap->GetCommittedPages()) * heap->GetPageSize();
+        };
+        uint64_t virt = 0;
+        for (uint32_t address : {0u, 0x40000000u, 0x80000000u, 0x90000000u})
+          virt += committed(space.LookupHeap(address));
+        const auto phys = committed(space.GetPhysicalHeap());
+        static LogBudget memory_samples(180, 200);
+        WriteOnlineLog(memory_samples, "[MP16]", std::format(
+            "memory frame={} leaders={} title={} budget={} virtual={} physical={} clamps={}",
+            f.tick, region_mask, uint64_t(space.GetTitlePages()) * 4096,
+            uint64_t(space.GetBudgetPages()) * 4096, virt, phys, visibility_grid_clamps.load()), OnlineLogKind::kDetail);
+      }
       if (Mp16StreamingTest() && f.tick % 30 == 0) {
         uint16_t streaming = 0;
         for (int s = 1; s <= kSeats; ++s) {
@@ -1566,7 +1612,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               std::bit_cast<float>(LoadBE32(profile.data.data(), 3)));
         }
       }
-      if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 && f.mask == 15)
+      if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 &&
+          (f.mask == 15 || (profiling && f.mask == 63)))
         ProbeAi(ctx, base, roster, scratch + 320, f.tick);
       // A held LT can retain an existing lock without a new lock request.
       // Use the native unlock path on the same PvP transition on every peer

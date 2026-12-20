@@ -19,6 +19,7 @@ param(
     [switch]$StreamingTest,
     [switch]$StreetLevel,
     [switch]$GangTest,
+    [switch]$BubbleTest,
     [switch]$JoinTest,
     [switch]$BossTest,
     [switch]$SupplyTest,
@@ -42,6 +43,9 @@ if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
 }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
+if ($BubbleTest -and ($AutoSeats -ne 6 -or $JoinTest -or $RecordTicks -or $ReplayRun -or $DriverTest -or $TunnelTest -or $DocksSlot -ne 2)) {
+    throw 'BubbleTest requires the six-seat street smoke route without another test.'
+}
 if ($JoinTest -and (-not $AutoRoom -or -not $StreetLevel -or $Worker -or
         $BossTest -or $SupplyTest -or $GangTest -or $OrbTest -or $HiddenOrbTest -or $EndRoomTest -or
         $LeaveTest -or $DriverTest -or $TunnelTest -or $RecordTicks -or $ReplayRun)) {
@@ -177,6 +181,7 @@ $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = [string][int]$JoinTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent

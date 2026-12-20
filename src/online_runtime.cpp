@@ -263,6 +263,11 @@ bool Mp16SupplyTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+bool Mp16BubbleTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BUBBLE_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 6;
+}
+
 bool Mp16JoinTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_JOIN_TEST") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();

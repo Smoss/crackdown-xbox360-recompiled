@@ -1,9 +1,12 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <initializer_list>
 
 namespace crackdown {
+
+inline std::atomic<uint64_t> visibility_grid_clamps{0};
 
 // The AudioCore visibility update reads a 360x256-bit grid. The title itself reads slightly past a row
 // (column 256 is a normal last column), so spans near the table are kept as they are. A NaN angle converts to

@@ -147,5 +147,44 @@ struct AgentDistances {
   }
 };
 
+// TU6's inline crowd list has 18 entries. At capacity, allow
+// districts to borrow unused places, then reclaim from the most
+// populated district with eligible members before disturbing a sparse one.
+struct CrowdPool {
+  static constexpr unsigned capacity = 18;
+  struct Entry {
+    uint32_t controller;
+    AgentDistances::Match nearest;
+    bool eligible;
+  };
+  std::array<Entry, capacity> entries{};
+  std::array<unsigned, kSeats> population{};
+  unsigned count = 0;
+
+  void Add(uint32_t controller, AgentDistances::Match nearest, bool eligible) {
+    if (!controller || count >= capacity || !Bit(nearest.slot)) return;
+    ++population[nearest.slot-1];
+    entries[count++] = {controller, nearest, eligible};
+  }
+
+  uint32_t Recycle(uint16_t leaders, uint32_t fallback) const {
+    const auto regions = std::popcount(leaders);
+    const auto share = regions > 1 && count == capacity ? capacity / regions : capacity;
+    unsigned largest = share;
+    float distance = -1;
+    for (unsigned i = 0; i < count; ++i) {
+      const auto& entry = entries[i];
+      if (!entry.eligible) continue;
+      const auto size = std::max(share, population[entry.nearest.slot-1]);
+      if (size > largest || (size == largest && entry.nearest.squared > distance)) {
+        largest = size;
+        distance = entry.nearest.squared;
+        fallback = entry.controller;
+      }
+    }
+    return fallback;
+  }
+};
+
 void PublishRegions(uint8_t* base, const CombatRoster& roster);
 }  // namespace crackdown::mp16

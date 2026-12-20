@@ -59,6 +59,17 @@ void TestAgentDistances() {
   CHECK(scene.CrowdDistance({298,0,0}) == 4);
   CHECK(scene.CrowdDistance({-299,0,0}) == 1);
   CHECK(scene.CrowdDistance({0,0,0}) == 90000);
+  CrowdPool pool;
+  pool.Add(42, {3, 10000}, true);
+  for (int i = 1; i <= 16; ++i) pool.Add(i, {1, float(i)}, i != 16);
+  CHECK(pool.Recycle(scene.leaders, 0) == 42);
+  pool.Add(88, {1, 500}, false);
+  CHECK(pool.Recycle(scene.leaders, 0) == 15);
+  CHECK(pool.Recycle(Bit(1), 0) == 42);
+  CrowdPool balanced;
+  for (int i = 0; i < 18; ++i) balanced.Add(i+1, {i%6+1, float(i/6)}, true);
+  CHECK(balanced.Recycle(63, 0) == 13);
+  CHECK(CrowdPool{}.Recycle(63, 999) == 999);
   float candidate[] = {1, 0, 0, 298};
   float a[] = {77, 1, 2, 3}, b[] = {88, 4, 5, 6};
   CHECK(scene.SupplyRegion(candidate, a, b) == 3);

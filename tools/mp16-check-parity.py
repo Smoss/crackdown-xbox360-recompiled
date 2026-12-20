@@ -131,6 +131,56 @@ def check_departure(paths, runs, drop, earliest, stop=None, duration=10):
     return frame
 
 
+def check_bubbles(paths, end, quota):
+    """Check active trackers every second and memory samples every ten ticks."""
+    reference = None
+    peaks = {}
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        moves = re.findall(r"stream move slot=(\d+) frame=(\d+) xyz=(\S+)", log)
+        if reference is not None and reference != moves:
+            raise ValueError(f"{path}: inconsistent destinations")
+        reference = moves
+        split = [(s, (s-1)*150) for s in range(2, 7)]
+        if [(int(s), int(t)) for s,t,_ in moves] != split + [(s, 1050) for s in range(2, 7)]:
+            raise ValueError(f"{path}: missing split or regroup")
+        enabled = {int(t): int(mask) for t, mask, active in re.findall(
+            r"stream check frame=(\d+) leaders=(\d+) enabled=(\d+) updated=true", log) if mask == active}
+        seen = set()
+        for sample in re.findall(r"memory frame=(\d+) leaders=(\d+) title=(\d+) budget=(\d+) virtual=(\d+) physical=(\d+) clamps=(\d+)", log):
+            t, mask, title, budget, virt, phys, clamps = map(int, sample)
+            if t < 30 or t > end:
+                continue
+            n = min(6, t//150 + 1) if t < 1050 else 1
+            if mask != (1 << n)-1 or (t%30 == 0 and enabled.get(t) != mask):
+                raise ValueError(f"{path}: expected {n} active trackers at {t}, got mask {mask}")
+            if t in seen or not virt or not phys or (budget and title > budget) or clamps:
+                raise ValueError(f"{path}: invalid memory or grid sample {sample}")
+            seen.add(t)
+            row = peaks.setdefault(n, [0]*4)
+            for i, size in enumerate((title, virt, phys, virt+phys)):
+                row[i] = max(row[i], size)
+        # A tracker can be enabled while the native district passes
+        # continue to visit only two seats. Require rotation through all six.
+        coverage = [0]*4
+        districts = re.findall(r"district frame=(\d+) prepare=(\d+) traffic=(\d+) population=(\d+) crowd=(\d+)", log)
+        for t, *masks in districts:
+            if 750 < int(t) <= 1050:
+                for i, value in enumerate(masks):
+                    coverage[i] |= int(value)
+        if coverage != [63, 63, 63, 62]:
+            raise ValueError(f"{path}: incomplete district passes {coverage}")
+        if quota:
+            decisions = re.findall(r"crowd quota frame=(\d+) balanced=(\w+)", log)
+            if decisions != [(str(t), "true") for t in range(750, 1050, 30)]:
+                raise ValueError(f"{path}: incomplete or incorrect crowd quota decisions: {decisions}")
+        if seen != set(range(30,end+1,10)):
+            raise ValueError(f"{path}: incomplete memory sampling")
+    for n, row in sorted(peaks.items()):
+        print(f"Active trackers {n}, sampled peaks in MiB (title, virtual, physical, combined):",
+              *(round(size/1048576, 2) for size in row))
+
+
 def check_join(paths, runs, late, end):
     """Match the live grant, physical spawn and new agent movement in every game."""
     if late != len(paths) or late not in (4, 6):
@@ -147,29 +197,35 @@ def check_join(paths, runs, late, end):
         if grants != [str(tick)] or len(hashes) != 1 or boundary not in (None, (tick, hashes[0])):
             raise ValueError(f"{path}: inconsistent admission tick or hash")
         boundary = tick, hashes[0]
+        points = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
+                  re.findall(rf"sector slot={late} frame=(\d+) flags=\w+ display=1 members={mask} xyz=(\S+)", log)
+                  if tick <= int(t) <= end}
         if slot == late:
             verified = (tick-1)//30*30
             if (f"join replay seat={late} mask={mask//2}" not in log or
                     f"join live seat={late} tick={tick} verified={verified} hash={hashes[0]}" not in log or
                     not re.search(rf"local view slot={late} camera=(\w+) expected=\1\b", log)):
                 raise ValueError(f"{path}: incomplete replay or camera handoff")
-            # The local streaming origin has a constant offset from the
-            # character transform. Compare motion in the two coordinate systems.
+            # Compare tracker samples with trackers. The character pose
+            # can advance before its streaming tracker catches up.
             owner = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
                      re.findall(rf"stream owner={late} frame=(\d+) xyz=(\S+) visible=1", log)
                      if tick <= int(t) <= end}
+            if positions is not None and points != positions:
+                raise ValueError(f"{path}: owner tracker differs from remote trackers")
+            positions = points
             continue
-        points = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
-                  re.findall(rf"sector slot={late} frame=(\d+) flags=\w+ display=1 members={mask} xyz=(\S+)", log)
-                  if tick <= int(t) <= end}
+        observations = [(int(t), float(error)) for t,error in
+                        re.findall(rf"slot={late} applied=(\d+) error=([0-9.]+)m", log) if int(t) <= end]
+        if not observations or observations[0][0] < tick or any(error > .01 for _, error in observations):
+            raise ValueError(f"{path}: missing or incorrect frame-matched positions {observations}")
         if positions is not None and positions != points:
             raise ValueError(f"{path}: late agent positions differ")
         positions = points
     if not owner or not positions or owner.keys() != positions.keys():
         raise ValueError("missing owner or remote observations")
-    offsets = [tuple(a-b for a,b in zip(owner[t], positions[t])) for t in positions]
-    if any(math.dist(offsets[0], v) > .01 for v in offsets):
-        raise ValueError("owner motion differs from remote agents")
+    if math.dist(owner[min(owner)], owner[max(owner)]) < 1:
+        raise ValueError("late owner did not move")
     if len(positions) < 2 or math.dist(positions[min(positions)], positions[max(positions)]) < 1:
         raise ValueError("no shared late agent movement")
     print(f"Seat {late} joined at {boundary[0]} with hash {boundary[1]} and moved on every machine.")
@@ -1033,6 +1089,8 @@ def main():
                         help="minimum time to verify after the final departure (at least 10 seconds)")
     parser.add_argument("--targeting", action="store_true", help="require a held player lock across PvP disable")
     parser.add_argument("--mixed-routes", action="store_true", help="require both relay and direct links at launch")
+    parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
+    parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     args = parser.parse_args()
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
@@ -1090,6 +1148,10 @@ def main():
                 raise ValueError("recorded input did not reproduce host movement at tick 150")
             print(f"Replay reproduced host movement from {initial[1]} to {actual[1]}.")
         print(f"Replay matched all {end//30} samples, spawn times and input hash {hashes[0]}.")
+    if args.bubbles or args.crowd_quota:
+        if slots != set(range(1, 7)) or end < 1140:
+            parser.error("BubbleTest requires seats 1-6 and at least 38 seconds")
+        check_bubbles(args.logs, end, args.crowd_quota)
     if args.targeting:
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:

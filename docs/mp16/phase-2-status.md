@@ -9,7 +9,8 @@ does not establish which enemies use this query for targeting.
 
 At capacity, 82375FB0 calls 82375E90 to choose a crowd member to remove.
 MP16 compares eligible members with the closest active streaming leader.
-The member furthest from its nearest leader is selected. The fallback
+For a partial list the member furthest from its nearest leader is
+selected. Full lists now apply the 2D region share described below. The fallback
 owner in 82375FB0 is also selected by region when no explicit reference
 is supplied. TU6 retains ownership of reference linking and cleanup.
 
@@ -794,5 +795,60 @@ same spawn at 2,463, hash 6BD61311BE028D06, and about 11.6 m of new
 agent movement. All 98 object comparisons through 2,940 matched.
 Slot 4 left at 3,116 and the three survivors matched through 3,420.
 The first pose datagram still described the replay host at handoff.
-The send now waits for the first live tick. This final guard has
-build coverage only.
+The send now waits for the first live tick. In logs 700–703,
+all three peers measured 0.00 m error at 1,918, one tick after
+admission at 1,917. Their subsequent frame-matched observations also
+agreed during movement. Compare tracker positions with other trackers
+since they can lag the character by a step. All four games matched
+through frame 2,400, released seat 4 at 2,585 and the three remaining
+games matched through 2,910. The revised checker rejects logs 684–687
+for the original 14.33 m handoff error.
+
+### 2D — six streaming regions and guest memory
+
+Run profiles a–f on the loopback Worker with
+`-AutoRoom -AutoSeats 6 -StreetLevel -BubbleTest`. This raises the
+cap for the test only. The ordinary setting remains four. Starting
+at tick 150, one agent moves to a new supply point every 150 ticks.
+The supply table is sampled in a fixed order to maximize distance
+from existing leaders. At 1,050 all five return to the Agency.
+Use `python tools/mp16-check-parity.py --seconds 38 --bubbles @logs`.
+The check requires an identical route, leader masks, actual enabled
+tracker bits, zero visibility-grid clamps and complete checksums.
+The game samples committed pages every ten ticks. The title counter
+overlaps the heap measurements and the physical views alias the
+same backing memory, so neither is added to the combined number.
+
+Logs 688–693 matched through tick 1,140 but rate limiting dropped
+memory readings. With a separate log budget, logs 694–699 matched
+all 38 checks with complete sampling. Sampled peak MiB across six
+instances (maximum per process, measured at the same tick for
+virtual plus physical) were as follows.
+
+| Enabled trackers | Title | Virtual | Physical | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 496.14 | 173.63 | 363.36 | 536.93 |
+| 4 | 496.29 | 173.63 | 363.44 | 537.07 |
+| 6 | 496.77 | 174.01 | 363.55 | 537.55 |
+
+The runtime reported no fixed title budget. These are sampled
+commitments over a short run. They cannot establish how much free
+space remains inside a preallocated TU6 pool, or whether a long
+session can sustain six districts without eviction.
+
+The 18-entry TU6 crowd recycler now gives each active region an
+equal share when the list is full. It reclaims eligible entries
+from the largest region over its share first, preferring greater
+distance within that group. Unused places remain available to
+other regions. Vehicle allocation and audio culling remain separate work.
+
+Use `--crowd-quota` in place of `--bubbles` to include a full-list
+test. Logs 704–709 matched through frame 1,140. With six leaders the
+guest hook saw an isolated test list with one member 60 m from seat
+one and 17 close to seat three. The most distant of those 17 was
+ineligible. All six games selected the next furthest member of that
+group on all ten checks. The test never inserts test controllers into
+the city. It verifies selection but does not demonstrate a natural
+recycle under load. District preparation, traffic and population
+visited every leader and the rotating crowd source covered seats 2–6.
+The sampled six-region peak was 537.52 MiB in this run.

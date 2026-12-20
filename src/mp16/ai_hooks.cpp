@@ -303,24 +303,19 @@ void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
   const auto end = guest::Load32(base, list + 16);
   ctx.r3.u64 = 0;
   // 82375FB0 starts recycling at 18 entries. The array is inline.
-  if (end <= first || (end-first)%4 || end-first > 18*4 || !mem.Readable(first, end-first)) return;
+  if (end <= first || (end-first)%4 || end-first > mp16::CrowdPool::capacity*4 || !mem.Readable(first, end-first)) return;
   const auto positions = Positions(mem, base, roster);
-  float furthest = 0;
-  uint32_t candidate = guest::Load32(base, first);
+  mp16::CrowdPool pool;
   for (auto entry = first; entry < end; entry += 4) {
     const auto controller = guest::Load32(base, entry);
-    if (!guest::Plausible(controller) || !mem.Readable(controller, 2690) ||
-        !guest::Load8(base, controller + 2689)) continue;
+    if (!guest::Plausible(controller) || !mem.Readable(controller, 2690)) continue;
     const auto link = guest::Load32(base, controller + 292);
     if (!guest::Plausible(link) || !mem.Readable(link - 32, kCharacterPositionOffset + 12)) continue;
     const auto p = Point(base, link - 32 + kCharacterPositionOffset);
     if (!p.Valid()) continue;
-    const float distance = positions.CrowdDistance(p);
-    if (std::isfinite(distance) && distance > furthest) {
-      candidate = controller;
-      furthest = distance;
-    }
+    pool.Add(controller, positions.ClosestRegion(p), guest::Load8(base, controller + 2689) != 0);
   }
+  const auto candidate = pool.Recycle(positions.leaders, guest::Load32(base, first));
   ctx.r3.u64 = candidate;
   if (candidate && !mp16::probing_ai && Mp16StreamingTest()) ++mp16::observations.recycled;
 }
