@@ -1912,3 +1912,25 @@ skills, tracker transitions and 12 observer paths matched. The two
 routes differ before the approach. Slot 2 had 15 nearby NPCs at 450
 while slot 3 had 11. This comparison alone cannot distinguish
 different guards or sight lines from a player selection bug.
+
+### 2A · Same population before the guard approach
+
+Use `-AutoRoom -StreetLevel -EncounterTest -SwapTest -DocksSlot 3`
+on all four TU6 instances. Slot 2 loads the docks as in the control
+run. At frame 480 it returns to its garage position and slot 3 moves
+onto the landing. The streaming check expects the new leader on that
+tick. The district counters for the preceding interval still refer
+to slot 2. They must follow slot 3 by the next sample at 510.
+
+In logs 1184 to 1187, each of the 15 world samples through 450 matched
+the slot 2 control in 1180. The nearby NPC counts also matched through
+660. Both routes had 13 nearby at 480 and nine at 510 through 660.
+At 690 there were seven in the swap run and five in the control.
+There was no NPC damage to slot 3. Equal starting counts and world
+samples do not guarantee identical internal NPC decisions.
+
+`--streaming --swap --docks-slot 3 --population --districts --regions --skills --seconds 60`
+passed. All 12 observer paths agreed. Adding `--encounter` failed on
+missing NPC damage as expected. Retain that assertion when testing
+changes to unprovoked targeting. Use `--street-level` in place of
+`--streaming` if the player dies and respawns before regroup.

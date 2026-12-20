@@ -250,6 +250,11 @@ bool Mp16ProvokeTest() {
   return enabled && Mp16EncounterTest();
 }
 
+bool Mp16SwapTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SWAP") == "1";
+  return enabled && Mp16EncounterTest() && Mp16DocksSlot() > 2;
+}
+
 int Mp16DocksSlot() {
   static const auto seat = EnvironmentValue("CRACKDOWN_MP16_DOCKS_SLOT");
   if (!Mp16StreetTest()) return 2;

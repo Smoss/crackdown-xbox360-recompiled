@@ -62,6 +62,7 @@ int Mp16OrbTest();  // 0 off, 1 agility, 2 hidden
 int Mp16DocksSlot();
 bool Mp16EncounterTest();
 bool Mp16ProvokeTest();
+bool Mp16SwapTest();
 bool Mp16DriverTest();
 bool Mp16TunnelTest();
 

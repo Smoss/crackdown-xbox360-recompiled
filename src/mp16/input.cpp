@@ -160,7 +160,7 @@ void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t f
   if (!guest::Plausible(manager)) return;
   const auto head = manager + 276;
   auto node = mem.Load32(head + 4).value_or(0);
-  const auto slot = Mp16DocksSlot();
+  const auto slot = Mp16SwapTest() && frame < 480 ? 2 : Mp16DocksSlot();
   const auto agent = roster.characters[slot - 1];
   if (!agent || !mem.Readable(agent, 332)) return;
   unsigned nearby = 0, visited = 0;
@@ -1628,20 +1628,23 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
-      const int docks = Mp16DocksSlot();
+      // Load the same crowd as the slot 2 control before changing players.
+      const bool swap = Mp16SwapTest();
+      const int docks = swap && f.tick < 480 ? 2 : Mp16DocksSlot();
       for (int s = 2; s <= (profiling ? 6 : 4); ++s) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
+        const bool withdraw = approach && swap && s == 2;
         if (approach) {
-          if (s != docks) continue;
+          if (s != docks && !withdraw) continue;
         } else if ((driver || tunnel) ? s != 3 : (!returning && order != 1 + int(f.tick / interval))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
-        auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
-        if (target && approach) {
+        auto target = (returning || withdraw || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
+        if (target && approach && !withdraw) {
           // Put the player on the lower landing, beside the guards.
           // Only the player moves. The game chooses all NPC actions.
           target->x = 2732.f;
@@ -1669,7 +1672,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "stream test unavailable slot={} frame={}", s, f.tick);
           continue;
         }
-        if (returning) {
+        if (returning || withdraw) {
           target->x += ring[s - 1].x_mm / 1000.f;
           target->z += ring[s - 1].z_mm / 1000.f;
           if (Mp16TagTest() && s == 4) {
@@ -1685,7 +1688,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         guest::StoreFloat(base, xyz + 8, target->z);
         guest::StoreFloat(base, xyz + 12, 1.f);
         invoke(calls.position_agent, body, xyz);
-        if (approach) {
+        if (withdraw) {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "guard withdrawal slot={} frame={} xyz={},{},{}",
+              s, f.tick, target->x, target->y, target->z);
+        } else if (approach) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "guard approach slot={} frame={} xyz={},{},{}",
               s, f.tick, target->x, target->y, target->z);
         } else {
