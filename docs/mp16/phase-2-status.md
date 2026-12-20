@@ -945,9 +945,13 @@ Frame byte 11 uses bit zero for PvP and bits 1–5 for the one-based owner
 includes tag changes in repairs, history, input hashes and recordings.
 Use the same build on every client. Older clients reject tagged frames.
 
-The overlay runs these rules with the agents' current weapons. Native
-mission entry, the DLC weapon loadout, round timer and trophy flow are
-still separate. A real launcher hit needs its source attribution verified.
+The overlay equips the DLC TagRocketLauncher for all active participants.
+Frame byte 11 bit 6 selects this loadout. Each client resolves the profile
+locally and uses TU6's minigame inventory routines to set aside and restore
+weapons. The host sends the two explosion entity references as seat and
+entity-kind codes in the upper bytes of the existing source field.
+TU6's 16-bit source stays in the low half. Native mission entry, timer
+and trophy flow remain separate from this overlay.
 
 Pass `-AutoRoom -StreetLevel -TagTest` to each of four loopback instances.
 This copies the installed Free-For-All directory and matching header into
@@ -970,3 +974,14 @@ Logs 774–777 repeated the live hit at 1,570 and transfer at 1,571,
 with all 60 comparisons matching through 1,800. All four games matched
 the 1 → 4 → 3 → 2 controlled round, the live 1 → 4 round, both PvP
 restores, 13 vehicle arrivals, 152 NPC hits and the respawn at 1,208.
+
+The third round starts at tick 1,800 and returns the weapons at 2,100.
+Logs 786–789 matched all 75 comparisons through frame 2,250. Agent 4's
+rocket exploded at 1,939. All four games credited the same blast damage
+to Agent 4 at 1,940, including 98.23588 to Agent 1. The tag passed to
+Agent 4 at 1,941. All four copies of each agent equipped the launcher,
+emptied the temporary inventory and recovered their original primary.
+
+```powershell
+python tools/mp16-check-parity.py --tag-test --launchers --street-level --npc-hits --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 75 @logs
+```

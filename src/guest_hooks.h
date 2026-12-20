@@ -258,6 +258,11 @@ struct GuestCalls {
   GuestFunction reveal_boss = nullptr;
   GuestFunction boss_presentation = nullptr;
   GuestFunction boss_killed = nullptr;
+  GuestFunction find_weapon_profile = nullptr;
+  GuestFunction give_tag_weapon = nullptr;
+  GuestFunction stash_tag_weapons = nullptr;
+  GuestFunction clear_tag_weapons = nullptr;
+  GuestFunction restore_tag_weapons = nullptr;
 };
 
 }  // namespace crackdown::hooks

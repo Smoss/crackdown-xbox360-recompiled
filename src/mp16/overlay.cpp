@@ -339,12 +339,13 @@ struct Session {
       if (slot == 1) {
         for (int s = 2; s <= kSeats; ++s) if (!(mask & Bit(s))) engine->Disconnect(s);
         const auto tick = engine->tick();
-        if (Mp16TagTest() && tick <= 1710)
-          tag_requested = (tick >= 90 && tick < 300) || (tick >= 1500 && tick < 1710);
+        if (Mp16TagTest() && tick <= 2100)
+          tag_requested = (tick >= 90 && tick < 300) || (tick >= 1500 && tick < 1710) ||
+                          (tick >= 1800 && tick < 2100);
         const auto seats = engine->mask() & mask;
         const auto hits = combat.TakeHits(lobby.settings.epoch, rocket_tag.Owner(), rocket_tag.eligible, seats);
         const auto owner = rocket_tag.Advance(tag_available && tag_requested, seats, tick, hits);
-        engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner);
+        engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner, !Mp16TagTest() || tick >= 1800);
         for (const auto& packet : updates) {
           recorder.World(packet);
           if (history && (!admission || history->frames.size() < admission->tick)) history->World(packet);
@@ -406,6 +407,8 @@ struct Session {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join boundary local={} tick={} mask={} hash={:016X}",
               slot, f->tick, f->mask, f->checksum);
         if (Mp16TagTest() && slot == 4) {
+          if (f->tick == 1900) menu_pad.Move(MenuPad::Brake, 1400);
+          if (f->tick == 1930) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 220);
           if (f->tick == 1515) menu_pad.Move(MenuPad::Brake, 1200);
           if (f->tick == 1545) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 1200);
           if (f->tick == 1548) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate | MenuPad::TiltDown, 400);

@@ -44,6 +44,16 @@ struct CombatRoster {
     }
     return 0;
   }
+  // Explosion entity references must preserve whether the guest supplied
+  // a character or its controller. Zero leaves an unrelated object unbound.
+  uint8_t EntityId(uint32_t entity) const {
+    const int slot = Slot(entity);
+    return slot ? uint8_t(slot + (controllers[slot - 1] == entity ? kSeats : 0)) : 0;
+  }
+  uint32_t Entity(uint8_t id) const {
+    if (!id || id > 2 * kSeats || !session) return 0;
+    return id <= kSeats ? characters[id - 1] : controllers[id - kSeats - 1];
+  }
   bool Friendly(uint32_t source, uint32_t target) const {
     const int attacker = Slot(source), victim = Slot(target);
     return !pvp && attacker && victim && attacker != victim;

@@ -38,6 +38,8 @@ struct Car {
 struct Blast {
   uint32_t id, frame, type, source;
   Point position;
+  // Two TU6 entity arguments. Only stable seat references cross machines.
+  uint8_t object = 0, instigator = 0;
   bool operator==(const Blast&) const = default;
 };
 // Both host and observers consume the same ordered batch. Repeated
@@ -89,7 +91,8 @@ struct WorldFrame {
       put(blast.id);
       put(blast.frame);
       put(blast.type);
-      put(blast.source);
+      if (blast.source > 65535 || blast.object > 2 * kSeats || blast.instigator > 2 * kSeats) return {};
+      put(blast.source | (uint32_t(blast.object) << 16) | (uint32_t(blast.instigator) << 24));
       point(blast.position);
     }
     return out;
@@ -131,9 +134,12 @@ struct WorldFrame {
       blast.id = get();
       blast.frame = get();
       blast.type = get();
-      blast.source = get();
+      const auto refs = get();
+      blast.source = refs & 65535;
+      blast.object = uint8_t(refs >> 16);
+      blast.instigator = uint8_t(refs >> 24);
       point(blast.position);
-      if (blast.id <= last || blast.type >= 16 || blast.source > 65535 ||
+      if (blast.id <= last || blast.type >= 16 || blast.object > 2 * kSeats || blast.instigator > 2 * kSeats ||
           result.frame - blast.frame > 120 || !Bounded(blast.position)) return {};
       last = blast.id;
     }

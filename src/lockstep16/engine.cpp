@@ -30,10 +30,10 @@ Bytes Header(uint8_t type, uint32_t epoch, uint32_t tick) {
 }  // namespace
 
 Bytes Frame::Bundle(uint32_t epoch) const {
-  if (tag && (!pvp || !(mask & Bit(tag)))) return {};
+  if ((launchers && !tag) || (tag && (!pvp || !(mask & Bit(tag))))) return {};
   Bytes b = Header(kBundle, epoch, tick);
   Put(b, mask, 2);
-  b.push_back(uint8_t(pvp | (tag << 1)));
+  b.push_back(uint8_t(pvp | (tag << 1) | (launchers << 6)));
   b.push_back(bubbles);
   Put(b, checksum, 8);
   for (int i = 0; i < kSeats; ++i) {
@@ -44,11 +44,13 @@ Bytes Frame::Bundle(uint32_t epoch) const {
 
 std::optional<Frame> Frame::Decode(uint32_t epoch, std::span<const uint8_t> b) {
   if (!epoch || b.size() < 21 || b[0] != kBundle || Get(b, 1, 4) != epoch ||
-      (b[11] >> 1) > kSeats || !b[12] || b[12] > kSeats) return {};
+      (b[11] & 0x80) || ((b[11] >> 1) & 31) > kSeats || !b[12] || b[12] > kSeats) return {};
   const auto active = uint16_t(Get(b, 9, 2));
   if (!(active & 1) || b.size() != 21 + std::popcount(active) * sizeof(Pad)) return {};
   Frame f{uint32_t(Get(b, 5, 4)), active, (b[11] & 1) != 0, b[12], Get(b, 13, 8)};
-  f.tag = b[11] >> 1;
+  f.tag = (b[11] >> 1) & 31;
+  f.launchers = (b[11] & 64) != 0;
+  if (f.launchers && !f.tag) return {};
   if (f.tag && (!f.pvp || !(active & Bit(f.tag)))) return {};
   size_t offset = 21;
   for (int i = 0; i < kSeats; ++i) {
@@ -131,9 +133,10 @@ void LockstepEngine16::Disconnect(int slot) {
     evict_[slot - 1] = tick_ + start_.delay + 2;
 }
 
-void LockstepEngine16::Settings(bool pvp, uint8_t bubbles, uint8_t tag) {
+void LockstepEngine16::Settings(bool pvp, uint8_t bubbles, uint8_t tag, bool launchers) {
   if (slot_ != 1 || !bubbles || bubbles > kSeats) return;
   tag_ = pvp && (mask() & Bit(tag)) ? tag : 0;
+  launchers_ = tag_ && launchers;
   start_.pvp = pvp;
   start_.bubbles = bubbles;
 }
@@ -249,6 +252,7 @@ std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64
       return {};
     }
     f = Frame{tick_, mask(), start_.pvp, start_.bubbles, checksum, input.pads};
+    f.launchers = launchers_;
     if (tag_) f.tag = (mask() & Bit(tag_)) ? tag_ : 1;
     frames_.emplace(tick_, f);
     const Bytes bytes = f.Bundle(start_.epoch);

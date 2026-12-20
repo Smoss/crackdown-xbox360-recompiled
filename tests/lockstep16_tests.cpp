@@ -40,6 +40,12 @@ void TestRocketTag() {
     r.controllers[i] = 100 + i;
     r.characters[i] = 200 + i;
   }
+  for (int seat = 1; seat <= kSeats; ++seat) {
+    CHECK(r.EntityId(r.characters[seat-1]) == seat);
+    CHECK(r.EntityId(r.controllers[seat-1]) == seat + kSeats);
+    CHECK(r.Entity(r.EntityId(r.controllers[seat-1])) == r.controllers[seat-1]);
+  }
+  CHECK(!r.EntityId(99) && !r.Entity(0) && !r.Entity(33));
   combatants.store(r);
   combatants.Hit(r, 100, 200, 7, 10);
   combatants.Hit(r, 102, 215, 9, 10);
@@ -64,12 +70,18 @@ void TestRocketTag() {
     CHECK(Frame::Decode(5, frame.Bundle(5)) == frame);
   }
   const auto hash = frame.NextHash();
+  frame.launchers = true;
+  CHECK(frame.NextHash() != hash);
+  CHECK(Frame::Decode(5, frame.Bundle(5)) == frame);
+  frame.tag = 0;
+  CHECK(frame.Bundle(5).empty());
+  frame.launchers = false;
   frame.tag = 129;
   CHECK(frame.Bundle(5).empty());
   frame.tag = 0;
   CHECK(frame.NextHash() != hash);
   auto packet = frame.Bundle(5);
-  for (auto invalid : {2, 5, 35, 255}) {
+  for (auto invalid : {2, 5, 35, 64, 65, 131, 255}) {
     packet[11] = uint8_t(invalid);
     CHECK(!Frame::Decode(5, packet));
   }
@@ -267,7 +279,15 @@ void TestWorld() {
   }
   for (unsigned i = 1; i <= WorldFrame::kBlasts; ++i)
     frame.blasts.push_back({i,80+i,2,65535,{1,2,3}});
+  frame.blasts.back().object = 16;
+  frame.blasts.back().instigator = 32;
   auto packet = frame.Encode(17);
+  auto malformed = packet;
+  malformed[packet.size() - 16] = 33;
+  CHECK(!WorldFrame::Decode(1,17,malformed));
+  malformed = packet;
+  malformed[packet.size() - 15] = 33;
+  CHECK(!WorldFrame::Decode(1,17,malformed));
   CHECK(packet.size() <= 1400 && WorldFrame::Decode(1,17,packet) == frame);
   BlastCursor host, guest;
   const auto received = WorldFrame::Decode(1,17,packet);

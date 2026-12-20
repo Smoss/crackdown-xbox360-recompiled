@@ -51,6 +51,7 @@ struct Frame {
   uint64_t checksum = 0;  // World immediately before this logical tick.
   std::array<Pad, kSeats> pads{};
   uint8_t tag = 0;  // One-based owner, zero when Rocket Tag is off.
+  bool launchers = false;
   bool operator==(const Frame&) const = default;
   Bytes Bundle(uint32_t epoch) const;
   static std::optional<Frame> Decode(uint32_t epoch, std::span<const uint8_t> packet);
@@ -58,7 +59,7 @@ struct Frame {
     auto result = checksum;
     for (const auto& pad : pads)
       for (auto v : pad) result = result * 131 + v;
-    if (tag) result = result * 131 + tag;
+    if (tag) result = result * 131 + tag + (launchers ? 32 : 0);
     return result * 131 + mask;
   }
 };
@@ -86,7 +87,7 @@ class LockstepEngine16 {
   void RecordWorld(WorldCheck check, const Send& send);
   const std::optional<Drift>& world_drift() const { return world_drift_; }
   void Disconnect(int slot);
-  void Settings(bool pvp, uint8_t bubbles, uint8_t tag = 0);
+  void Settings(bool pvp, uint8_t bubbles, uint8_t tag = 0, bool launchers = false);
   bool PvpEnabled() const { return start_.pvp; }
   uint32_t tick() const { return tick_; }
   uint16_t mask() const { return start_.mask; }
@@ -100,6 +101,7 @@ class LockstepEngine16 {
   };
   Start start_;
   uint8_t tag_ = 0;
+  bool launchers_ = false;
   int slot_;
   uint32_t tick_ = 0;
   int joining_ = 0;

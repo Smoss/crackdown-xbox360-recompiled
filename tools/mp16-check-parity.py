@@ -1094,7 +1094,8 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
-def check_tag(paths):
+def check_tag(paths, launchers):
+    blast_reference = None
     reference = None
     shot_reference = None
     locals_seen = set()
@@ -1103,14 +1104,36 @@ def check_tag(paths):
         if "Getting Busy: setting=on effective=on" not in log:
             raise ValueError(f"{path}: Getting Busy not active")
         records = re.findall(r"rocket tag local=(\d+) tick=(\d+) owner=(\d+) pvp=(true|false)", log)
-        if [int(row[2]) for row in records] != [1, 4, 3, 2, 0, 1, 4, 0]:
+        expected = [1, 4, 3, 2, 0, 1, 4, 0]
+        times = [90, 120, 180, 240, 300, 1500, 1545, 1710]
+        if launchers:
+            expected.extend([1, 4, 0])
+            times.extend([1800, 1930, 2100])
+            for event in [r"tag launcher seat=(\d+) equipped=true saved=3 primary=true",
+                          r"tag restore seat=(\d+) original=true empty=true"]:
+                if re.findall(event, log) != ["1", "2", "3", "4"]:
+                    raise ValueError(f"{path}: incomplete equipment cycle for {event}")
+            blast = re.findall(r"damage from=4 to=(\d+) amount=(\S+) blocked=false type=7 npc=false frame=(19\d\d)", log)
+            if len(records) != len(expected):
+                raise ValueError(f"{path}: missing launcher round events")
+            if not re.search(r"\[WORLD\] local=\d+ explosion=\d+ type=1 xyz=\S+ frame=19\d\d", log):
+                raise ValueError(f"{path}: missing rocket explosion")
+            if not any(s == "1" and float(amount) > 0 and 1930 <= int(frame) <= int(records[9][1])
+                       for s, amount, frame in blast):
+                raise ValueError(f"{path}: missing credited blast before transfer")
+            if blast_reference is not None and blast_reference != blast:
+                raise ValueError(f"{path}: different rocket damage")
+            blast_reference = blast
+        else:
+            records = [record for record in records if int(record[1]) < 1800]
+        if [int(row[2]) for row in records] != expected:
             raise ValueError(f"{path}: unexpected tag sequence {records}")
         if len({row[0] for row in records}) != 1:
             raise ValueError(f"{path}: tag changed local seat")
         locals_seen.add(int(records[0][0]))
         events = [(int(tick), int(owner), pvp) for _, tick, owner, pvp in records]
-        for (tick, owner, pvp), start in zip(events, [90, 120, 180, 240, 300, 1500, 1545, 1710]):
-            if not start <= tick <= start + (60 if start == 1545 else 12) or (pvp == "true") != bool(owner):
+        for (tick, owner, pvp), start in zip(events, times):
+            if not start <= tick <= start + (60 if start in (1545, 1930) else 12) or (pvp == "true") != bool(owner):
                 raise ValueError(f"{path}: invalid tag timing or PvP {events}")
         hits = re.findall(r"damage from=4 to=1 amount=(\S+) blocked=false type=9 npc=false frame=(15\d\d)", log)
         if not hits or not 1545 <= int(hits[0][1]) <= events[6][0] or not float(hits[0][0]) > 0:
@@ -1161,6 +1184,7 @@ def main():
     route.add_argument("--supply", action="store_true", help="check two simultaneous supply respawns")
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
@@ -1284,10 +1308,12 @@ def main():
         if not args.street_level:
             parser.error("water entry requires --street-level")
         check_water_entry(args.logs)
+    if args.launchers and (not args.tag_test or end < 2250):
+        parser.error("--launchers requires --tag-test and at least 75 seconds")
     if args.tag_test:
         if not args.street_level or end < 1800:
             parser.error("--tag-test requires --street-level and at least 60 seconds")
-        check_tag(args.logs)
+        check_tag(args.logs, args.launchers)
     if args.audio or args.audio_probe:
         check_audio(args.logs, args.audio_probe)
     if args.npc_hits:

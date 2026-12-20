@@ -80,6 +80,75 @@ uint32_t Call(PPCContext& ctx, uint8_t* base, hooks::GuestFunction fn,
   return call.r3.u32;
 }
 
+// TU6's cMiniGame participant stores its controller at +4 and a vector
+// of unequipped weapon pointers at +16. Provide room-owned storage for
+// the vector so no active player ever shares another player's inventory.
+struct TagEquipment {
+  static constexpr uint32_t stride = 96, bytes = kSeats * stride;
+  uint32_t participant = 0, controller = 0, body = 0, original = 0;
+  bool equipped = false;
+
+  void Restore(PPCContext& ctx, uint8_t* base, int slot) {
+    if (!participant) return;
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    const auto& calls = *SelectedGuest().calls;
+    if (mem.Load32(controller + 292) == body + 32 && mem.Load32(body + 3184) == controller &&
+        mem.Readable(body, 7073) && mem.Readable(controller, 7515)) {
+      Call(ctx, base, calls.clear_tag_weapons, participant);
+      // TU6 selects the last firearm added. Return the selected gun last.
+      const auto begin = participant + 32;
+      const auto end = guest::Load32(base, participant + 24);
+      if (original && end > begin && end <= participant + stride) {
+        for (auto p = begin; p + 4 < end; p += 4) {
+          if (guest::Load32(base, p) != original) continue;
+          guest::Store32(base, p, guest::Load32(base, end - 4));
+          guest::Store32(base, end - 4, original);
+          break;
+        }
+      }
+      Call(ctx, base, calls.restore_tag_weapons, participant);
+      const auto restored = guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "tag restore seat={} original={} empty={}", slot,
+          restored == original, guest::Load32(base, participant + 20) == guest::Load32(base, participant + 24));
+    }
+    *this = {};
+  }
+
+  void Equip(PPCContext& ctx, uint8_t* base, int slot, uint32_t storage, uint32_t owner, uint32_t character,
+             uint32_t profile) {
+    if (!owner || !character || participant || !profile) return;
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    if (!mem.Readable(character, 7073) || !mem.Readable(owner, 8064) ||
+        mem.Load32(character + 3184) != owner || mem.Load32(owner + 292) != character + 32 ||
+        guest::Load32(base, character + 3648) > 14 || guest::Load32(base, owner + 8060)) return;
+    const auto& calls = *SelectedGuest().calls;
+    participant = storage;
+    controller = owner;
+    body = character;
+    original = guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment);
+    std::memset(base + storage, 0, stride);
+    guest::Store32(base, storage + 4, owner);
+    guest::Store32(base, storage + 20, storage + 32);
+    guest::Store32(base, storage + 24, storage + 32);
+    guest::Store32(base, storage + 28, storage + stride);
+    Call(ctx, base, calls.stash_tag_weapons, storage);
+    auto call = ctx;
+    call.r7.u64 = 0;
+    const auto weapon = Call(call, base, calls.give_tag_weapon, owner, profile, 1, 0);
+    equipped = guest::Plausible(weapon) && mem.Load32(weapon + 152) == profile;
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "tag launcher seat={} equipped={} saved={} primary={}", slot, equipped,
+        (guest::Load32(base, storage + 24) - storage - 32) / 4,
+        weapon && weapon == guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment));
+    if (!equipped) {
+      Restore(ctx, base, slot);
+      return;
+    }
+    // Same equipment lock as 82229AC8. clear_tag_weapons removes both.
+    guest::Store8(base, body + 7072, guest::Load8(base, body + 7072) | 16);
+    guest::Store8(base, owner + 7514, 1);
+  }
+};
+
 // Sample the same list as the city loop, independently of the synthetic
 // nearest-player and recycling queries. Proximity alone is not a target.
 void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t frame) {
@@ -619,6 +688,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   // and are never used from the presenting thread.
   static uint32_t block = 0, current = 0, initial_transform = 0;
   static Pose origin{};
+  static std::array<TagEquipment, kSeats> gear{};
+  static uint32_t launcher_profile = 0;
   static std::array<RespawnTimer, kSeats> respawns{};
   static int seat = 0;
   static bool placed = false;
@@ -628,6 +699,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   auto* runtime = REX_RUNTIME();
   if (!runtime) return;
   if (current != wanted && block) {
+    for (int i = 0; i < kSeats; ++i) gear[i].Restore(ctx, base, i + 1);
+    launcher_profile = 0;
     combat.store(CombatRoster{});
     observations.Clear();
     ResetWorld();
@@ -684,7 +757,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   };
   if (!block) {
     const uint32_t addr = runtime->GetGuestHeap().SystemHeapAlloc(
-        InputPool::kBytes + 320 + (Mp16StreamingTest() ? kProbeBytes : 0));
+        InputPool::kBytes + 320 + TagEquipment::bytes + (Mp16StreamingTest() ? kProbeBytes : 0));
     if (!pool.Bind(addr)) {
       if (addr) runtime->GetGuestHeap().SystemHeapFree(addr);
       return;
@@ -1249,6 +1322,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     for (int s = 1; s <= kSeats; ++s) {
       auto& r = remotes[s - 1];
+      if (!f.launchers || !(f.mask & Bit(s))) gear[s-1].Restore(ctx, base, s);
       if ((f.mask & Bit(s)) || r.session != wanted) continue;
       r.session = 0;
       physical_mask.fetch_and(uint16_t(~Bit(s)));
@@ -1603,6 +1677,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (f.launchers && !launcher_profile && Mp16TagAvailable()) {
+        const auto profiles = guest::Load32(base, kTu6ProfileManager);
+        const auto kind = guest::Load32(base, kTu6WeaponProfileType);
+        if (guest::Plausible(profiles) && guest::Plausible(kind))
+          launcher_profile = invoke(calls.find_weapon_profile, profiles, kTu6TagLauncherName, kind);
+      }
+      if (f.launchers && launcher_profile) {
+        for (int i = 0; i < kSeats; ++i)
+          gear[i].Equip(ctx, base, i + 1, scratch + 320 + i * TagEquipment::stride,
+                        roster.controllers[i], roster.characters[i], launcher_profile);
+      }
       if (roster.host && f.mask == 15 && roster.tag && Mp16TagTest()) {
         // Use the live controller links, with controlled scoring events so
         // the test can exercise seats 3 and 4 independently of auto-aim.
@@ -1638,7 +1723,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
       if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 &&
           (f.mask == 15 || (profiling && f.mask == 63)))
-        ProbeAi(ctx, base, roster, scratch + 320, f.tick);
+        ProbeAi(ctx, base, roster, scratch + 320 + TagEquipment::bytes, f.tick);
       // A held LT can retain an existing lock without a new lock request.
       // Use the native unlock path on the same PvP transition on every peer
       // so TU6 clears the reference and posts TargetUnLocked to listeners.

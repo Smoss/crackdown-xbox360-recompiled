@@ -5,6 +5,7 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "mp16/input.h"
+#include "mp16/combat.h"
 #include "online_log.h"
 #include "online_runtime.h"
 #include "sync_checksum_dump.h"
@@ -23,6 +24,7 @@ struct Simulation {
   uint32_t batch = 0, next_blast = 0;
   int slot = 0;
   bool replay = false;
+  uint32_t blast_object = 0, instigator = 0;
   std::array<unsigned, kSeats> active{};
   std::map<uint32_t, Vehicle> vehicles;
   std::deque<Blast> blasts;
@@ -186,6 +188,9 @@ void DispatchBlasts(PPCContext& ctx, uint8_t* base, uint32_t scratch, const Worl
     call.r4.u64 = scratch;
     call.r5.u64 = b.type;
     call.r6.u64 = b.source;
+    const auto roster = combat.load();
+    sim.blast_object = roster.Entity(b.object);
+    sim.instigator = roster.Entity(b.instigator);
     sim.replay = true;
     SelectedGuest().calls->point_blast(call,base);
     sim.replay = false;
@@ -496,11 +501,21 @@ void crackdown::hooks::Mp16Blast(PPCContext& ctx, uint8_t* base, GuestFunction o
   if (!sim.replay) {
     if (sim.slot == 1 && !catching_up && !Mp16ReplayTest() && Bounded(position)) {
       const auto source = guest::Load32(base,ctx.r1.u32+84) & 65535;
-      sim.blasts.push_back({++sim.next_blast,sim.frame,ctx.r5.u32,source,position});
+      const auto roster = combat.load();
+      const auto object = roster.EntityId(ctx.r7.u32);
+      const auto instigator = roster.EntityId(ctx.r8.u32);
+      if (Mp16TagTest())
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "tag blast object={} instigator={} source={} frame={}",
+            object, instigator, source, sim.frame);
+      sim.blasts.push_back({++sim.next_blast,sim.frame,ctx.r5.u32,source,position,object,instigator});
       if (sim.blasts.size()>96) sim.blasts.pop_front();
     }
     return;
   }
+  // The stock point wrapper supplies null entity arguments. Reconstruct
+  // its references using this machine's copy of each agent.
+  ctx.r7.u64 = sim.blast_object;
+  ctx.r8.u64 = sim.instigator;
   // Nested explosions are separate events for the following batch.
   sim.replay = false;
   CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} explosion={} type={} xyz={:.3f},{:.3f},{:.3f} frame={}",
