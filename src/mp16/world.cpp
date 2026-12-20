@@ -378,10 +378,11 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
       (bits != sample.checksum || count != sample.counted))) {
     for (size_t i = 0; i < agents.size(); ++i) {
       const auto p = agents[i];
-      if (!p || !mem.Readable(p, 7036)) continue;
+      const auto view = Layout().character_last_damage + 4;
+      if (!p || !mem.Readable(p, view + 12)) continue;
       CRACKDOWN_ONLINE_EVENT("[MP16]", "detail seat={} xyz={},{},{} view={},{},{}",
           i+1, LoadFloat(base,p+320), LoadFloat(base,p+324), LoadFloat(base,p+328),
-          LoadFloat(base,p+7024), LoadFloat(base,p+7028), LoadFloat(base,p+7032));
+          LoadFloat(base,p+view), LoadFloat(base,p+view+4), LoadFloat(base,p+view+8));
     }
     for (const auto& line : FormatSyncChecksum(dump,8))
       CRACKDOWN_ONLINE_EVENT("[MP16]", "{}",line);

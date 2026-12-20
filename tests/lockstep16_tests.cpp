@@ -915,6 +915,40 @@ void TestReplay() {
     }
     CHECK(!full.Matches(wrong));
   }
+  {
+    auto extended = full;
+    auto& state = extended.combat.emplace();
+    state.milliseconds = 31000;
+    for (int i = 0; i < kSeats; ++i)
+      state.seats[i] = {99.625f, 100.f, uint32_t(i * 12), {float(i), 1.5f, -.125f}};
+    CHECK(state.CanAdvance(6250, 750));
+    CHECK(state.CanAdvance(31000, 0));
+    CHECK(!state.CanAdvance(6251, 750));
+    CHECK(!state.CanAdvance(0, 750));
+    CHECK(!state.CanAdvance(31001, 0));
+    auto data = extended.Encode();
+    CHECK(!data.empty() && data.size() <= 4096);
+    const auto decoded_combat = jip::Checkpoint::Decode(data);
+    CHECK(decoded_combat && decoded_combat->combat == extended.combat && decoded_combat->Encode() == data);
+    CHECK(restored && !restored->combat);
+    if (!data.empty()) {
+      auto legacy = data;
+      legacy[3] = '6';
+      CHECK(!jip::Checkpoint::Decode(legacy));
+      auto bad = data;
+      crackdown::StoreBE32(bad.data(), bad.size() - 4, 0x7fc00000);
+      CHECK(!jip::Checkpoint::Decode(bad));
+      data.pop_back();
+      CHECK(!jip::Checkpoint::Decode(data));
+    }
+    state.seats[15].last_damage = 31001;
+    CHECK(!extended.Valid());
+    state.seats[15].last_damage = 0;
+    state.seats[15].health = 98.99f;
+    CHECK(!extended.Valid());
+    state.seats[15].health = std::numeric_limits<float>::infinity();
+    CHECK(!extended.Valid());
+  }
   auto short_checkpoint = encoded;
   if (!short_checkpoint.empty()) short_checkpoint.pop_back();
   CHECK(!jip::Checkpoint::Decode(short_checkpoint));

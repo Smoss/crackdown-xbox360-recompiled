@@ -96,6 +96,27 @@ inline Bytes Proof(uint32_t epoch, Admission a, WorldCheck check, uint64_t hash)
   return b;
 }
 
+struct AgentCombat {
+  float health = 0, capacity = 0;
+  uint32_t last_damage = 0;
+  Point view{};
+  bool operator==(const AgentCombat&) const = default;
+  bool Valid(uint8_t percent, uint32_t now) const {
+    if (!(health > 0 && capacity > 0 && capacity < 1.e7f && health <= capacity) ||
+        !Bounded(view) || last_damage > now) return false;
+    return percent == uint8_t(std::clamp(100.f * health / capacity, 1.f, 100.f));
+  }
+};
+struct CheckpointCombat {
+  uint32_t milliseconds = 0;
+  std::array<AgentCombat, kSeats> seats{};
+  bool operator==(const CheckpointCombat&) const = default;
+  bool CanAdvance(uint32_t now, uint32_t skipped) const {
+    // The fixed-step timer uses 33 ms per update on both builds.
+    return milliseconds >= now && milliseconds - now == 33ull * skipped;
+  }
+};
+
 // Captured on the simulation thread immediately before applying tick.
 // A campaign save alone cannot reproduce in-flight Havok or crowd state.
 // Keep the launch manifest until a restore passes the same world checks.
@@ -104,6 +125,7 @@ struct Checkpoint {
   uint64_t hash = 0;
   ReplayStart resume;
   Poses agents;
+  std::optional<CheckpointCombat> combat{};
   bool Valid() const {
     if (!tick || tick % 30 || !resume.settings.HasSkills() ||
         resume.campaign.records.size() != resume.format.WorldBytes() ||
@@ -111,6 +133,7 @@ struct Checkpoint {
     for (int i = 0; i < kSeats; ++i) {
       const auto& p = agents[i];
       if (bool(resume.settings.mask & Bit(i+1)) != bool(p)) return false;
+      if (combat && p && !combat->seats[i].Valid(p->health, combat->milliseconds)) return false;
       if (p && (!p->Valid() || p->applied != tick || !p->health || p->driving)) return false;
     }
     return true;
@@ -127,7 +150,7 @@ struct Checkpoint {
     if (!Valid()) return {};
     const auto manifest = resume.Encode();
     Bytes b(18);
-    StoreBE32(b.data(), 0, 0x43503136);  // CP16
+    StoreBE32(b.data(), 0, combat ? 0x43503137 : 0x43503136);  // CP17 or legacy CP16
     StoreBE32(b.data(), 4, tick);
     StoreBE64(b.data(), 8, hash);
     StoreBE16(b.data(), 16, uint16_t(manifest.size()));
@@ -141,11 +164,29 @@ struct Checkpoint {
       }
       b.push_back(p->health);
     }
+    if (combat) {
+      auto append = [&](uint32_t word) {
+        const auto n = b.size();
+        b.resize(n + 4);
+        StoreBE32(b.data(), n, word);
+      };
+      append(combat->milliseconds);
+      for (int i = 0; i < kSeats; ++i) {
+        if (!agents[i]) continue;
+        const auto& state = combat->seats[i];
+        append(std::bit_cast<uint32_t>(state.health));
+        append(std::bit_cast<uint32_t>(state.capacity));
+        append(state.last_damage);
+        for (float value : state.view) append(std::bit_cast<uint32_t>(value));
+      }
+    }
     if (b.size() > 4096) return {};
     return b;
   }
   static std::optional<Checkpoint> Decode(std::span<const uint8_t> b, CampaignFormat format = {}) {
-    if (b.size() < 18 || b.size() > 4096 || LoadBE32(b.data(), 0) != 0x43503136) return {};
+    if (b.size() < 18 || b.size() > 4096) return {};
+    const auto magic = LoadBE32(b.data(), 0);
+    if (magic != 0x43503136 && magic != 0x43503137) return {};
     const auto size = LoadBE16(b.data(), 16);
     if (size > b.size()-18) return {};
     auto manifest = ReplayStart::Decode(b.subspan(18, size), format);
@@ -158,6 +199,19 @@ struct Checkpoint {
       auto value = [&](size_t offset) { return std::bit_cast<float>(LoadBE32(b.data(), offset)); };
       result.agents[i] = Pose{value(0), value(4), value(8), b[16], false, result.tick, value(12)};
       b = b.subspan(17);
+    }
+    if (magic == 0x43503137) {
+      if (b.size() != 4u + 24u * std::popcount(result.resume.settings.mask)) return {};
+      auto& combat = result.combat.emplace();
+      combat.milliseconds = LoadBE32(b.data(), 0);
+      b = b.subspan(4);
+      for (int i = 0; i < kSeats; ++i) {
+        if (!result.agents[i]) continue;
+        auto value = [&](size_t offset) { return std::bit_cast<float>(LoadBE32(b.data(), offset)); };
+        combat.seats[i] = {value(0), value(4), LoadBE32(b.data(), 8),
+                           {value(12), value(16), value(20)}};
+        b = b.subspan(24);
+      }
     }
     if (!b.empty() || !result.Valid()) return {};
     return result;

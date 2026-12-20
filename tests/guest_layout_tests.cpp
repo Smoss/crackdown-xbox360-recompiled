@@ -191,6 +191,7 @@ std::map<std::string, Accessor> Accessors() {
   a["character_primary_equipment"] = [](const GuestLayout& l) { return l.character_primary_equipment; };
   a["character_secondary_equipment"] = [](const GuestLayout& l) { return l.character_secondary_equipment; };
   a["character_vehicle"] = [](const GuestLayout& l) { return l.character_vehicle; };
+  a["character_last_damage"] = [](const GuestLayout& l) { return l.character_last_damage; };
   a["character_vehicle_flags"] = [](const GuestLayout& l) { return l.character_vehicle_flags; };
   a["vehicle_state"] = [](const GuestLayout& l) { return l.vehicle_state; };
   a["controller_desired_velocity"] = [](const GuestLayout& l) { return l.controller_desired_velocity; };

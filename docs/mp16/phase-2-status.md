@@ -2541,3 +2541,36 @@ Log 1437 stayed in the launcher. A fresh profile in log 1438 loaded
 the tick 150 tail, matched all 943 individual checks across 66 samples
 and finished with the original hash. This control skips no simulation
 ticks. All 13 selected headless tests passed.
+
+### 2C · Combat and level time in offline checkpoints
+
+CP17 adds the level clock in milliseconds and 24 bytes per occupied
+seat for exact health, health capacity, last damage time and the three
+view values. It still fits one 4096-byte record at 16 seats. CP16
+retains its original layout and percentage-based restore. Active
+rooms continue to admit players by replaying from launch.
+
+Damage stores the level clock at character+9016 on retail and +7020
+on TU6. Regeneration compares that timestamp to level+628 then +32.
+The simulated frame number alone did not advance this clock. Both
+fixed-step routines use 33 ms per tick. Reject a different time gap,
+a future damage timestamp, a changed health capacity or an inconsistent
+percentage. The earlier trial in log 1440 incorrectly assumed that
+clock+36 also accumulated elapsed time. It was zero at 1500 and is
+excluded from the format.
+
+Four-seat TU6 replays 1441 and 1444 matched all 70 samples through
+tick 2100. Logs 1443 (CP16) and 1445 (CP17) each matched 943
+individual object checks from tick 150. The new 1530-byte header
+held 9801 ms at tick 150 and 54351 ms at tick 1500. Seat 2 had last
+taken damage at 28611 ms in the later snapshot.
+
+Logs 1442 and 1447 reproduced the same tick 1500 failure with all
+13 objects present. Log 1446 stayed in the launcher. On the retry,
+the view triples agreed with the export for all four seats. The
+absolute difference in seat 2's guest contribution fell from about
+27648 to 963. All four agent checks and the same two vehicle checks
+still differed. Retain the exact comparison. The next investigation
+should separate the character animation and equipment contributions
+from the remaining transform differences. All 13 selected tests
+passed, including a 16-seat CP17 round trip with fractional health.

@@ -192,6 +192,7 @@ layout,character_ragdoll_mask,255,32,,,,,start ragdoll: byte set became bit 0x20
 layout,character_primary_equipment,6304,4304,,,,,weapon equip code
 layout,character_secondary_equipment,6308,4308,,,,,weapon swap code
 layout,character_vehicle,5580,3588,,,,,driving checks
+layout,character_last_damage,9016,7020,,,,,Last damage time in level milliseconds followed by three view floats
 layout,character_vehicle_flags,5457,3473,,,,,driving checks; bit 0x10 unchanged
 layout,character_targeting,5152,3188,,,,,targeting input and aim update
 layout,controller_zoomed,4976,7503,,,,,zoom getter of the controller vtable; stick scaling
@@ -377,6 +378,8 @@ layout,mp16_controller_preset,5361,5967,,,,,823893E8 and 823C9598 copy member by
 layout,mp16_vehicle_wreck,3056,3040,,,,,Byte checked and set by vehicle wreck transition
 note,MP16 wreck transition,824D6868,82534E68,,,,,Read and write wreck byte
 layout,mp16_controller_spawn_state,5912,8052,,,,,Controller state after respawn
+note,MP16 damage timestamp,822A38D0,822CC508,,,,,Damage stores level clock milliseconds at agent+9016 base or +7020 TU6. Regeneration reads at 822A5938 and 822CE7D0
+note,MP16 agent view,822A11D8,822C9F60,,,,,Three floats immediately after damage timestamp at agent+9020 base or +7024 TU6
 note,MP16 respawn delay,82500E20,825646A0,,,,,State 2 compares level+628 clock+32 against spawn state+4 plus 4000 ms before resource recheck
 note,MP16 respawn state,82504940,82568530,,,,,Controller takes respawn transform and sets state 1
 layout,mp16_controller_spawn,4912,5296,,,,,82503788 and 82567020 controller spawn transform

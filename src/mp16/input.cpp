@@ -754,6 +754,15 @@ static bool SampleCampaign(PPCContext& ctx, uint8_t* base, CampaignWorld& campai
   return ok;
 }
 
+// The damage handler stamps level->clock->milliseconds. The frame
+// counter alone does not advance the level clock.
+static uint32_t CheckpointClock(uint8_t* base) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto level = guest::Load32(base, Layout().level);
+  const auto clock = guest::Plausible(level) ? mem.Load32(level + 628).value_or(0) : 0;
+  return guest::Plausible(clock) && mem.Writable(clock, 36) ? clock : 0;
+}
+
 static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
   if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
@@ -771,6 +780,11 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   cp.resume.campaign.supplies = supplies;
   cp.tick = f.tick;
   cp.hash = f.checksum;
+  const auto clock = CheckpointClock(base);
+  if (!clock) return;
+  auto& saved = cp.combat.emplace();
+  saved.milliseconds = guest::Load32(base, clock + 32);
+  const auto mem = guest::CheckedMemory::ForGuestThread();
   for (int i = 0; i < kSeats; ++i) {
     if (!(f.mask & Bit(i+1))) continue;
     const auto controller = roster.controllers[i];
@@ -778,6 +792,16 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     auto pose = SamplePose(base, controller);
     const auto skills = SkillsOf(controller);
     if (!pose || !pose->health || pose->driving || !skills) return;
+    const auto body = roster.characters[i];
+    const auto offset = Layout().character_last_damage;
+    if (!guest::Plausible(body) || !mem.Readable(body, offset + 16) ||
+        guest::Load32(base, controller + 292) != body + 32) return;
+    auto& state = saved.seats[i];
+    state.health = guest::LoadFloat(base, body + 400);
+    state.capacity = guest::LoadFloat(base, body + 404) * guest::LoadFloat(base, body + 408);
+    state.last_damage = guest::Load32(base, body + offset);
+    for (int j = 0; j < 3; ++j)
+      state.view[j] = guest::LoadFloat(base, body + offset + 4 + 4*j);
     cp.agents[i] = *pose;
     cp.resume.settings.skills[i] = AgentSkills::Read(base + skills);
   }
@@ -1456,6 +1480,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       // Give the suspension and wheel contacts the same settling time
       // as the district trackers. Checks still use the actual boundary.
       if (cp && !cars.empty()) PreloadParked(ctx, base, scratch + 256, wanted, cars);
+      uint32_t restore_clock = 0;
       if (cp && !preload) {
         CampaignWorld actual;
         actual.supplies = AvailableSupplies();
@@ -1465,6 +1490,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (!same || !cp->Matches(f)) {
           campaign_error = true;
           return;
+        }
+        if (cp->combat) {
+          restore_clock = CheckpointClock(base);
+          if (!restore_clock || !cp->combat->CanAdvance(guest::Load32(base, restore_clock + 32),
+                                                        f.tick - jip::setup_ticks)) {
+            campaign_error = true;
+            return;
+          }
         }
       }
       if (cp) {
@@ -1488,13 +1521,32 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (pose->x != target.x || pose->y != target.y || pose->z != target.z)
             invoke(calls.position_agent, body, xyz);
           const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
-          if (!preload && target.health != pose->health)
-            guest::StoreFloat(base,body+400,full*(target.health / 100.f));
+          if (preload) continue;
+          if (cp->combat) {
+            const auto& state = cp->combat->seats[i];
+            const auto offset = Layout().character_last_damage;
+            if (full != state.capacity || guest::Load32(base, controller + 292) != body + 32 ||
+                !guest::CheckedMemory::ForGuestThread().Writable(body, offset + 16)) {
+              campaign_error = true;
+              return;
+            }
+            guest::StoreFloat(base, body + 400, state.health);
+            guest::Store32(base, body + offset, state.last_damage);
+            for (int j = 0; j < 3; ++j)
+              guest::StoreFloat(base, body + offset + 4 + 4*j, state.view[j]);
+          } else if (target.health != pose->health) {
+            guest::StoreFloat(base, body + 400, full * (target.health / 100.f));
+          }
         }
       }
       if (cp && !preload) {
         const auto timing = guest::Load32(base, Layout().timing_object);
         const auto tick = lockstep::LogicalTick(base, Layout());
+        if (cp->combat) {
+          guest::Store32(base, restore_clock + 32, cp->combat->milliseconds);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint combat tick={} ms={}",
+              f.tick, cp->combat->milliseconds);
+        }
         guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::setup_ticks);
         applied = f.tick;
         restoring = true;
@@ -2034,8 +2086,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         // TU6 82570958 selects the room-wide fast skill table. Compare
         // the local pointers here, never their allocator-specific addresses.
         constexpr uint32_t skills = kTu6KeysSkillTable;
-        const auto table = guest::Load32(base, skills);
-        const auto fast = table && table == guest::Load32(base, skills + 8);
+        const auto skill_table = guest::Load32(base, skills);
+        const auto fast = skill_table && skill_table == guest::Load32(base, skills + 8);
         CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys tick={} local={} valid={} open={} god={} fast={} menu_god={} menu_fast={}",
             f.tick, current_slot, valid, opened, god, int(fast), menu_god, menu_fast);
       }
