@@ -96,6 +96,36 @@ def check_registration(image, column, records):
     return failures
 
 
+def check_spawn(image, column, records):
+    def word(name, index):
+        return image.word(int(records["MP16 " + name][column], 16) + 4 * index)
+
+    # Follow the native relative bl to the transform helper. Only the
+    # surrounding registration and character spawn functions are bound.
+    branch = word("controller registration", 44)
+    if (branch & 0xFC000003) != 0x48000001:
+        print("MISMATCH %s: expected spawn preparation call" % column)
+        return 1
+    site = int(records["MP16 controller registration"][column], 16) + 44 * 4
+    prepare = site + (branch & 0x03FFFFFC) - (branch & 0x02000000) * 2
+    high = word("character spawn", 24)
+    low = word("character spawn", 25)
+    level = ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
+    expected = {
+        "mp16_level": [level],
+        "mp16_member_name": [word("reset member", 25) & 65535],
+        "mp16_controller_preset": [word("controller registration", i) & 65535 for i in (26, 43)],
+        "mp16_controller_spawn": [image.word(prepare + 4 * i) & 65535 for i in (34, 57)],
+    }
+    failures = 0
+    for name, values in expected.items():
+        row = records[name]
+        if any(value != int(row[column], 16 if row["kind"] == "data" else 10) for value in values):
+            print("MISMATCH %s %s: spawn references %s" % (column, name, values))
+            failures += 1
+    return failures
+
+
 def main():
     base_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'tu6', 'tu0_image.bin')
     tu6_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'out', 'tu6', 'default_image.bin')
@@ -127,6 +157,8 @@ def main():
     for column, image in [('tu0', base), ('tu6', tu6)]:
         failures += check_registration(image, column, records)
         checked += 6
+        failures += check_spawn(image, column, records)
+        checked += 4
         start = int(records['MP16 apply pad'][column], 16)
         high = image.word(start + 11 * 4)
         low = image.word(start + 14 * 4)

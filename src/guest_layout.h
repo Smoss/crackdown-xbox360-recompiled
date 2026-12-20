@@ -30,6 +30,10 @@ struct GuestLayout {
   uint32_t controller_skills;
   uint32_t controller_event16;
   uint32_t controller_tracker;
+  uint32_t level;
+  uint32_t member_name;
+  uint32_t controller_preset;
+  uint32_t controller_spawn;
   uint32_t member_ready;
   uint32_t member_data;
   uint32_t remote;
@@ -133,6 +137,10 @@ inline constexpr GuestLayout kLayoutBase = {
     .controller_skills = 2740,
     .controller_event16 = 2852,
     .controller_tracker = 5388,
+    .level = 0x82DE2674,
+    .member_name = 416,
+    .controller_preset = 5361,
+    .controller_spawn = 4912,
     .member_ready = 405,
     .member_data = 408,
     .remote = 0x82DE3F40,
@@ -213,7 +221,6 @@ inline constexpr uint32_t kTu6GangManager = 0x82E79C54;
 inline constexpr uint32_t kTu6GangClock = 0x83095FAC;
 inline constexpr uint32_t kTu6GangResetReturn = 0x82554658;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
-inline constexpr uint32_t kTu6Level = 0x82E79AD0;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
 inline constexpr uint32_t kTu6CameraManager = 0x82E799C0;
 inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
@@ -246,6 +253,10 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .controller_skills = 2724,
     .controller_event16 = 2836,
     .controller_tracker = 5280,
+    .level = 0x82E79AD0,
+    .member_name = 424,
+    .controller_preset = 5967,
+    .controller_spawn = 5296,
     .member_ready = 413,
     .member_data = 416,
     .remote = 0x82E7B3E0,

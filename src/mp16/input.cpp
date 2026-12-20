@@ -970,7 +970,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           host_skills = launch_skills[0];
           offset = ring[0];
           CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot=1 selected={} actual={} info={:08X}",
-              ring[0].preset, guest::Load8(base, player + 5967), guest::Load32(base, character + 152));
+              ring[0].preset, guest::Load8(base, player + Layout().controller_preset), guest::Load32(base, character + 152));
         }
         prepared_controller = 0;
         planned.reset();
@@ -1058,7 +1058,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto preset = point.preset;
     const auto mem = guest::CheckedMemory::ForGuestThread();
     const auto network = guest::Load32(base, Layout().network);
-    const auto level = guest::Load32(base, kTu6Level);
+    const auto level = guest::Load32(base, Layout().level);
     const auto streaming = guest::Load32(base, Layout().streaming);
     const auto player = remotes[0].session == wanted ? remotes[0].controller :
         guest::Load32(base, kLayoutTitleUpdate6.player_controller);
@@ -1175,7 +1175,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (extra && !PrepareEvents(ctx, base, remote)) return;
       invoke(calls.reset_member, member);
       guest::Store8(base, member + 312, 1);
-      auto* name = base + member + 424;
+      auto* name = base + member + Layout().member_name;
       std::memset(name, 0, 32);
       name[1] = 'P';
       name[3] = uint8_t('0' + request / 10);
@@ -1183,7 +1183,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview member={:08X}", member);
       creating = &remote;
       if (restore_host) guest::Store32(base, Layout().remote, 0);
-      const auto controller = invoke(calls.create_controller, level, 1, member, member + 424);
+      const auto controller = invoke(calls.create_controller, level, 1, member, member + Layout().member_name);
       guest::Store32(base, Layout().remote, restore_host ? 0 : previous);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview controller={:08X}", controller);
       if (guest::Plausible(controller) && guest::Load32(base, member + Layout().member_controller) == controller) {
@@ -1210,7 +1210,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             remote.session = wanted;
             remote.spawned = applied.load();
             CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot={} selected={} actual={} info={:08X}", request,
-                preset, guest::Load8(base, controller + 5967), guest::Load32(base, link - 32 + 152));
+                preset, guest::Load8(base, controller + Layout().controller_preset), guest::Load32(base, link - 32 + 152));
             if (extra) DispatchMember(ctx, base, remote);
             AgentSkills profile;
             {
@@ -2366,16 +2366,16 @@ void crackdown::hooks::Mp16StreamPriority(PPCContext& ctx, uint8_t* base, GuestF
 }
 
 void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (mp16::spawning && ctx.r3.u32 == mp16::spawning && ctx.r4.u32 == ctx.r3.u32 + 5296) {
+  if (mp16::spawning && ctx.r3.u32 == mp16::spawning && ctx.r4.u32 == ctx.r3.u32 + Layout().controller_spawn) {
     const auto transform = ctx.r4.u32;
-    guest::Store8(base, ctx.r3.u32 + 5967, mp16::spawn_preset);
+    guest::Store8(base, ctx.r3.u32 + Layout().controller_preset, mp16::spawn_preset);
     std::memcpy(base + transform, base + mp16::source_transform, 64);
     guest::StoreFloat(base, transform + 48, mp16::spawn_pose.x);
     guest::StoreFloat(base, transform + 52, mp16::spawn_pose.y + 0.05f);
     guest::StoreFloat(base, transform + 56, mp16::spawn_pose.z);
     CRACKDOWN_ONLINE_EVENT("[MP16]", "applying reported peer position");
   } else if (Mp16Enabled() && ctx.r3.u32 == guest::Load32(base, Layout().player_controller) &&
-             ctx.r4.u32 == ctx.r3.u32 + 5296 && !guest::Load32(base, Layout().coop_session)) {
+             ctx.r4.u32 == ctx.r3.u32 + Layout().controller_spawn && !guest::Load32(base, Layout().coop_session)) {
     std::optional<mp16::Spawn> plan;
     {
       std::lock_guard lock(mp16::mutex);
@@ -2389,7 +2389,7 @@ void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestF
       }
     }
     if (plan) {
-      guest::Store8(base, ctx.r3.u32 + 5967, plan->preset);
+      guest::Store8(base, ctx.r3.u32 + Layout().controller_preset, plan->preset);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "local spawn slot={} preset={}", plan->slot, plan->preset);
     }
   }

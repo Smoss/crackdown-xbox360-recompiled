@@ -87,6 +87,10 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_controller_skills"] = [](const GuestLayout& l) { return l.controller_skills; };
   a["mp16_controller_event16"] = [](const GuestLayout& l) { return l.controller_event16; };
   a["mp16_controller_tracker"] = [](const GuestLayout& l) { return l.controller_tracker; };
+  a["mp16_level"] = [](const GuestLayout& l) { return l.level; };
+  a["mp16_member_name"] = [](const GuestLayout& l) { return l.member_name; };
+  a["mp16_controller_preset"] = [](const GuestLayout& l) { return l.controller_preset; };
+  a["mp16_controller_spawn"] = [](const GuestLayout& l) { return l.controller_spawn; };
   a["mp16_member_ready"] = [](const GuestLayout& l) { return l.member_ready; };
   a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
   a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
@@ -201,7 +205,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
-      {"mp16_level", crackdown::kTu6Level},
       {"mp16_water_manager", crackdown::kTu6WaterManager},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},

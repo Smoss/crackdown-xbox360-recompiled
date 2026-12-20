@@ -1381,3 +1381,29 @@ odd seats while skipping the even ones. It checks all 80 action values
 and both edge flags per seat. This covers native playback in guest
 memory. Physical input capture and controller routing still need a
 live base-game session.
+
+### Base-game player creation
+
+The base build now binds the controller tick and release, transform
+setup and three pool hooks. Seven guest calls cover member creation
+and reset, controller creation and registration, positioning, activation
+and display. The base name starts at member +416, the spawn matrix at
+controller +4912 and the costume at +5361. TU6 uses +424, +5296 and
++5967 respectively. The image verifier follows the native registration
+call to check both paths that supply the transform.
+
+The base fixture runs the guest constructor, reset and controller
+factory for 16 members. It checks the published controller, links and
+listener maps before mixed-order detach. The fixture supplies the
+entity allocation and string operations. The native position setter
+updates both history matrices and the physics position with the Havok
+call stubbed. These tests do not run the full level spawn sequence,
+asset loading or controller teardown in a live base campaign.
+
+The display test covers both an unowned character and the indirect
+controller link at +5148. The Release build, all 12 focused tests and
+461 image checks passed. Four live TU6 games (1014–1017) in one room
+matched through frame 1800, including all 12 observer paths, presets,
+12 vehicle arrivals, four NPC hits and the frame 781 respawn. The
+scripted district route exercised synthetic targeting probes and
+recorded zero natural targeting queries.

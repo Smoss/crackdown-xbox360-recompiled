@@ -27,6 +27,25 @@ static uint32_t Allocate() {
   CHECK(nodes.insert(node).second);
   return node;
 }
+static uint32_t pending_controller, pending_member, moved_body;
+REX_EXTERN(move_havok) { moved_body = ctx.r3.u32; }
+REX_EXTERN(register_debug) { CHECK(false); }
+REX_EXTERN(local_controller) { CHECK(false); }
+REX_EXTERN(allocate_controller) {
+  CHECK(ctx.r7.u32 == 1 && pending_controller);
+  ctx.r3.u64 = pending_controller;
+  pending_controller = 0;
+}
+// Leave the guest string allocator outside the fixture. Check the
+// destination boundaries of the adjacent name and dynamic string.
+REX_EXTERN(temp_string) {}
+REX_EXTERN(copy_string) { CHECK(ctx.r3.u32 == pending_member + kLayoutBase.member_name + 32); }
+REX_EXTERN(init_string) {
+  if (!ctx.r4.u32) CHECK(ctx.r3.u32 == pending_member + kLayoutBase.member_name + 32);
+}
+REX_EXTERN(copy_name) {
+  CHECK(ctx.r3.u32 == pending_member + kLayoutBase.member_name && ctx.r5.u32 == 15);
+}
 REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 REX_EXTERN(new_sector_node) { ctx.r3.u64 = Allocate(); }
 REX_EXTERN(new_reference_node) {
@@ -40,7 +59,18 @@ REX_EXTERN(queue_sector) {
   ++queued;
 }
 
-void GuestIndirectCall(PPCContext&, uint8_t*, uint32_t target) {
+constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
+static uint32_t notified_controller, notified_value;
+void GuestIndirectCall(PPCContext& ctx, uint8_t*, uint32_t target) {
+  if (target == kDisplayQuery) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  if (target == kDisplayNotify) {
+    notified_controller = ctx.r3.u32;
+    notified_value = ctx.r4.u32;
+    return;
+  }
   std::fprintf(stderr, "unexpected guest virtual call %08x\n", target);
   std::exit(1);
 }
@@ -152,6 +182,31 @@ int main() {
       CHECK(std::abs(ctx.f1.f64 - TrackerFade(x*x, 100.f, scale)) < .00001);
     }
   }
+  constexpr auto actor = kHeap + 0x300000, xyz = actor + 16384, body = xyz + 256;
+  word(actor + 1344 + 660, body);
+  number(xyz, 3.5f);
+  number(xyz + 4, 2.f);
+  number(xyz + 8, -3.5f);
+  call(position_agent, actor, xyz);
+  CHECK(moved_body == body);
+  for (int offset : {272 + 48, 4032 + 48, 4096 + 48, 1344 + 336})
+    for (int axis = 0; axis < 12; axis += 4)
+      CHECK(LoadBE32(base + actor, offset + axis) == LoadBE32(base + xyz, axis));
+  CHECK(base[actor + 4229] && base[actor + 4230]);
+
+  // The base game resolves an intrusive link to the controller before
+  // notifying it. An agent with no controller must still become visible.
+  constexpr auto actor_vt = body + 256, owner = actor_vt + 1024, owner_vt = owner + 8192;
+  word(actor, actor_vt);
+  word(actor_vt + 1008, kDisplayQuery);
+  word(owner, owner_vt);
+  word(owner_vt + 120, kDisplayNotify);
+  CHECK(call(display_agent, actor, 1) == 1);
+  CHECK((base[actor + 187] & 2) && !notified_controller);
+  word(actor + 5148, owner + 32);
+  CHECK(call(display_agent, actor, 1) == 1);
+  CHECK(notified_controller == owner && notified_value == 1);
+
   // Use the base game's remote branch, never the local campaign member.
   word(kNetwork, kHeap + 0x40000);
   constexpr auto table = [](int i) { return kHeap + 0x50000 + i*128; };
@@ -164,8 +219,22 @@ int main() {
     word(table(i) + 40, sentinel);
     word(table(i) + 48, 0xC0FFEE);
     word(kEventManager, table(i));
+    pending_member = member(i);
+    pending_controller = agent(i);
+    CHECK(call(make_member, member(i)) == member(i));
+    word(member(i) + kLayoutBase.member_controller, 0xDEADBEEF);
+    word(member(i) + kLayoutBase.member_data, 0xDEADBEEF);
+    base[member(i) + kLayoutBase.member_ready] = 1;
+    word(member(i) + kLayoutBase.member_name + 28, 0xffffffff);
+    call(reset_member, member(i));
+    CHECK(!LoadBE32(base + member(i), kLayoutBase.member_controller));
+    CHECK(!LoadBE32(base + member(i), kLayoutBase.member_data));
+    CHECK(!base[member(i) + kLayoutBase.member_ready]);
+    CHECK(LoadBE32(base + member(i), kLayoutBase.member_name + 28) == 0xffff0000);
     base[member(i) + 312] = 1;
-    call(bind_member, agent(i), member(i));
+    CHECK(call(create_controller, 0, 1, member(i), member(i) + kLayoutBase.member_name) == agent(i));
+    CHECK(!pending_controller && base[member(i) + 320] == 1);
+    CHECK(LoadBE32(base + kLayoutBase.remote, 0) == agent(i));
     CheckPrivateEvents(base, kLayoutBase, agent(i), member(i), table(i), 0);
     CHECK(LoadBE32(base + member(i), 476) == agent(i));
     CHECK(LoadBE32(base + agent(i), 4896) == member(i));
