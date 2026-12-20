@@ -110,6 +110,12 @@ struct Checkpoint {
     }
     return true;
   }
+  bool Matches(const Frame& frame) const {
+    const auto& settings = resume.settings;
+    return frame.tick == tick && frame.checksum == hash && frame.mask == settings.mask &&
+           frame.pvp == settings.pvp && frame.bubbles == settings.bubbles &&
+           !frame.tag && !frame.launchers && !frame.race.course;
+  }
   // Big-endian values only. The manifest already identifies the
   // occupied seats, so positions follow in ascending slot order.
   Bytes Encode() const {
@@ -152,6 +158,10 @@ struct Checkpoint {
     return result;
   }
 };
+// Neutral ticks create the native controllers and load local traffic.
+// No inputs or world samples from before the checkpoint are needed.
+inline constexpr unsigned setup_ticks = 150;
+bool StageRestore(const Checkpoint& checkpoint);
 std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
 
 struct History {

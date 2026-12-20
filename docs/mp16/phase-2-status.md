@@ -823,6 +823,41 @@ retained at 150 and 900. Seat 4 joined at 1,628, moved on all four
 machines and left at 2,371. All three survivors matched through
 2,700 without taking another checkpoint.
 
+#### Offline checkpoint and replay tail test
+
+On a fresh StreetLevel replay add `-ExportCheckpoint 150` (or another
+whole-second tick before the endpoint). Use the **exporting** run ID
+with `-ReplayRun <id> -ResumeCheckpoint` in a fresh test profile.
+The only replay file copied is `mp16.tail`. It contains the CP16
+checkpoint, the endpoint and new-campaign flag, and paired input
+and world records starting at the checkpoint. Use `--resume-from
+<export-log> --replay <restore-log>` with the original recording
+logs and duration in the parity checker.
+
+TU6 initializes some parked cars and the host differently on new
+campaigns and loaded saves. A new campaign takes the original launch
+path. A saved game uses the checkpoint's world records. After 150
+neutral setup ticks the test restores the eight-byte type 6 counter
+at receiver offset 32 (825D1AC0 and 825D1AD8), reserializes the
+campaign and requires all six records and the supply state to match.
+At setup tick 30 it moves agents over 80 m away to their saved
+locations so their trackers can start loading traffic. At the
+boundary it restores positions and approximate health, then
+checks the live TU6 objects against the recorded sample immediately
+and every second thereafter. It does not restore agent yaw, animation
+state, or the complete traffic simulation. Any mismatch blocks
+success. This diagnostic is isolated from network admission.
+
+Logs 992 and 993 exported ticks 150 and 900 from recording 654–657.
+Each export matched all 60 samples. Log 996 resumed at 150 with
+56 exact comparisons through tick 1,800 and final input hash
+768F11502DD77E9F. This exercises the file boundary without saving
+simulation time. The later restore matched the campaign and clock
+but found 13 of 16 objects in log 995. Preloading districts raised
+that to 14 of 16 in log 997. The diagnostic now rejects the first
+incomplete sample immediately. Recreating traffic after the agents
+have split up remains open. Live admission still uses launch history.
+
 ### 2C — one late seat from launch history (experimental)
 
 In F8, host a room with one spare seat. With all seats except the final

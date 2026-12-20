@@ -451,7 +451,7 @@ std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
 std::optional<Start> checkpoint_start;
-std::optional<jip::Checkpoint> pending_checkpoint;
+std::optional<jip::Checkpoint> pending_checkpoint, staged_restore;
 SupplyPoints last_supplies;
 Bytes starting_supplies;
 bool new_agent = false;
@@ -571,6 +571,7 @@ void SetInputSession(uint32_t next, int seat) {
   if (!next) {
     checkpoint_start.reset();
     pending_checkpoint.reset();
+    staged_restore.reset();
     last_supplies = {};
     staged_join.reset();
     catching_up = false;
@@ -658,7 +659,8 @@ std::optional<Pose> SamplePose(uint8_t* base, uint32_t controller = 0) {
 // TU6 825B8E28 walks the two world maps at +4 and +16 before
 // visiting personal records. Use the same registered interfaces and
 // record framing, with an isolated writer and no storage coordinator.
-static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, CampaignWorld& campaign) {
+static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, CampaignWorld& campaign,
+                           const CampaignWorld* restore) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   auto get = [&](uint32_t p) { return mem.Load32(p).value_or(0); };
   const auto save_registry = get(kTu6SaveRegistry);
@@ -682,6 +684,14 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
       node = get(node + (type < key ? 0 : 8));
     }
     if (!guest::Plausible(object) || get(get(object) + 4) != kTu6WorldWriters[i]) return false;
+    if (type == 6 && restore) {
+      // The type 6 reader copies exactly eight bytes at receiver+32. Loading
+      // before neutral setup would advance this counter a second time.
+      constexpr auto offset = 3 * kRecordHeader + 2 + 150;
+      if (!restore->Valid() || restore->records.size() != CampaignWorld::max_bytes ||
+          get(get(object)) != kTu6CampaignTimeReader || !mem.Writable(object + 32, 8)) return false;
+      std::memcpy(base + object + 32, restore->records.data() + offset, 8);
+    }
     auto* write = rex::ppc::ResolveFunction(kTu6WorldWriters[i]);
     if (!write) return false;
     // The two boss writers refresh cached flags on their receiver.
@@ -704,6 +714,22 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
   return campaign.Valid();
 }
 
+static bool SampleCampaign(PPCContext& ctx, uint8_t* base, CampaignWorld& campaign,
+                           const CampaignWorld* restore = nullptr) {
+  auto* runtime = REX_RUNTIME();
+  if (!runtime) return false;
+  auto& heap = runtime->GetGuestHeap();
+  // Type 8 calls OnSave and registers a Lua object even in memory-only mode.
+  const auto& calls = *SelectedGuest().calls;
+  const auto writer = heap.SystemHeapAlloc(512);
+  if (!writer) return false;
+  Call(ctx, base, calls.make_save_stream, writer, 6);
+  const bool ok = SerializeWorld(ctx, base, writer, campaign, restore);
+  Call(ctx, base, calls.destroy_save_stream, writer);
+  heap.SystemHeapFree(writer);
+  return ok;
+}
+
 static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
   if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
@@ -712,7 +738,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   {
     std::lock_guard lock(mutex);
     if (!checkpoint_start || roster.session != epoch || checkpoint_start->mask != f.mask ||
-        (f.tick != 150 && f.tick % 900 && supplies == last_supplies)) return;
+        (f.tick != 150 && f.tick != Mp16ExportCheckpoint() && f.tick % 900 && supplies == last_supplies)) return;
     cp.resume.settings = *checkpoint_start;
   }
   cp.resume.settings.pvp = f.pvp;
@@ -735,18 +761,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     if (pickups.session != roster.session) return;
     cp.resume.orbs = pickups.profiles;
   }
-  auto* runtime = REX_RUNTIME();
-  if (!runtime) return;
-  auto& heap = runtime->GetGuestHeap();
-  // Construct the real script-aware stream. Type 8 calls OnSave and
-  // registers the stream as a Lua object, even in memory-only mode.
-  const auto& calls = *SelectedGuest().calls;
-  const auto writer = heap.SystemHeapAlloc(512);
-  if (!writer) return;
-  Call(ctx, base, calls.make_save_stream, writer, 6);
-  const bool ok = SerializeWorld(ctx, base, writer, cp.resume.campaign);
-  Call(ctx, base, calls.destroy_save_stream, writer);
-  heap.SystemHeapFree(writer);
+  const bool ok = SampleCampaign(ctx, base, cp.resume.campaign);
   const auto record = ok ? cp.Encode() : Bytes{};
   auto restored = jip::Checkpoint::Decode(record);
   const bool valid = restored && restored->Encode() == record;
@@ -757,6 +772,24 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   if (epoch != roster.session || !checkpoint_start) return;
   last_supplies = supplies;
   pending_checkpoint = std::move(*restored);
+}
+
+bool jip::StageRestore(const Checkpoint& checkpoint) {
+  std::lock_guard lock(mutex);
+  if (!Mp16ReplayTest() || checkpoint.resume.settings.epoch != epoch ||
+      !checkpoint.Valid() || staged_restore || applied || !pending.empty()) return false;
+  staged_restore = checkpoint;
+  checkpoint_start.reset();
+  const auto& settings = checkpoint.resume.settings;
+  for (uint32_t i = 0; i < setup_ticks; ++i) {
+    Frame f{};
+    f.tick = i;
+    f.mask = settings.mask;
+    f.pvp = settings.pvp;
+    f.bubbles = settings.bubbles;
+    pending.push_back(f);
+  }
+  return true;
 }
 
 std::optional<jip::Checkpoint> jip::TakeCheckpoint(uint32_t session, uint32_t through) {
@@ -1408,6 +1441,61 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "reconciled stationary agent slot={} frame={}", i + 1, target.applied);
   }
   for (const auto& f : batch) {
+    bool restoring = false;
+    const bool preload = f.tick == 30;
+    if (fixed_step && (preload || applied == jip::setup_ticks) && Mp16ReplayTest()) {
+      std::optional<jip::Checkpoint> cp;
+      {
+        std::lock_guard lock(mutex);
+        if (preload) cp = staged_restore;
+        else cp = std::exchange(staged_restore, {});
+      }
+      if (cp && !preload) {
+        CampaignWorld actual;
+        actual.supplies = AvailableSupplies();
+        const bool same = SampleCampaign(ctx, base, actual, &cp->resume.campaign) &&
+                          actual == cp->resume.campaign;
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint campaign tick={} matched={}", f.tick, same);
+        if (!same || !cp->Matches(f)) {
+          campaign_error = true;
+          return;
+        }
+      }
+      if (cp) {
+        for (int i = 0; i < kSeats; ++i) {
+          if (!cp->agents[i]) continue;
+          const auto controller = i == 0 ? local_controller : remotes[i].controller;
+          const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
+          if (!pose || pose->driving || !pose->health) {
+            campaign_error = true;
+            return;
+          }
+          const auto& target = *cp->agents[i];
+          // Give the stream trackers four seconds to load remote districts.
+          if (preload && std::hypot(target.x - pose->x, target.z - pose->z) < 80.f) continue;
+          const auto body = guest::Load32(base, controller + 292) - 32;
+          const auto xyz = scratch + 64;
+          guest::StoreFloat(base, xyz, target.x);
+          guest::StoreFloat(base, xyz+4, target.y);
+          guest::StoreFloat(base, xyz+8, target.z);
+          guest::StoreFloat(base, xyz+12, 1.f);
+          if (pose->x != target.x || pose->y != target.y || pose->z != target.z)
+            invoke(calls.position_agent, body, xyz);
+          const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
+          if (!preload && target.health != pose->health)
+            guest::StoreFloat(base,body+400,full*(target.health / 100.f));
+        }
+      }
+      if (cp && !preload) {
+        const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+        const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
+        guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::setup_ticks);
+        applied = f.tick;
+        restoring = true;
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint restored tick={} setup={} mask={} hash={:016X}",
+            f.tick, jip::setup_ticks, f.mask, f.checksum);
+      }
+    }
     if (fixed_step && !f.tick) {
       const auto ok = BindPickups(base, wanted);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "orb catalog bound={} slot={}", ok, current_slot);
@@ -1947,12 +2035,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
       const auto frame = applied.load();
       if (!frame) first_tick = tick;
-      if (frame == 0 || frame == 30 || frame % 300 == 0)
+      if (restoring || frame == 0 || frame == 30 || frame % 300 == 0)
         CRACKDOWN_ONLINE_EVENT("[MP16]", "clock slot={} frame={} guest={} elapsed={} input={}",
                                current_slot, frame, tick, tick - first_tick, f.tick);
       // The first 64 bytes hold the immutable launch transform. Havok
       // movement and blast replay need a separate aligned workspace.
-      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.leaders, roster.characters);
+      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.leaders, roster.characters, restoring);
     }
     pool.Apply(base, f, [&](auto... args) { invoke(calls.apply_pad, args...); });
     std::lock_guard lock(mutex);

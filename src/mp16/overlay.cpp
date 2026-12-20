@@ -515,6 +515,24 @@ struct Session {
 // Single-process catch-up diagnostic. Drive a fresh TU6 campaign from
 // the recorded launch without creating a room or sending any live pads.
 struct ReplayTest {
+  std::optional<jip::Checkpoint> checkpoint;
+  std::streampos tail_offset = -1;
+  bool exported = false;
+  bool ExportTail(const jip::Checkpoint& capture) {
+    if (tail_offset == -1 || capture.tick != Mp16ExportCheckpoint() || capture.tick >= limit) return false;
+    std::ifstream source(Mp16ReplayPath(), std::ios::binary);
+    source.seekg(tail_offset);
+    std::ofstream out(Mp16ReplayPath().parent_path() / "mp16.tail", std::ios::binary);
+    Bytes length(5);
+    StoreBE32(length.data(), 0, limit);
+    // A new campaign and a loaded save can have identical campaign
+    // records but different vehicle activation and agent initialization.
+    length[4] = start->campaign.records.empty();
+    if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
+    out << source.rdbuf();
+    out.close();
+    return !out.fail();
+  }
   std::ifstream file;
   std::optional<ReplayStart> start;
   std::optional<ReplayCursor> cursor;
@@ -540,11 +558,20 @@ struct ReplayTest {
         return;
       }
       file.open(Mp16ReplayPath(), std::ios::binary);
-      start = ReplayStart::Decode(ReadRecord(file));
+      const auto header = ReadRecord(file);
+      checkpoint = jip::Checkpoint::Decode(header);
+      if (checkpoint) start = checkpoint->resume;
+      else start = ReplayStart::Decode(header);
       const auto length = ReadRecord(file);
-      if (!start || length.size() != 4) return Finish("invalid-header");
+      if (!start || length.size() != (checkpoint ? 5 : 4)) return Finish("invalid-header");
+      if (checkpoint) {
+        if (length[4] > 1) return Finish("invalid-campaign");
+        if (length[4]) start->campaign.records.clear();
+      }
       limit = LoadBE32(length.data(), 0);
       if (!limit || limit > 18000 || limit % 30) return Finish("invalid-length");
+      if (checkpoint && (checkpoint->tick < jip::setup_ticks || checkpoint->tick >= limit || Mp16ExportCheckpoint()))
+        return Finish("invalid-checkpoint");
       state.slot = 1;
     }
     if (!cursor) {
@@ -557,26 +584,47 @@ struct ReplayTest {
       cursor.emplace(start->settings);
       began = now;
       SetInputSession(cursor->epoch, 1);
+      if (checkpoint) {
+        if (!jip::StageRestore(*checkpoint)) return Finish("invalid-setup");
+        cursor->tick = checkpoint->tick;
+        cursor->hash = checkpoint->hash;
+        if (Mp16FastReplay()) SetReplayReady(jip::setup_ticks);
+      }
     }
     // Sample the applied tick before draining checks. If the game thread
     // finishes the last step during this pump, verify it on the next one.
     const auto applied = AppliedTicks();
     if (world.mismatch) return Finish("mismatch");
+    if (campaign_error) return Finish("restore-failed");
+    if (!exported && Mp16ExportCheckpoint()) {
+      if (auto capture = jip::TakeCheckpoint(cursor->epoch, applied)) {
+        if (capture->tick == Mp16ExportCheckpoint()) {
+          if (!ExportTail(*capture)) return Finish("export-failed");
+          exported = true;
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint exported tick={} limit={} hash={:016X}",
+                                 capture->tick, limit, capture->hash);
+        }
+      }
+    }
     {
       std::lock_guard guard(world.mutex);
       while (!world.checks.empty()) {
         const auto check = world.checks.front();
         world.checks.pop_front();
-        if (check.frame != checked + 30) return Finish("missing-check");
+        const auto expected = !checked && checkpoint ? checkpoint->tick : checked + 30;
+        if (check.frame != expected) return Finish("missing-check");
         checked = check.frame;
       }
     }
     if (applied > limit) {
       if (checked != limit || world.verified != limit || world.mismatch || file.peek() != EOF)
         return Finish("incomplete");
+      if (Mp16ExportCheckpoint() && !exported) return Finish("missing-checkpoint");
       return Finish("matched");
     }
-    while (cursor->tick <= limit && cursor->tick < applied + 8) {
+    const auto ready = checkpoint && applied == jip::setup_ticks ? checkpoint->tick : applied;
+    while (cursor->tick <= limit && cursor->tick < ready + 8) {
+      if (Mp16ExportCheckpoint() && cursor->tick == Mp16ExportCheckpoint()) tail_offset = file.tellg();
       const auto frame = Frame::Decode(cursor->epoch, ReadRecord(file));
       auto packet = ReadRecord(file);
       auto sample = WorldFrame::Decode(1, cursor->epoch, packet);

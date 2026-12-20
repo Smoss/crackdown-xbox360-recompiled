@@ -643,6 +643,21 @@ void TestReplay() {
   const auto restored = jip::Checkpoint::Decode(encoded);
   CHECK(restored && restored->resume == start && restored->Encode() == encoded);
   CHECK(restored && restored->agents[15] && restored->agents[15]->x == 15);
+  Frame boundary{full.tick, start.settings.mask, start.settings.pvp, start.settings.bubbles, full.hash};
+  CHECK(restored && restored->Matches(boundary));
+  for (int field = 0; field < 7; ++field) {
+    auto wrong = boundary;
+    switch (field) {
+      case 0: ++wrong.tick; break;
+      case 1: ++wrong.checksum; break;
+      case 2: wrong.mask ^= 2; break;
+      case 3: wrong.pvp = !wrong.pvp; break;
+      case 4: ++wrong.bubbles; break;
+      case 5: wrong.tag = 1; break;
+      case 6: wrong.race.course = 1; break;
+    }
+    CHECK(!full.Matches(wrong));
+  }
   auto short_checkpoint = encoded;
   if (!short_checkpoint.empty()) short_checkpoint.pop_back();
   CHECK(!jip::Checkpoint::Decode(short_checkpoint));

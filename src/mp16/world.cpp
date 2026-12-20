@@ -350,7 +350,14 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
     for (const auto& line : FormatSyncChecksum(dump,8))
       CRACKDOWN_ONLINE_EVENT("[MP16]", "{}",line);
   }
-  if (dump.unreadable || !count || count > 65536) return;
+  if (dump.unreadable || !count || count > 65536) {
+    if (!publish && Mp16ReplayTest() && sample.counted && !world.mismatch) {
+      world.mismatch = sim.frame;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 desync frame={} incomplete objects={}/{} missing={}",
+                             sim.frame, count, sample.counted, dump.unreadable);
+    }
+    return;
+  }
   {
     std::lock_guard lock(world.mutex);
     if (world.epoch != sim.session) return;
@@ -443,12 +450,16 @@ unsigned ActiveTraffic(uint32_t session, int slot) {
   return session == sim.session && Bit(slot) ? sim.active[slot-1] : 0;
 }
 
-void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents) {
+void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents, bool restoring) {
   if (sim.session != session) {
     ResetWorld();
     sim.session = session;
   }
   sim.slot = slot;
+  if (restoring) {
+    for (auto& [key, vehicle] : sim.vehicles)
+      vehicle.seen += frame - sim.frame - 1;
+  }
   sim.frame = frame;
   std::erase_if(sim.vehicles, [frame](const auto& item){ return frame - item.second.seen > 3; });
   if (frame % 150 == 0)
@@ -476,8 +487,9 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
     Publish(ctx,base,scratch,driven,traffic,agents,occupied);
   else if (auto packet = world.Take(frame)) {
+    if (restoring) Apply(ctx,base,scratch,*packet);
     Checksum(ctx,base,*packet,false,agents);
-    Apply(ctx,base,scratch,*packet);
+    if (!restoring) Apply(ctx,base,scratch,*packet);
     DispatchBlasts(ctx,base,scratch,*packet);
   }
 }

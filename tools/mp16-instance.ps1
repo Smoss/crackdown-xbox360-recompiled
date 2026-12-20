@@ -15,6 +15,8 @@ param(
     [ValidateRange(30,18000)][int]$RecordTicks,
     [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$ReplayRun,
     [switch]$FastReplay,
+    [ValidateRange(150,17970)][int]$ExportCheckpoint,
+    [switch]$ResumeCheckpoint,
     [uri]$Worker,
     [switch]$RelayOnly,
     [switch]$StreamingTest,
@@ -48,6 +50,10 @@ if ($ReconnectTest) {
         throw 'ReconnectTest needs a dedicated -Run name and no other join or race test.'
     }
     $JoinTest = [switch]$true
+}
+if (($ResumeCheckpoint -or $ExportCheckpoint) -and
+    (-not $ReplayRun -or ($ResumeCheckpoint -and $ExportCheckpoint) -or $ExportCheckpoint % 30)) {
+    throw 'Use ReplayRun with ResumeCheckpoint or ExportCheckpoint at a whole second.'
 }
 if ($FastReplay -and -not $ReplayRun) { throw 'FastReplay requires ReplayRun.' }
 if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
@@ -111,7 +117,10 @@ if ($RecordTicks -or $ReplayRun) {
         throw 'RecordTicks or ReplayRun requires a fresh Roam-a AutoRoom StreetLevel run with default settings and whole seconds.'
     }
 }
-if ($ReplayRun) { $recording = Join-Path $profiles "runs\$ReplayRun\a\user_data\mp16.replay" }
+if ($ReplayRun) {
+    $file = if ($ResumeCheckpoint) { 'mp16.tail' } else { 'mp16.replay' }
+    $recording = Join-Path $profiles "runs\$ReplayRun\a\user_data\$file"
+}
 if ($FromRun) { $prior = Join-Path $profiles "runs\$FromRun\$label\user_data" }
 # Each launch uses a fresh sandbox by default. The campaign save changes
 # the starting vehicles even at the same supply point. Keep prior saves.
@@ -206,6 +215,7 @@ $start.WorkingDirectory = $build
 $start.UseShellExecute = $false
 $start.Environment['CRACKDOWN_LOBBY'] = $service
 $start.Environment['CRACKDOWN_MP16'] = '1'
+$start.Environment['CRACKDOWN_MP16_EXPORT_CHECKPOINT'] = [string]$ExportCheckpoint
 $start.Environment['CRACKDOWN_MP16_RECORD'] = [string]$RecordTicks
 $start.Environment['CRACKDOWN_MP16_REPLAY'] = [string][int][bool]$ReplayRun
 $start.Environment['CRACKDOWN_MP16_FAST_REPLAY'] = [string][int]$FastReplay.IsPresent

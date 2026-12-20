@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 
-def read(path, end, seats, returning=None):
+def read(path, end, seats, returning=None, first_frame=30):
     replaced = False
     samples = {}
     slot = start = None
@@ -55,7 +55,9 @@ def read(path, end, seats, returning=None):
         raise ValueError(f"{path}: missing original spawn or replacement for seat {returning}")
     if not start:
         raise ValueError(f"{path}: no startup clock")
-    for frame in range(30, end + 1, 30):
+    if samples and min(samples) < first_frame:
+        raise ValueError(f"{path}: unexpected sample before checkpoint")
+    for frame in range(first_frame, end + 1, 30):
         if frame not in samples:
             raise ValueError(f"{path}: missing comparison at frame {frame}")
     return slot, start, samples, spawns
@@ -1346,8 +1348,11 @@ def main():
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
+    parser.add_argument("--resume-from", type=Path, help="export log for a checkpoint replay")
     parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
+    if args.resume_from and (not args.replay or args.checkpoints):
+        parser.error("--resume-from requires --replay without --checkpoints")
     if args.checkpoints and not (args.replay or args.late_seat):
         parser.error("--checkpoints requires --replay or --late-seat")
     if args.fast_output and not (args.replay or args.late_seat or args.reconnect_from):
@@ -1413,13 +1418,29 @@ def main():
         hashes = re.findall(rf"record finished valid=true ticks={end+1} hash=([0-9A-F]{{16}})", recorded)
         if len(hashes) != 1:
             raise ValueError(f"{path}: missing exact recording endpoint")
-        slot, _, playback, spawns = read(args.replay, end, len(slots))
+        log = args.replay.read_text(encoding="utf8", errors="replace")
+        first = 30
+        if args.resume_from:
+            source = args.resume_from.read_text(encoding="utf8", errors="replace")
+            exports = re.findall(rf"checkpoint exported tick=(\d+) limit={end} hash=([0-9A-F]{{16}})", source)
+            mask = sum(1 << (s-1) for s in slots)
+            restores = re.findall(rf"checkpoint restored tick=(\d+) setup=150 mask={mask} hash=([0-9A-F]{{16}})", log)
+            if len(exports) != 1 or restores != exports or log.count("checkpoint restored") != 1:
+                raise ValueError("missing or inconsistent checkpoint export and restore")
+            first = int(exports[0][0])
+            proof = f"checkpoint capture tick={first} mask={mask} bytes=682 "
+            if (source.count(proof) != 1 or
+                    source.count(f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} ") != 1 or
+                    log.count(f"checkpoint campaign tick={first} matched=true") != 1):
+                raise ValueError("missing verified export or restored campaign state")
+            if not 150 <= first < end or first % 30:
+                raise ValueError("invalid checkpoint tick")
+        slot, _, playback, spawns = read(args.replay, end, len(slots), first_frame=first)
         if slot != 1 or spawns != expected:
             raise ValueError("replay roster or spawn timing changed")
-        for frame in range(30, end+1, 30):
+        for frame in range(first, end+1, 30):
             if playback[frame] != host[frame]:
                 raise ValueError(f"replay differs from the recorded host at frame {frame}")
-        log = args.replay.read_text(encoding="utf8", errors="replace")
         if args.checkpoints:
             check_checkpoints(log, end, sum(1 << (s-1) for s in slots), False)
         if args.fast_output:
@@ -1427,14 +1448,14 @@ def main():
         marker = f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} elapsed="
         if log.count(marker) != 1 or "party joined slot=" in log:
             raise ValueError("expected a completed independent replay with the same final input hash")
-        if end >= 150 and "active input tick=" in recorded:
+        if first <= 150 <= end and "active input tick=" in recorded:
             initial = re.search(r"detail seat=1 xyz=(\S+)", recorded)
             position = r"render seat=1 tick=150 .*? xyz=(\S+)"
             actual, original = re.search(position, log), re.search(position, recorded)
             if not initial or not actual or not original or actual[1] != original[1] or initial[1] == actual[1]:
                 raise ValueError("recorded input did not reproduce host movement at tick 150")
             print(f"Replay reproduced host movement from {initial[1]} to {actual[1]}.")
-        print(f"Replay matched all {end//30} samples, spawn times and input hash {hashes[0]}.")
+        print(f"Replay matched all {(end-first)//30+1} samples, spawn times and input hash {hashes[0]}.")
     if args.traffic_budget or args.spawn_quota:
         check_traffic(args.logs, runs, end, args.spawn_quota)
     if args.bubbles or args.crowd_quota:

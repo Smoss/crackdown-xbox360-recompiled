@@ -363,6 +363,16 @@ unsigned Mp16RecordTicks() {
   }
   return ticks <= 18000 && ticks % 30 == 0 ? ticks : 0;
 }
+unsigned Mp16ExportCheckpoint() {
+  static const auto value = EnvironmentValue("CRACKDOWN_MP16_EXPORT_CHECKPOINT");
+  if (!Mp16ReplayTest() || value.size() > 5) return 0;
+  unsigned tick = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') return 0;
+    tick = tick*10 + (c-'0');
+  }
+  return tick >= 150 && tick < 18000 && !(tick % 30) ? tick : 0;
+}
 bool Mp16FastReplay() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_FAST_REPLAY") == "1";
   return enabled && Mp16ReplayTest();

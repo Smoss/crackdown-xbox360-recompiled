@@ -37,6 +37,7 @@ std::filesystem::path Mp16CampaignPath();
 std::filesystem::path Mp16ReplayPath();
 unsigned Mp16RecordTicks();
 bool Mp16ReplayTest();
+unsigned Mp16ExportCheckpoint();
 bool Mp16FastReplay();
 bool Mp16StreamingTest();
 char Mp16AutoRoom();
