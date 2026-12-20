@@ -323,7 +323,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   WriteOnlineLog((Mp16ReplayTest() || catching_up) ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
-  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest())) {
+  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest() || Mp16RoadTie())) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
     std::string values;
@@ -452,7 +452,9 @@ bool StageRaceCar(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t veh
   const auto it = sim.vehicles.find(vehicle);
   if (it == sim.vehicles.end() || !ReadVehicle(base, it->second)) return false;
   auto target = it->second.state;
-  if (Mp16RoadTest()) {
+  if (Mp16RoadTie()) {
+    target.basis = {Point{1,0,0}, Point{0,1,0}, Point{0,0,1}};
+  } else if (Mp16RoadTest()) {
     std::lock_guard lock(races.mutex);
     const auto& gates = races.courses[9].gates;
     if (gates.size() < 2) return false;

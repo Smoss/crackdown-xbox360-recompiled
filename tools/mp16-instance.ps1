@@ -27,6 +27,7 @@ param(
     [switch]$RaceTest,
     [switch]$RaceTie,
     [switch]$RoadTest,
+    [switch]$RoadTie,
     [switch]$FreeForAll,
     [switch]$KeysTest,
     [switch]$KeysSmoke,
@@ -59,6 +60,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($FreeForAll -and $Base) { throw 'FreeForAll requires TU6.' }
+if ($RoadTie) {
+    if ($RoadTest -or $RaceTie) { throw 'RoadTie requires its own four-driver route.' }
+    $RaceTest = [switch]$true
+    $DriverTest = [switch]$true
+}
 if ($RaceTie) {
     if ($RoadTest -or $DriverTest) { throw 'RaceTie requires the rooftop StreetLevel route.' }
     $RaceTest = [switch]$true
@@ -298,7 +304,7 @@ $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresen
 $start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
 $start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
 $start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
-$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
+$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadTie) { '4' } elseif ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent

@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Simultaneous road finishes in live vehicles |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Intermittent traffic divergence in the four-driver test and after combat |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2296,4 +2296,71 @@ and exact world samples through 900. It rejects logs 1337 to 1340.
 ```powershell
 $logs = 1341..1344 | ForEach-Object { "build/mp16-evidence/1341/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 30 --keys-xp @logs
+```
+
+### 2D-2 · Four drivers finishing together
+
+Use `-RoadTie -AutoRoom` for four fresh TU6 loopback profiles. The
+agents enter different Agency cars through the normal vehicle action.
+The test places the four occupied chassis in parallel lanes at the
+registered Road 9 start and each of the 29 checkpoints. It leaves
+the character update, 9 m scoring radius, finish times and standings
+to gameplay. Unlike `-RoadTest`, this run tests simultaneous scoring,
+not continuous driving between gates.
+
+Logs 1345 to 1348 staged gates 15 ticks apart. The four finish
+times agreed at 976 but seat 3 diverged at 660. The race failed
+parity. With 45 ticks between placements, logs 1349 to 1352 matched
+through 2100. The host recorded four finishes at 1846 and all four
+boards changed to order 1, 2, 3, 4 at 1847. The host and seat 4
+HUDs showed all four finishers. The checker requires four separate
+cars throughout, all 30 simultaneous scoring steps, identical
+standings and remote driving observations on all twelve paths.
+
+The same session continued after that capture. Under fire, seats
+2 and 1 respawned at 2759 and 2837. During manual throttle inputs
+all three guests diverged at 2940 with 16 of 16 objects present.
+Seat 2 measured a 0.004 m position difference on vehicle 8. That
+alone does not establish the cause. The longer logs are in the
+1350 evidence directory. The checker rejects those logs. RoadTie
+now keeps individual object diagnostics beyond frame 1200.
+
+```powershell
+$logs = 1349..1352 | ForEach-Object { "build/mp16-evidence/1349/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 70 --road-tie @logs
+```
+
+The extended route gives every driver 1.5 seconds of throttle at
+1950 without any further placements. Add `--road-exit` to require
+movement on all four local controllers after the finish and compare
+individual object contributions on all three guest machines.
+
+Logs 1353 to 1356 recorded 16.42, 16.84, 16.72 and 17.52 metres
+of post-finish travel. The full run failed at 1350. Only slot 4's
+last vehicle in host ID order (traffic car 109) differed. The
+four agents and four driven cars agreed. The aggregate sums agreed
+again at 1380 and through 3030. This does not erase the failure.
+
+Logs 1357 to 1360 reproduced the same slot 4 discrepancy at
+1350. Logs 1361 to 1364 isolated the difference to the vehicle
+control block copied by TU6 `82530808`. The float at +2008 and
+the byte at +2015 account for the full checksum difference in
+`8252F1D0`. The Havok motion data matched. This identifies the
+fields, but does not establish which upstream decision diverged.
+In that diagnostic run, two other vehicle contributions diverged
+at 1890 and slot 4 continued to disagree through frame 3000.
+The temporary memory tracing was removed before rebuilding.
+
+Logs 1365 to 1368 passed the extended check on the release build.
+All four cars finished at 1846 and travelled 16.42, 16.84, 16.72
+and 17.52 metres after the finish. The three guests matched all
+4,440 individual comparisons over 100 seconds. Seat 4's HUD showed
+all four finishers in order. As in the earlier passing run, I
+focused seat 4 and hid its F8 panel near tick 900. Camera position
+at 1350 matched that of the failing run. The cause remains open.
+This route did not reproduce the earlier combat respawns.
+
+```powershell
+$logs = 1365..1368 | ForEach-Object { "build/mp16-evidence/1365/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 100 --road-tie --road-exit @logs
 ```

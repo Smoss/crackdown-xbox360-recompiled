@@ -48,6 +48,7 @@ bool Mp16TagAvailable();
 bool Mp16RaceTest();
 bool Mp16RaceTie();
 bool Mp16RoadTest();
+bool Mp16RoadTie();
 bool Mp16KeysTest();
 bool Mp16KeysSmoke();
 bool Mp16KeysDamage();

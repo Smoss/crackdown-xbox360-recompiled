@@ -236,7 +236,7 @@ def check_bubbles(paths, end, quota):
               *(round(size/1048576, 2) for size in row))
 
 
-def check_resume_objects(source, restored, first, end, host, slots):
+def check_ordered_objects(source, comparison, first, end, host, slots, label="restore"):
     """Guest sums can hide cancelling differences. Compare each contribution."""
     def samples(log):
         result = {}
@@ -252,7 +252,7 @@ def check_resume_objects(source, restored, first, end, host, slots):
             result[frame] = entries
         return result
 
-    expected, actual = samples(source), samples(restored)
+    expected, actual = samples(source), samples(comparison)
     seats = sorted(slots)
     total = 0
     for frame in range(first, end + 1, 30):
@@ -261,12 +261,12 @@ def check_resume_objects(source, restored, first, end, host, slots):
             raise ValueError("object comparison requires the ordered MP16 agent and vehicle samples")
         before, after = expected.get(frame, []), actual.get(frame, [])
         if len(before) != count or len(after) != count:
-            raise ValueError(f"frame {frame} expected {count} objects, export has {len(before)}, restore has {len(after)}")
+            raise ValueError(f"frame {frame} expected {count} objects, reference has {len(before)}, {label} has {len(after)}")
         changed = [i for i in range(count) if before[i] != after[i]]
         if changed:
             agents = [seats[i] for i in changed if i < len(seats)]
             cars = [i - len(seats) + 1 for i in changed if i >= len(seats)]
-            raise ValueError(f"restore differs at frame {frame} for seats {agents} and vehicles "
+            raise ValueError(f"{label} differs at frame {frame} for seats {agents} and vehicles "
                              f"{cars} (one-based in host ID order)")
         total += count
     print(f"Matched {total} individual object checks from frame {first} through {end}.")
@@ -1411,6 +1411,70 @@ def check_keys(paths, runs, end, damage=False):
     print(f"Keys actions, stat settings and supercar {car} agreed. Check the barrel visually.")
 
 
+def check_road_exit(paths, runs):
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = re.findall(rf"road exit tick=(\d+) local={slot} driving=true xyz=(\S+)", log)
+        if [int(t) for t, _ in rows] != list(range(1950, 2011, 15)):
+            raise ValueError(f"{path}: missing post-finish driving samples")
+        points = [tuple(map(float, xyz.split(","))) for _, xyz in rows]
+        if any(len(p) != 3 or not all(map(math.isfinite, p)) for p in points):
+            raise ValueError(f"{path}: invalid driver position")
+        distance = math.dist(points[0], points[-1])
+        if distance < 3 or any(math.dist(a, b) > 20 for a, b in zip(points, points[1:])):
+            raise ValueError(f"{path}: insufficient or discontinuous movement after finish")
+        print(f"Driver {slot} moved {distance:.2f} m after finishing.")
+
+
+def check_road_tie(paths, runs, end):
+    reference = None
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        gates = re.findall(r"road course=9 gate=(\d+) xyz=(\S+)", log)
+        if [int(n) for n, _ in gates] != list(range(1, 31)):
+            raise ValueError(f"{path}: incomplete Road 9 registration")
+        staged = re.findall(r"road tie tick=(\d+) seat=(\d+) gate=(\d+) car=([0-9A-F]+) moved=(\w+)", log)
+        expected = [(540+45*i, s, i+1, "true") for i in range(30) for s in range(1, 5)]
+        if [(int(t), int(s), int(g), ok) for t, s, g, _, ok in staged] != expected:
+            raise ValueError(f"{path}: expected four occupied cars at all 30 gates")
+        # Chassis addresses identify objects within one process only.
+        cars = [car for _, _, _, car, _ in staged]
+        if len(set(cars[:4])) != 4 or cars != cars[:4] * 30:
+            raise ValueError(f"{path}: a car changed or two drivers shared a car")
+        boards = []
+        steps = []
+        for t, course, order, scores in re.findall(
+                r"race board tick=(\d+) course=(\d+) order=([\d,]+) progress=([\d,]+)", log):
+            tick = int(t)
+            if tick > end:
+                continue
+            values = [int(x) for x in scores.split(",")]
+            if (course != "9" or sorted(order.split(",")) != ["1", "2", "3", "4"]
+                    or values != [values[0]] * 4 or (boards and tick <= boards[-1][0])):
+                raise ValueError(f"{path}: inconsistent road tie standings at {tick}")
+            boards.append((tick, order, values[0]))
+            if not steps or steps[-1][1] != values[0]:
+                steps.append((tick, values[0]))
+        if [step for _, step in steps] != list(range(31)) or boards[-1][1] != "1,2,3,4":
+            raise ValueError(f"{path}: incomplete race or incorrect finish order")
+        if reference is not None and reference != (gates, boards):
+            raise ValueError(f"{path}: route or standings differ between peers")
+        reference = gates, boards
+        if [t for t, _ in steps[1:]] != [542+45*i for i in range(30)]:
+            raise ValueError(f"{path}: unexpected gate timing {steps}")
+        if slot == 1 and re.findall(r"road finish ticks=([\d,]+)", log) != ["1846,1846,1846,1846"]:
+            raise ValueError(f"{path}: missing simultaneous host finish times")
+        for driver in {1, 2, 3, 4} - {slot}:
+            observations = [(int(t), float(err), state) for t, err, state in re.findall(
+                rf"slot={driver} applied=(\d+) error=([\d.]+)m driving=(\S+)", log)
+                if 540 <= int(t) <= 1846]
+            samples = [540, *(t for t, _, _ in observations), 1846]
+            if (any(b-a > 180 for a,b in zip(samples, samples[1:])) or
+                    any(err > .01 or state != "true/true" for _,err,state in observations)):
+                raise ValueError(f"{path}: missing or inconsistent observations of driver {driver}")
+    print("Four distinct occupied cars tied on Road 9 at tick 1846. All peers matched the gates and standings.")
+
+
 def check_road(paths, runs, end):
     """Check a single grid placement followed by continuous driving."""
     reference = None
@@ -1632,6 +1696,8 @@ def main():
     parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
     parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
+    parser.add_argument("--road-exit", action="store_true", help="also require all four drivers moving after a RoadTie finish")
+    parser.add_argument("--road-tie", action="store_true", help="require four simultaneous finishes on staged Road 9")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
     parser.add_argument("--race-tie", action="store_true", help="require four simultaneous rooftop finishes")
     parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
@@ -1796,7 +1862,7 @@ def main():
             if not 150 <= first < end or first % 30:
                 raise ValueError("invalid checkpoint tick")
             if args.resume_objects:
-                check_resume_objects(source, log, first, end, host, slots)
+                check_ordered_objects(source, log, first, end, host, slots)
         slot, _, playback, spawns = read(args.replay, end, len(slots), first_frame=first)
         if slot != 1 or spawns != expected:
             raise ValueError("replay roster or spawn timing changed")
@@ -1842,6 +1908,19 @@ def main():
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
         check_keys(args.logs, runs, end, args.keys_damage)
+    if args.road_exit and (not args.road_tie or end < 2010):
+        parser.error("--road-exit requires --road-tie and at least 67 seconds")
+    if args.road_tie:
+        if slots != {1, 2, 3, 4} or args.driver or args.race_test or args.road_test or end < 1890:
+            parser.error("--road-tie requires four slots and 63 seconds on the dedicated RoadTie route")
+        check_road_tie(args.logs, runs, end)
+        if args.road_exit:
+            check_road_exit(args.logs, runs)
+            source = next(p for p, run in zip(args.logs, runs) if run[0] == 1).read_text(encoding="utf8", errors="replace")
+            for path, (slot, *_) in zip(args.logs, runs):
+                if slot != 1:
+                    check_ordered_objects(source, path.read_text(encoding="utf8", errors="replace"),
+                                          30, end, host, slots, f"slot {slot}")
     if args.road_test:
         if slots != {1, 2, 3, 4} or args.driver or args.race_test:
             parser.error("--road-test requires four slots without staged race or wreck tests")
