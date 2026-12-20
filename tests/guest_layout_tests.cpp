@@ -162,6 +162,12 @@ std::map<std::string, Accessor> Accessors() {
   a["targeting_forced_target"] = [](const GuestLayout& l) { return l.targeting_forced_target; };
   a["camera_aim_framing"] = [](const GuestLayout& l) { return l.camera_aim_framing; };
   a["camera_state"] = [](const GuestLayout& l) { return l.camera_state; };
+  a["mp16_camera_manager"] = [](const GuestLayout& l) { return l.camera_manager; };
+  a["mp16_camera_allocation"] = [](const GuestLayout& l) { return l.camera_allocation; };
+  a["mp16_camera_player_flag"] = [](const GuestLayout& l) { return l.camera_player_flag; };
+  a["mp16_camera_active"] = [](const GuestLayout& l) { return l.camera_active; };
+  a["mp16_controller_camera"] = [](const GuestLayout& l) { return l.controller_camera; };
+  a["mp16_controller_input_enabled"] = [](const GuestLayout& l) { return l.controller_input_enabled; };
   a["camera_controller"] = [](const GuestLayout& l) { return l.camera_controller; };
   a["controller_yaw"] = [](const GuestLayout& l) { return l.controller_yaw; };
   a["controller_pitch"] = [](const GuestLayout& l) { return l.controller_pitch; };

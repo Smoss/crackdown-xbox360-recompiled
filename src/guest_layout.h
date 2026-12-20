@@ -92,6 +92,12 @@ struct GuestLayout {
   // targeting object's locked-target link.
   uint32_t camera_aim_framing;
   uint32_t camera_state;
+  uint32_t camera_manager;
+  uint32_t camera_allocation;
+  uint32_t camera_player_flag;
+  uint32_t camera_active;
+  uint32_t controller_camera;
+  uint32_t controller_input_enabled;
   uint32_t camera_controller;
   uint32_t controller_yaw;
   uint32_t controller_pitch;
@@ -188,6 +194,12 @@ inline constexpr GuestLayout kLayoutBase = {
     .targeting_forced_target = 1956,
     .camera_aim_framing = 6059,
     .camera_state = 6508,
+    .camera_manager = 0x82DE2574,
+    .camera_allocation = 7584,
+    .camera_player_flag = 5672,
+    .camera_active = 6500,
+    .controller_camera = 5692,
+    .controller_input_enabled = 2748,
     .camera_controller = 5696,
     .controller_yaw = 5268,
     .controller_pitch = 5264,
@@ -222,7 +234,6 @@ inline constexpr uint32_t kTu6GangClock = 0x83095FAC;
 inline constexpr uint32_t kTu6GangResetReturn = 0x82554658;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
-inline constexpr uint32_t kTu6CameraManager = 0x82E799C0;
 inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
 inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
 inline constexpr uint32_t kTu6ActionVtable = 0x820B14C8;
@@ -304,6 +315,12 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .targeting_forced_target = 1968,
     .camera_aim_framing = 6091,
     .camera_state = 6540,
+    .camera_manager = 0x82E799C0,
+    .camera_allocation = 7632,
+    .camera_player_flag = 5688,
+    .camera_active = 6532,
+    .controller_camera = 7808,
+    .controller_input_enabled = 2732,
     .camera_controller = 5712,
     .controller_yaw = 5884,
     .controller_pitch = 5880,

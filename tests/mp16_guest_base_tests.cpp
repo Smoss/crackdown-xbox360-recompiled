@@ -9,6 +9,7 @@
 #include "guest_layout.h"
 #include "mp16/players.h"
 #include "guest/mp16_events.h"
+#include "guest/mp16_camera.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -28,9 +29,9 @@ static uint32_t Allocate() {
   return node;
 }
 static uint32_t pending_controller, pending_member, moved_body;
+REX_EXTERN(allocate_camera_node) { AllocateCameraNode(ctx); }
 REX_EXTERN(move_havok) { moved_body = ctx.r3.u32; }
 REX_EXTERN(register_debug) { CHECK(false); }
-REX_EXTERN(local_controller) { CHECK(false); }
 REX_EXTERN(allocate_controller) {
   CHECK(ctx.r7.u32 == 1 && pending_controller);
   ctx.r3.u64 = pending_controller;
@@ -62,6 +63,7 @@ REX_EXTERN(queue_sector) {
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t*, uint32_t target) {
+  if (CameraVirtual(ctx, target)) return;
   if (target == kDisplayQuery) {
     ctx.r3.u64 = 0;
     return;
@@ -82,6 +84,7 @@ void GuestUnexpected(const char* name) {
 int main() {
   auto* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckLocalViews(base, kLayoutBase);
   auto call = [&](auto fn, auto... args) {
     auto ctx = Registers(args...);
     fn(ctx, base);

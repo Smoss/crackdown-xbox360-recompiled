@@ -1,4 +1,5 @@
 #include "mp16/input.h"
+#include "mp16/local_view.h"
 #include "mp16/member_events.h"
 #include "visibility_grid_guard.h"
 #include "mp16/join.h"
@@ -869,8 +870,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // and checks it immediately afterwards. Hold the first ready campaign
     // here, including when another machine is still in its intro movie.
     if (launching && campaign_controller && hud_frames >= 15 &&
-        !guest::Load32(base, kLayoutTitleUpdate6.coop_session)) {
-      const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+        !guest::Load32(base, Layout().coop_session)) {
+      const auto timing = guest::Load32(base, Layout().timing_object);
       if (guest::Plausible(timing))
         guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
       std::lock_guard lock(mutex);
@@ -945,8 +946,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 input pool initialized actions={} handlers={}", count, handlers);
   }
   const auto scratch = block + InputPool::kBytes;
-  if (!initial_transform && !guest::Load32(base, kLayoutTitleUpdate6.coop_session)) {
-    const auto player = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+  if (!initial_transform && !guest::Load32(base, Layout().coop_session)) {
+    const auto player = guest::Load32(base, Layout().player_controller);
     const auto pose = SamplePose(base, player);
     if (pose && pose->health && !pose->driving) {
       const auto character = guest::Load32(base, player + 292) - 32;
@@ -1061,7 +1062,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto level = guest::Load32(base, Layout().level);
     const auto streaming = guest::Load32(base, Layout().streaming);
     const auto player = remotes[0].session == wanted ? remotes[0].controller :
-        guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+        guest::Load32(base, Layout().player_controller);
     const auto character = guest::Load32(base, player + 292) - 32;
     auto& remote = remotes[request - 1];
     const auto previous = guest::Load32(base, Layout().remote);
@@ -1071,7 +1072,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool restore_host = request == 2 && previous && previous == player &&
                               registry.Slot(previous) == 1 && remotes[0].session == wanted;
     const auto extra = !restore_host && previous && registry.Slot(previous);
-    const auto coop = guest::Load32(base, kLayoutTitleUpdate6.coop_session);
+    const auto coop = guest::Load32(base, Layout().coop_session);
     if (guest::Plausible(network) && mem.Readable(network, 1292) &&
         guest::Plausible(streaming) && mem.Readable(streaming, 617)) {
       CRACKDOWN_ONLINE_EVENT("[MP16]", "members={:08X},{:08X} self={:08X} count={} coop={:08X} trackers={} flags={:02X}",
@@ -1079,17 +1080,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           guest::Load32(base, network + 1240), guest::Load8(base, network + 763), coop,
           guest::Load8(base, streaming + 616), guest::Load8(base, streaming + 584));
     }
-    // 822AB778 returns without attaching a camera on exhaustion. A
+    // The native attachment routine can run out of free cameras. A
     // subsequent controller tick assumes it succeeded. Check its free
     // list before constructing any persistent game objects.
-    const auto manager_addr = guest::Load32(base, kTu6CameraManager);
+    const auto manager_addr = guest::Load32(base, Layout().camera_manager);
     const auto head = mem.Load32(manager_addr + 260).value_or(0);
     auto node = mem.Load32(head).value_or(0);
     int cameras = 0;
     for (int n = 0; node != head && guest::Plausible(node) && n < 64; ++n) {
       const auto camera = mem.Load32(node + 8).value_or(0);
-      if (guest::Plausible(camera) && mem.Readable(camera + 5688, 28) &&
-          guest::Load8(base, camera + 5688) && !guest::Load32(base, camera + 5712)) {
+      if (guest::Plausible(camera) && mem.Readable(camera + Layout().camera_player_flag, 28) &&
+          guest::Load8(base, camera + Layout().camera_player_flag) && !guest::Load32(base, camera + Layout().camera_controller)) {
         ++cameras;
       }
       node = mem.Load32(node).value_or(0);
@@ -1099,9 +1100,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // property loader. The controller spawn path resets and attaches it.
     if (!cameras && initial_transform && extra && !coop && !remote.controller && node == head &&
         guest::Plausible(head) && mem.Readable(head, 12) && mem.Readable(manager_addr, 484)) {
-      const auto model = mem.Load32(previous + 7808).value_or(0);
+      const auto model = mem.Load32(previous + Layout().controller_camera).value_or(0);
       const auto camera = invoke(calls.make_camera);
-      if (guest::Plausible(camera) && mem.Readable(camera, 7632) &&
+      if (guest::Plausible(camera) && mem.Readable(camera, Layout().camera_allocation) &&
           guest::Plausible(model) && guest::Load32(base, camera) == mem.Load32(model).value_or(0)) {
         // Start with a valid orthonormal basis even before tracking begins.
         std::memcpy(base + camera + 272, base + initial_transform, 64);
@@ -1118,8 +1119,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           invoke(calls.load_camera, camera, properties);
           heap.SystemHeapFree(properties);
         }
-        guest::Store8(base, camera + 5688, 1);
-        guest::Store32(base, camera + 5712, 0);
+        guest::Store8(base, camera + Layout().camera_player_flag, 1);
+        guest::Store32(base, camera + Layout().camera_controller, 0);
         if (mem.Load32(guest::Load32(base, head + 4) + 8).value_or(0) != camera) {
           guest::Store32(base, scratch + 144, camera);
           invoke(calls.link_camera, manager_addr + 256, head, scratch + 144);
@@ -1129,7 +1130,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
       CRACKDOWN_ONLINE_EVENT("[MP16]", "camera instance={:08X} linked={}", camera, cameras);
     }
-    const bool can_spawn = cameras && mem.Readable(player, 5968) && !coop && !remote.controller && guest::Plausible(network) && mem.Readable(network, 1292) &&
+    const bool can_spawn = cameras && mem.Readable(player, Layout().controller_preset + 1) && !coop &&
+        !remote.controller && guest::Plausible(network) && mem.Readable(network, 1292) &&
         guest::Plausible(level) && mem.Readable(level, 200) && !guest::Load32(base, level + 196) && guest::Plausible(streaming) &&
         mem.Readable(streaming, 617) && (!previous || extra || restore_host) &&
         guest::Load32(base, network + 1048) == guest::Load32(base, network + 1240) &&
@@ -1221,7 +1223,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             if (request != seat) physical_mask.fetch_or(Bit(request));
             preview_status = 1;
             CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} camera={:08X} private events={}", request,
-                guest::Load32(base, controller + 7808), extra ? guest::Load32(base, remote.events() + 8) : 0);
+                guest::Load32(base, controller + Layout().controller_camera), extra ? guest::Load32(base, remote.events() + 8) : 0);
             CRACKDOWN_ONLINE_EVENT("[MP16]", "preview registered slot={} tracker={:08X} frame={}",
                                    request, tracker, applied.load());
           }
@@ -1233,30 +1235,26 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   }
   if (seat > 1 && !queued && remotes[seat - 1].session == wanted && remotes[0].session != wanted) {
     const auto owner = remotes[seat - 1].controller;
-    const auto host = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
-    const auto cameras = guest::Load32(base, kTu6CameraManager);
-    const auto camera = guest::Load32(base, owner + 7808);
+    const auto host = guest::Load32(base, Layout().player_controller);
+    const auto cameras = guest::Load32(base, Layout().camera_manager);
+    const auto camera = guest::Load32(base, owner + Layout().controller_camera);
     const auto tracker = guest::Load32(base, host + Layout().controller_tracker);
     const auto link = guest::Load32(base, host + 292);
     const auto mem = guest::CheckedMemory::ForGuestThread();
     // Mirror the game's local-player switch without toggling the Xbox
     // session or replacing the streaming manager's two embedded trackers.
     if (host != owner && guest::Plausible(link) && guest::Plausible(cameras) &&
-        mem.Load32(camera + 5712) == owner && guest::Load8(base, camera + 5688) &&
+        mem.Load32(camera + Layout().camera_controller) == owner && guest::Load8(base, camera + Layout().camera_player_flag) &&
         registry.Attach(1, {host, link - 32, tracker})) {
       remotes[0].controller = host;
       remotes[0].session = wanted;
       remotes[0].spawned = applied.load();
-      // The stock spectator switch clears +2732 on the old owner.
-      // That disables gameplay input and skips its controller update.
-      // Both characters must keep processing their own input providers.
-      guest::Store8(base, owner + 2732, 1);
-      guest::Store32(base, Layout().remote, host);
-      invoke(calls.select_player, owner);
-      invoke(calls.select_camera, cameras);
+      SelectLocalView(base, Layout(), host, owner, cameras,
+                      [&](auto p) { invoke(calls.select_player, p); },
+                      [&](auto p) { invoke(calls.select_camera, p); });
       physical_mask.fetch_or(Bit(1));
       CRACKDOWN_ONLINE_EVENT("[MP16]", "slot=1 camera={:08X} private events=0",
-                             guest::Load32(base, host + 7808));
+                             guest::Load32(base, host + Layout().controller_camera));
       CRACKDOWN_ONLINE_EVENT("[MP16]", "registered slot=1 tracker={:08X}", tracker);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "local view slot={} camera={:08X} expected={:08X}",
                              seat, guest::Load32(base, cameras + 272), camera);
@@ -1343,13 +1341,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // The solo branch of the TU6 sync gate (82359B40) ends with
     // this input pump. Use the same suspend byte as the co-op branch
     // when a complete tick is not available. Continue polling the device.
-    const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+    const auto timing = guest::Load32(base, Layout().timing_object);
     fixed_step = presence.local && capture && Bit(local_slot) && guest::Plausible(timing) &&
-                 !guest::Load32(base, kLayoutTitleUpdate6.coop_session);
+                 !guest::Load32(base, Layout().coop_session);
     if (!fixed_step) awaiting_respawn = false;
     if (fixed_step) {
       launching = false;
-      local_controller = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+      local_controller = guest::Load32(base, Layout().player_controller);
       local_provider = pool.At(local_slot).address;
       // Let the host finish this physics sample before consuming its
       // matching input. Never stall indefinitely on a lost datagram.
@@ -1480,7 +1478,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       if (cp && !preload) {
-        const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+        const auto timing = guest::Load32(base, Layout().timing_object);
         const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
         guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::setup_ticks);
         applied = f.tick;
@@ -1843,7 +1841,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (s == current_slot && f.tick % 150 == 0) {
             const auto body = guest::Load32(base, p->controller + 292) - 32;
             const auto pose = SamplePose(base, p->controller);
-            const auto camera = guest::Load32(base, p->controller + 7808);
+            const auto camera = guest::Load32(base, p->controller + Layout().controller_camera);
             // TU6 double-buffers each render object's transform and
             // visibility (823E3A00). Compare both against the camera.
             const auto render = guest::Load32(base, body + 368);
@@ -1870,7 +1868,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                   s, f.tick, pose->x, pose->y, pose->z, guest::Load8(base, body + 892),
                   guest::Load32(base, body + 7448), guest::LoadFloat(base, camera + 320),
                   guest::LoadFloat(base, camera + 324), guest::LoadFloat(base, camera + 328),
-                  guest::Load32(base, camera + 6540), guest::LoadFloat(base, body + 7028),
+                  guest::Load32(base, camera + Layout().camera_state), guest::LoadFloat(base, body + 7028),
                   guest::Load8(base, body + 7069));
           }
         }
@@ -2114,7 +2112,7 @@ void crackdown::hooks::Mp16CameraProperties(PPCContext& ctx, uint8_t* base, Gues
   const auto camera = ctx.r3.u32;
   const auto records = ctx.r4.u32;
   original(ctx, base);
-  if (!Mp16Enabled() || !guest::Load8(base, camera + 5688)) return;
+  if (!Mp16Enabled() || !guest::Load8(base, camera + Layout().camera_player_flag)) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   constexpr uint32_t limit = 64 * 1024;
   for (uint32_t size = 0; size <= limit - 8;) {
@@ -2590,7 +2588,7 @@ void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunct
   const auto source = roster.Slot(ctx.r3.u32 - Layout().controller_skills);
   // Extra agents share the second native save interface. Select the
   // owning agent while leaving serialization and file I/O with TU6.
-  if (source && local && local == guest::Load32(base, kLayoutTitleUpdate6.player_controller) &&
+  if (source && local && local == guest::Load32(base, Layout().player_controller) &&
       mp16::SkillsOf(local)) {
     ctx.r3.u64 = local + Layout().controller_skills;
   }

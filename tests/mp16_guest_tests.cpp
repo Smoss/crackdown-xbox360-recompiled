@@ -8,6 +8,7 @@
 #include "guest/guest_world.h"
 #include "mp16/players.h"
 #include "guest/mp16_events.h"
+#include "guest/mp16_camera.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -23,6 +24,7 @@ constexpr uint32_t kRecords = kHeap + 0x400000;
 static unsigned render_buffers = 0;
 REX_EXTERN(render_pool_tag) { ctx.r3.u64 = 57; }
 REX_EXTERN(allocate_node) {
+  if (pending_camera_node) return AllocateCameraNode(ctx);
   if (ctx.r3.u32 == 64) {
     ctx.r3.u64 = kRecords;
     return;
@@ -293,6 +295,7 @@ static void TestGrid(uint8_t* base) {
 }
 
 void GuestIndirectCall(PPCContext& ctx, u8*, u32 target) {
+  if (CameraVirtual(ctx, target)) return;
   if (target == 0x821402E8 || target == 0x82140308) {
     ctx.f1.f64 = 150.;
     return;
@@ -326,6 +329,7 @@ void GuestUnexpected(const char* name) {
 int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
   TestSkillSerialization(base);
   TestGangEvent(base);

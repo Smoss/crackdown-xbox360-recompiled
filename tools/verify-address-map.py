@@ -111,7 +111,17 @@ def check_spawn(image, column, records):
     high = word("character spawn", 24)
     low = word("character spawn", 25)
     level = ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
+    high = word("select local camera", 3)
+    low = word("select local camera", 5)
+    cameras = ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
     expected = {
+        "mp16_camera_manager": [cameras],
+        "mp16_camera_allocation": [word("make_camera", 9 if column == "tu0" else 12) & 65535],
+        "mp16_camera_player_flag": [word("attach camera", 19) & 65535],
+        "camera_controller": [word("attach camera", i) & 65535 for i in (22, 43)],
+        "mp16_controller_camera": [word("attach camera", 46) & 65535],
+        "mp16_camera_active": [word("select local camera", i) & 65535 for i in (17, 21, 37)],
+        "mp16_controller_input_enabled": [word("spectator switch", i) & 65535 for i in (15, 22, 23, 44, 49)],
         "mp16_level": [level],
         "mp16_member_name": [word("reset member", 25) & 65535],
         "mp16_controller_preset": [word("controller registration", i) & 65535 for i in (26, 43)],
@@ -158,7 +168,7 @@ def main():
         failures += check_registration(image, column, records)
         checked += 6
         failures += check_spawn(image, column, records)
-        checked += 4
+        checked += 11
         start = int(records['MP16 apply pad'][column], 16)
         high = image.word(start + 11 * 4)
         low = image.word(start + 14 * 4)

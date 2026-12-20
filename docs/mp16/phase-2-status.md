@@ -1407,3 +1407,29 @@ matched through frame 1800, including all 12 observer paths, presets,
 12 vehicle arrivals, four NPC hits and the frame 781 respawn. The
 scripted district route exercised synthetic targeting probes and
 recorded zero natural targeting queries.
+
+### Camera ownership on both builds
+
+The base camera allocation is 7584 bytes and TU6 allocates 7632.
+The shorter camera_bytes spans used for recovery remain unchanged.
+The player camera flag, active mask, ownership links, manager and
+input flag now come from the build layout. The base spectator switch
+calls 82284CB8. The similar routine at 82284D60 selects by camera
+state instead of controller ownership.
+
+Both guest tests insert 16 cameras into a manager list, attach one
+to each controller, check exhaustion, then switch through the 15
+guest views in nonsequential order. They exercise native list
+insertion, attachment, player publication and camera selection with
+the same local view helper used during launch. They verify that only
+the selected camera is active and all tracker pointers survive.
+Allocation, camera effects, observer registration and follow targets
+are supplied by the fixture. Live base play remains gated.
+
+Release built successfully. All 12 focused tests and 475 image checks
+passed. In the four-game TU6 driving run (1018–1021), all three guest
+views matched their intended camera. All 12 observer paths passed
+through frame 1800 and the other three games observed seat 3 driving
+and exiting. All games agreed on the staged race results, wreck at
+900 and respawn at 990. The respawning model was still disabled at
+age 120 and enabled at age 300. The 60-second comparison passed.

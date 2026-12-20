@@ -69,3 +69,12 @@ run action_step sub_82459E18
 run guest_memset sub_82B47460
 host fixed_delta sub_825B7020
 value kActionCount 0x82E79D98
+run link_camera sub_822BF8E8
+run attach_camera sub_822AB778
+host reset_camera sub_822AD448
+host camera_effects sub_822B0EC8
+run select_camera sub_822ABAE8
+run find_camera sub_822AB8C0
+run local_controller sub_82566FC8
+host register_local sub_82799570
+host notify_local sub_82799660
