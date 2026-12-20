@@ -352,6 +352,10 @@ layout,mp16_writer_size,68,72,,,,,Total bytes in campaign writer
 layout,mp16_writer_valid,76,84,,,,,Writer still accepts data
 layout,mp16_controller_skills,2740,2724,,,,,824F6098 and 82556C10 event 3 listener
 layout,mp16_controller_event16,2852,2836,,,,,824F6098 and 82556C10 event 16 listener
+layout,mp16_ai_subject,352,400,,,,,AI tracker owner lookup at 821A1D10 and 821B5CC8
+layout,mp16_ai_vehicle,348,396,,,,,AI tracker owner lookup at 821A1E68 and 821B5E04
+layout,mp16_vehicle_seats,3136,3120,,,,,AI tracker owner lookup at 821A1E74 and 821B5E10
+layout,mp16_driver_link,188,188,,,,,AI tracker owner lookup at 821A1E78 and 821B5E14
 layout,mp16_controller_tracker,5388,5280,,,,,825034C8 and 82566D60 tracker reference target
 layout,mp16_gang_rating,80,84,,,,,First of two float ratings
 layout,mp16_gang_active,88,92,,,,,Two byte flags in gang transition
@@ -433,6 +437,7 @@ data,mp16_fade_scale,82BA9054,82C3972C,,,,,82136278 and 82147058 first float loa
 data,mp16_fade_radius,82BAAC08,82C3B438,,,,,82136278 and 82147058 second float load before radius squared
 fn,MP16 stream fade,82136278,82147058,3D6082BB,3D6082C4,204,204,ratio 1.00; tracker proximity opacity
 fn,MP16 stream priority,821349D8,821456E8,3D408207,3D408207,300,300,ratio 1.00; nearest player object priority
+fn,MP16 AI tracker owner,821A1D00,821B5CB8,7D8802A6,7D8802A6,664,632,Resolve character or vehicle driver to controller for tracker check; ratio 0.91
 fn,MP16 nearest agent,82504188,82567A18,7D8802A6,7D8802A6,292,292,TU6 nearest controller by squared distance from aligned r3 vector; ratio 1.00
 fn,MP16 indexed agent,825042D8,82215298,2B030001,2B030001,76,76,TU6 zero-based controller lookup via network members; ratio 1.00
 return,mp16_district_owner_return,825103FC,82577144,7C7D1B78,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number; base after 825042D8

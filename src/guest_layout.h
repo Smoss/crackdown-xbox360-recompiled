@@ -74,6 +74,10 @@ struct GuestLayout {
   uint32_t writer_valid;
   uint32_t controller_skills;
   uint32_t controller_event16;
+  uint32_t ai_subject;
+  uint32_t ai_vehicle;
+  uint32_t vehicle_seats;
+  uint32_t driver_link;
   uint32_t controller_tracker;
   uint32_t level;
   uint32_t member_name;
@@ -240,6 +244,10 @@ inline constexpr GuestLayout kLayoutBase = {
     .writer_valid = 76,
     .controller_skills = 2740,
     .controller_event16 = 2852,
+    .ai_subject = 352,
+    .ai_vehicle = 348,
+    .vehicle_seats = 3136,
+    .driver_link = 188,
     .controller_tracker = 5388,
     .level = 0x82DE2674,
     .member_name = 416,
@@ -392,6 +400,10 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .writer_valid = 84,
     .controller_skills = 2724,
     .controller_event16 = 2836,
+    .ai_subject = 400,
+    .ai_vehicle = 396,
+    .vehicle_seats = 3120,
+    .driver_link = 188,
     .controller_tracker = 5280,
     .level = 0x82E79AD0,
     .member_name = 424,

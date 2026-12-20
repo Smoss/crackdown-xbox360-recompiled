@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <random>
 #include <sstream>
 
@@ -27,6 +28,47 @@ Pad Sample(int slot, uint32_t tick) {
 }
 
 struct Packet { int source, dest; Bytes data; };
+
+void TestAiTrackerOwner() {
+  for (const auto* layout : {&crackdown::kLayoutBase, &crackdown::kLayoutTitleUpdate6}) {
+    CombatRoster roster{1};
+    std::map<uint32_t, uint32_t> words;
+    constexpr uint32_t query = 0x1000, vehicle = 0x2000, seats = 0x3000;
+    auto owner = [&]() {
+      return ExtraTrackerOwner(roster, *layout, query, [&](uint32_t object, uint32_t offset) {
+        return words[object + offset];
+      });
+    };
+    CHECK(!owner());
+    words[query + layout->ai_vehicle] = vehicle;
+    words[vehicle + layout->vehicle_seats] = seats;
+    for (int i = 0; i < kSeats; ++i) {
+      const auto controller = roster.controllers[i] = 0x10000 + i * 0x10000;
+      const auto body = roster.characters[i] = controller + 0x4000;
+      const auto expected = i < 2 ? 0u : controller;
+      words[controller + 292] = body + 32;
+      words[body + layout->character_owner] = controller + layout->owner_bias;
+      words[controller + layout->controller_tracker] = controller + 0x8000;
+      words[query + layout->ai_subject] = body;
+      CHECK(owner() == expected);
+      words[query + layout->ai_subject] = 0;
+      words[seats + layout->driver_link] = body + 32;
+      CHECK(owner() == expected);
+      words[query + layout->ai_subject] = roster.characters[0];
+      CHECK(!owner());
+      words[query + layout->ai_subject] = 0;
+      words[controller + layout->controller_tracker] = 0;
+      CHECK(!owner());
+      words[controller + layout->controller_tracker] = controller + 0x8000;
+      words[controller + 292] = 0;
+      CHECK(!owner());
+      words[controller + 292] = body + 32;
+      words[body + layout->character_owner] = 0;
+      CHECK(!owner());
+      words[seats + layout->driver_link] = 0;
+    }
+  }
+}
 
 void TestRocketTag() {
   RocketTag tag;
@@ -1348,6 +1390,7 @@ void Corruption() {
 
 int main() {
   TestCombat();
+  TestAiTrackerOwner();
   TestRocketTag();
   TestRace();
   TestWaveDistance();

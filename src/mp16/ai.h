@@ -9,6 +9,31 @@
 #include <bit>
 
 namespace crackdown::mp16 {
+// The caller uses the returned controller's tracker immediately. Verify
+// both directions of the live character link before exposing an extra seat.
+template <class Read>
+uint32_t ExtraTrackerOwner(const CombatRoster& roster, const GuestLayout& layout,
+                           uint32_t query, Read read) {
+  if (!roster.session || !query) return 0;
+  auto body = read(query, layout.ai_subject);
+  if (!roster.Slot(body)) {
+    const auto vehicle = read(query, layout.ai_vehicle);
+    if (!vehicle) return 0;
+    const auto seats = read(vehicle, layout.vehicle_seats);
+    if (!seats) return 0;
+    const auto link = read(seats, layout.driver_link);
+    if (link <= 32) return 0;
+    body = link - 32;
+  }
+  const int slot = roster.Slot(body);
+  if (slot < 3 || roster.characters[slot - 1] != body) return 0;
+  const auto controller = roster.controllers[slot - 1];
+  if (!controller || read(controller, 292) != body + 32 ||
+      read(body, layout.character_owner) != controller + layout.owner_bias ||
+      !read(controller, layout.controller_tracker)) return 0;
+  return controller;
+}
+
 // Each crowd filter needs the result IDs until it has finished reading
 // them. Preserve the three shared index arrays and replace only the output.
 template <class Allocate>

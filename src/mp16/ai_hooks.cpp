@@ -279,6 +279,29 @@ void Mp16IndexedAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   ctx.r3.u64 = controller;
 }
 
+// The native resolver checks only the two session members. Preserve its
+// identity comparisons and handle an unrecognized external agent on miss.
+void Mp16AiTrackerOwner(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto query = ctx.r3.u32;
+  original(ctx, base);
+  if (!mp16::fixed_step || ctx.r3.u32) return;
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto controller = mp16::ExtraTrackerOwner(roster, Layout(), query,
+      [&](uint32_t object, uint32_t offset) -> uint32_t {
+        if (!guest::Plausible(object) || object > UINT32_MAX - offset) return 0;
+        return mem.Load32(object + offset).value_or(0);
+      });
+  if (!controller) return;
+  ctx.r3.u64 = controller;
+  if (Mp16StreamingTest()) {
+    static LogBudget budget(32, 1);
+    WriteOnlineLog(budget, "[MP16]", std::format("AI tracker owner slot={} frame={}",
+        roster.Slot(controller), mp16::AppliedTicks()), OnlineLogKind::kDetail);
+  }
+}
+
 void Mp16NearestAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();

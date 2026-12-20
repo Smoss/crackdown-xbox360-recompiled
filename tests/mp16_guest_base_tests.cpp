@@ -93,6 +93,7 @@ REX_EXTERN(reset_view) { CHECK(ctx.r3.u32 == respawn_camera); }
 REX_EXTERN(notify_spawn) { CHECK(ctx.r4.u32 == respawn_owner); }
 REX_EXTERN(refresh_streaming) { CHECK(ctx.r3.u32 == manager); }
 
+constexpr uint32_t kActorIdentity = 0x82200040;
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
@@ -108,6 +109,11 @@ void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
   if (target == 0x82200020) {
     CHECK(ctx.r3.u32 == respawn_actor || ctx.r3.u32 == respawn_camera);
     ctx.r3.u64 = 1;
+    return;
+  }
+  if (target == kActorIdentity) {
+    // The vehicle branch compares the two +24 interfaces by identity.
+    ctx.r3.u64 = ctx.r3.u32 - 24;
     return;
   }
   if (target == 0x82200018) {
@@ -434,6 +440,31 @@ int main() {
     number(query, x);
     const auto match = scene.Nearest({x, 0, 0}, 3);
     CHECK(match.slot && call(nearest_agent, query) == roster.controllers[match.slot - 1]);
+  }
+  // Use the game's driver lookup for the two original seats. Its network
+  // scan cannot return the remaining drivers, so resolve only those misses.
+  {
+    constexpr auto event = network + 0x2000, car = event + 0x1000, seats = car + 0x1000;
+    word(position_vt + 4, kActorIdentity);
+    word(event + kLayoutBase.ai_subject, 0);
+    word(event + kLayoutBase.ai_vehicle, car);
+    word(car + kLayoutBase.vehicle_seats, seats);
+    auto drivers = roster;
+    drivers.session = 1;
+    for (int i = 0; i < kSeats; ++i) {
+      drivers.characters[i] = agent(i);
+      word(agent(i) + 24, position_vt);
+      word(agent(i) + kLayoutBase.character_owner, agent(i) + kLayoutBase.owner_bias);
+      word(agent(i) + kLayoutBase.controller_tracker, network + 0x5000 + i * 64);
+      word(seats + kLayoutBase.driver_link, agent(i) + 32);
+      const auto native = call(ai_tracker_owner, event);
+      CHECK(native == (i < 2 ? agent(i) : 0u));
+      const auto extra = ExtraTrackerOwner(drivers, kLayoutBase, event,
+          [&](uint32_t object, uint32_t offset) { return LoadBE32(base + object, offset); });
+      CHECK((native ? native : extra) == agent(i));
+    }
+    word(seats + kLayoutBase.driver_link, 0);
+    CHECK(!call(ai_tracker_owner, event));
   }
   word(targets + 16, targets + 40);
   word(targets + 32, agent(1));

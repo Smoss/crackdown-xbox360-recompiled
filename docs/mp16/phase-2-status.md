@@ -1749,3 +1749,26 @@ at 1050. The preset and model checks and all 30 observer paths passed.
 Slot 4 departed at 1253. The five survivors matched through 1560.
 Check with `--seconds 38 --bubbles --drop 4` and the separate agent
 checker with `--presets`. No 16-process live run was attempted.
+
+### 2A · AI tracker lookup for a character or driver
+
+TU6 821B5CB8 and retail 821A1D00 return the controller associated
+with an AI subject or a vehicle occupant. The TU6 caller at 821B7138
+uses its tracker at +5280 to test a position. This is not a direct
+boss announcement or enemy target selection call. The hook keeps
+native successes and resolves a miss against registered seats 3–16,
+requiring the character link in both directions and a live tracker.
+The verifier checks the subject, vehicle, seat and driver offsets.
+The retail guest test runs the original driver branch with all 16
+identities. Only the first two resolve natively. The combined lookup
+returns each of the 16 controllers. Lockstep tests exercise both
+layouts, stale links, missing trackers and direct subjects.
+
+Retail logs 1128–1131 before the hook and 1132–1135 after it used
+`-Base -AutoRoom -StreetLevel -DocksSlot 3`. Both runs matched eight
+vehicle arrivals, 11 nearby NPCs, all 12 observer paths and 60 seconds
+of world checksums. Neither produced an NPC hit on slot 3. No external
+tracker lookup was recorded. The caller first checks both network
+members at +1048 and +1052 and compares two tracker radii. Extending
+the lookup alone does not establish that the caller considers every
+region or that enemies engage the third player.

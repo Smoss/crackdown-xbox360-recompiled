@@ -105,6 +105,10 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_writer_valid"] = [](const GuestLayout& l) { return l.writer_valid; };
   a["mp16_controller_skills"] = [](const GuestLayout& l) { return l.controller_skills; };
   a["mp16_controller_event16"] = [](const GuestLayout& l) { return l.controller_event16; };
+  a["mp16_ai_subject"] = [](const GuestLayout& l) { return l.ai_subject; };
+  a["mp16_ai_vehicle"] = [](const GuestLayout& l) { return l.ai_vehicle; };
+  a["mp16_vehicle_seats"] = [](const GuestLayout& l) { return l.vehicle_seats; };
+  a["mp16_driver_link"] = [](const GuestLayout& l) { return l.driver_link; };
   a["mp16_controller_tracker"] = [](const GuestLayout& l) { return l.controller_tracker; };
   a["mp16_level"] = [](const GuestLayout& l) { return l.level; };
   a["mp16_member_name"] = [](const GuestLayout& l) { return l.member_name; };

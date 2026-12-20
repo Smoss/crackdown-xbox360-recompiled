@@ -89,6 +89,10 @@ def check_registration(image, column, records):
             print('MISMATCH %s %s: registration references %08X' % (column, name, actual))
             failures += 1
     probes = {
+        "mp16_ai_subject": (0x821A1D10, 0x821B5CC8),
+        "mp16_ai_vehicle": (0x821A1E68, 0x821B5E04),
+        "mp16_vehicle_seats": (0x821A1E74, 0x821B5E10),
+        "mp16_driver_link": (0x821A1E78, 0x821B5E14),
         "mp16_character_visible": (0x822A1450, 0x822CA1D8),
         "mp16_character_model": (0x8229B404, 0x822C4084),
         "mp16_character_actor": (0x822A1C54, 0x822CA9B4),

@@ -76,6 +76,7 @@ void Mp16StreamContains(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16StreamContainsOther(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16StreamFade(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16AiTrackerOwner(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16NearestAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16IndexedAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
