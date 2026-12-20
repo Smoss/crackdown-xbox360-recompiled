@@ -2610,3 +2610,43 @@ Log 1453 exported tick 150. Log 1454 restored 9/9 cars and matched
 943 individual checks through 2100, including the original movement
 and input hash. All 13 selected tests passed. Live admission still
 uses replay from launch.
+
+### 2C · Agent animation layers
+
+In TU6 logs 1455 and 1456, the last of six animation layers on
+seats 3 and 4 still referred to the districts those players had
+visited. The shortened replay held identity transforms there. The
+guest checks this layer three times in 82239A88. The host was
+still in clips 6002 and 6102 at the end of the setup prefix,
+while the recording at 1500 used 2001 and 2101.
+
+New offline TU6 exports use bit 1 of the extra record flags for one
+545-byte ANI1 record per occupied seat in order. Each record binds
+the seat, checkpoint tick and input hash to the upper, root and six
+layer transforms. Playback restores the previous and current times,
+rate and event bits only for a matching active clip. The game retains
+its clip IDs and resource pointers. Invalid transforms and nonfinite
+timing are rejected. Old files keep their original setup.
+
+Log 1457 matched all 70 samples and exported 1500. In 1458 the
+four agents restored six matching clips. The absolute differences
+for seats 3 and 4 fell from 5054 and 13078 to 3123 and 8153.
+Seat 2 increased from 963 to 1228. Its two largest component errors
+partly cancelled before the layer correction. The host was unchanged.
+
+Log 1459 added one second of neutral controls after the 150 recorded
+inputs when all primary clips were 2001. The host difference fell
+from 8725 to 25. Log 1460 tried two seconds, which still resumed
+only six clips and increased drift on all three clients. Keep one
+second for these idle snapshots at tick 180 or later. The verifier
+requires the recorded prefix and matching animation roster for
+the longer setup and retains every individual world comparison.
+
+Release log 1461 exported tick 150. Log 1462 resumed all eight active
+clips, restored all nine vehicles and matched 943 object samples
+through 2100 with input hash 6162DFD075FC9DB2. Log 1463 repeated the
+tick 1500 result from 1459 exactly. The four agent differences
+remain, while all nine cars match. All 13 selected tests passed.
+Live admission still replays from launch. The next target is the
+agent+3200 state, particularly the indirect calls in 82303F68 and
+the contribution of 8230D068.

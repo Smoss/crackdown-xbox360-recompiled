@@ -209,7 +209,7 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
   }
 }
 
-// TU6 8253F7F8 updates the filtered wheel vectors only while the
+// TU6 updates the filtered wheel vectors only while the
 // vehicle is active. A parked chassis can retain them indefinitely.
 bool HasParkedHistory(uint8_t* base, const Vehicle& v, const Car& goal) {
   return Layout().campaign_version == 6 && goal.type == ParkedCar::type &&

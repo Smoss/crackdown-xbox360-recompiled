@@ -378,6 +378,8 @@ layout,mp16_controller_preset,5361,5967,,,,,823893E8 and 823C9598 copy member by
 layout,mp16_vehicle_wreck,3056,3040,,,,,Byte checked and set by vehicle wreck transition
 note,MP16 wreck transition,824D6868,82534E68,,,,,Read and write wreck byte
 layout,mp16_controller_spawn_state,5912,8052,,,,,Controller state after respawn
+note,MP16 agent animation,,82239A88,,,,,TU6 animation controller at agent+4560. Calls 82246128 on six 176-byte layers starting at agent+4704. Last layer contributes three times
+note,MP16 animation layer,,82246128,,,,,TU6 resource pointer at +64 stays local. Clip ID +68 timing +72 to +80 transform +96 and event bits +160
 note,MP16 parked wheel history,,8253F7F8,,,,,TU6 BD790 only. Filter flag at +6128 and wheel vectors starting at +6144. Constructor 8253EC50 and sync reader 8253EF18
 note,MP16 parked direction history,,8252F1D0,,,,,TU6 sync reads +2032 and +2176. See also 8252FC08 and 82502810. Common object float +228 read in 823D9240
 note,MP16 damage timestamp,822A38D0,822CC508,,,,,Damage stores level clock milliseconds at agent+9016 base or +7020 TU6. Regeneration reads at 822A5938 and 822CE7D0

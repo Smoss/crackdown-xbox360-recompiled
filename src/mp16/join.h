@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mp16/replay.h"
+#include "mp16/animation_checkpoint.h"
 #include "mp16/presence.h"
 #include <string>
 
@@ -126,6 +127,8 @@ struct Checkpoint {
   ReplayStart resume;
   Poses agents;
   std::optional<CheckpointCombat> combat{};
+  // Offline tail records only. The launch and checkpoint headers stay bounded.
+  std::map<int, AgentAnimation> animations{};
   bool Valid() const {
     if (!tick || tick % 30 || !resume.settings.HasSkills() ||
         resume.campaign.records.size() != resume.format.WorldBytes() ||
@@ -220,6 +223,17 @@ struct Checkpoint {
 // Recreate initial movement and streaming with a fixed five-second
 // input prefix. Older offline tails used neutral controls throughout.
 inline constexpr unsigned setup_ticks = 150;
+inline constexpr unsigned settled_ticks = setup_ticks + 30;
+
+// TU6 on-foot idle clip. Give the native controller one second of
+// neutral input to leave the launch movement before resuming idle.
+inline unsigned SetupDuration(const Checkpoint& cp) {
+  if (cp.tick < settled_ticks || cp.animations.empty() ||
+      cp.animations.size() != size_t(std::popcount(cp.resume.settings.mask))) return setup_ticks;
+  for (const auto& [seat, animation] : cp.animations)
+    if (!(Bit(seat) & cp.resume.settings.mask) || animation.layers[0].clip != 2001) return setup_ticks;
+  return settled_ticks;
+}
 struct SetupInputs {
   std::vector<Frame> frames;
   uint64_t hash = 0;

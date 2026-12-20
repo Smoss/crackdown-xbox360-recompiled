@@ -574,7 +574,8 @@ struct ReplayTest {
       if (world.parked && world.parked->tick == capture.tick) parked = world.parked->Encode();
     }
     Bytes length(13);
-    if (!parked.empty()) length.push_back(1);
+    const uint8_t extras = (parked.empty() ? 0 : 1) | (capture.animations.empty() ? 0 : 2);
+    if (extras) length.push_back(extras);
     StoreBE32(length.data(), 0, limit);
     // A new campaign and a loaded save can have identical campaign
     // records but different vehicle activation and agent initialization.
@@ -582,6 +583,8 @@ struct ReplayTest {
     StoreBE64(length.data(), 5, prefix.hash);
     if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
     if (!parked.empty() && !WriteRecord(out, parked)) return false;
+    for (const auto& [seat, animation] : capture.animations)
+      if (!WriteRecord(out, animation.Encode(seat, capture.tick, capture.hash))) return false;
     for (const auto& input : prefix.frames)
       if (!WriteRecord(out, input.Bundle(start->settings.epoch))) return false;
     out << source.rdbuf();
@@ -629,9 +632,20 @@ struct ReplayTest {
       if (checkpoint && (checkpoint->tick < jip::setup_ticks || checkpoint->tick >= limit || Mp16ExportCheckpoint()))
         return Finish("invalid-checkpoint");
       if (checkpoint && length.size() == 14) {
-        parked_preview = ParkedFrame::Decode(ReadRecord(file));
-        if (length[13] != 1 || !parked_preview || parked_preview->tick != checkpoint->tick ||
-            Layout().campaign_version != 6) return Finish("invalid-parked");
+        const auto extras = length[13];
+        if (!extras || extras > 3 || Layout().campaign_version != 6 || !checkpoint->combat) return Finish("invalid-extras");
+        if (extras & 1) {
+          parked_preview = ParkedFrame::Decode(ReadRecord(file));
+          if (!parked_preview || parked_preview->tick != checkpoint->tick) return Finish("invalid-parked");
+        }
+        if (extras & 2) {
+          for (int seat = 1; seat <= kSeats; ++seat) {
+            if (!(start->settings.mask & Bit(seat))) continue;
+            auto animation = jip::AgentAnimation::Decode(ReadRecord(file), seat, checkpoint->tick, checkpoint->hash);
+            if (!animation) return Finish("invalid-animation");
+            checkpoint->animations.emplace(seat, *animation);
+          }
+        }
       }
       if (checkpoint && length.size() >= 13) {
         for (unsigned i = 0; i < jip::setup_ticks; ++i) {
@@ -704,18 +718,19 @@ struct ReplayTest {
       return Finish("matched");
     }
     // Keep the same eight-frame queue bound during setup and playback.
-    if (checkpoint && applied < jip::setup_ticks) {
+    const auto duration = checkpoint ? jip::SetupDuration(*checkpoint) : 0;
+    if (checkpoint && applied < duration) {
       const auto& settings = checkpoint->resume.settings;
-      while (setup < jip::setup_ticks && setup < applied + 8) {
+      while (setup < duration && setup < applied + 8) {
         Frame f{setup, settings.mask, settings.pvp, settings.bubbles, 0};
-        if (!prefix.frames.empty()) f = prefix.frames[setup];
+        if (setup < prefix.frames.size()) f = prefix.frames[setup];
         if (!QueueInputFrame(f)) return Finish("overflow");
         ++setup;
       }
       if (Mp16FastReplay()) SetReplayReady(setup);
       return;
     }
-    const auto ready = checkpoint && applied == jip::setup_ticks ? checkpoint->tick : applied;
+    const auto ready = checkpoint && applied == duration ? checkpoint->tick : applied;
     while (cursor->tick <= limit && cursor->tick < ready + 8) {
       if (Mp16ExportCheckpoint() && cursor->tick == Mp16ExportCheckpoint()) tail_offset = file.tellg();
       const auto frame = Frame::Decode(cursor->epoch, ReadRecord(file));

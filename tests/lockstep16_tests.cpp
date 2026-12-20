@@ -991,6 +991,50 @@ void TestReplay() {
     state.seats[15].health = std::numeric_limits<float>::infinity();
     CHECK(!extended.Valid());
   }
+  {
+    jip::AgentAnimation saved;
+    auto& pose = saved.root;
+    pose.columns = {Point{1,0,0}, Point{0,1,0}, Point{0,0,1}, Point{1891,11,-1821}};
+    saved.upper = pose;
+    for (auto& layer : saved.layers) layer.pose = pose;
+    saved.layers[5].pose.columns[3] = {2550,70,-3259};
+    auto& active = saved.layers[0];
+    active.clip = 2001;
+    active.previous = 7.99997f;
+    active.current = .0333f;
+    active.events = 0x805001021000000full;
+    CHECK(active.CanResume(2001) && !active.CanResume(6002));
+    auto idle = full;
+    CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
+    for (int slot = 1; slot <= kSeats; ++slot) idle.animations.emplace(slot, saved);
+    CHECK(jip::SetupDuration(idle) == jip::settled_ticks);
+    idle.tick = jip::setup_ticks;
+    CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
+    idle.tick = 1500;
+    idle.animations.at(16).layers[0].clip = 6002;
+    CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
+    CHECK(!saved.layers[5].CanResume(UINT32_MAX));
+    for (int seat = 1; seat <= kSeats; ++seat) {
+      auto bytes = saved.Encode(seat, 1500, full.hash);
+      CHECK(bytes.size() == jip::AgentAnimation::bytes && bytes.size() < 4096);
+      CHECK(jip::AgentAnimation::Decode(bytes, seat, 1500, full.hash) == saved);
+      CHECK(!jip::AgentAnimation::Decode(bytes, seat % kSeats + 1, 1500, full.hash));
+      CHECK(!jip::AgentAnimation::Decode(bytes, seat, 900, full.hash));
+      CHECK(!jip::AgentAnimation::Decode(bytes, seat, 1500, full.hash + 1));
+      if (!bytes.empty()) {
+        bytes.pop_back();
+        CHECK(!jip::AgentAnimation::Decode(bytes, seat, 1500, full.hash));
+      }
+    }
+    active.current = std::numeric_limits<float>::quiet_NaN();
+    CHECK(saved.Encode(1, 1500, full.hash).empty());
+    active.current = .0333f;
+    pose.columns[2][2] = -1;
+    CHECK(!saved.Valid());
+    pose.columns[2][2] = 1;
+    saved.layers[5].pose.columns[3][0] = 32768;
+    CHECK(!saved.Valid());
+  }
   auto short_checkpoint = encoded;
   if (!short_checkpoint.empty()) short_checkpoint.pop_back();
   CHECK(!jip::Checkpoint::Decode(short_checkpoint));

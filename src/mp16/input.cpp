@@ -763,6 +763,69 @@ static uint32_t CheckpointClock(uint8_t* base) {
   return guest::Plausible(clock) && mem.Writable(clock, 36) ? clock : 0;
 }
 
+// The TU6 agent has a state machine at +4368 and its animation
+// controller at +4560. Validate the owner links before accessing it.
+static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  return Layout().campaign_version == 6 && guest::Plausible(body) &&
+         (write ? mem.Writable(body, 5760) : mem.Readable(body, 5760)) &&
+         guest::Load32(base, body + 4368 + 16) == body &&
+         guest::Load32(base, body + 4560 + 20) == body;
+}
+
+static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32_t body) {
+  if (!AnimationOwner(base, body, false)) return {};
+  jip::AgentAnimation result;
+  auto read = [&](jip::AnimationPose& pose, uint32_t address) {
+    for (int i = 0; i < 4; ++i)
+      for (int j = 0; j < 3; ++j)
+        pose.columns[i][j] = guest::LoadFloat(base, address + 16*i + 4*j);
+  };
+  read(result.upper, body + 1184);
+  read(result.root, body + 4464);
+  uint32_t address = body + 4704;
+  for (auto& layer : result.layers) {
+    read(layer.pose, address + 96);
+    layer.clip = guest::Load32(base, address + 68);
+    layer.previous = guest::LoadFloat(base, address + 72);
+    layer.current = guest::LoadFloat(base, address + 76);
+    layer.rate = guest::LoadFloat(base, address + 80);
+    layer.events = uint64_t(guest::Load32(base, address + 160)) << 32;
+    layer.events |= guest::Load32(base, address + 164);
+    address += 176;
+  }
+  if (!result.Valid()) return {};
+  return result;
+}
+
+static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnimation& saved,
+                             unsigned& resumed) {
+  if (!AnimationOwner(base, body, true) || !saved.Valid()) return false;
+  auto write = [&](const jip::AnimationPose& pose, uint32_t address) {
+    for (int i = 0; i < 4; ++i)
+      for (int j = 0; j < 3; ++j)
+        guest::StoreFloat(base, address + 16*i + 4*j, pose.columns[i][j]);
+  };
+  write(saved.upper, body + 1184);
+  write(saved.root, body + 4464);
+  uint32_t address = body + 4704;
+  for (const auto& layer : saved.layers) {
+    write(layer.pose, address + 96);
+    // The guest owns the clip and resource pointer. Never transplant
+    // timing or event bits to a different clip.
+    if (layer.CanResume(guest::Load32(base, address + 68))) {
+      guest::StoreFloat(base, address + 72, layer.previous);
+      guest::StoreFloat(base, address + 76, layer.current);
+      guest::StoreFloat(base, address + 80, layer.rate);
+      guest::Store32(base, address + 160, uint32_t(layer.events >> 32));
+      guest::Store32(base, address + 164, uint32_t(layer.events));
+      ++resumed;
+    }
+    address += 176;
+  }
+  return true;
+}
+
 static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
   if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
@@ -802,6 +865,9 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     state.last_damage = guest::Load32(base, body + offset);
     for (int j = 0; j < 3; ++j)
       state.view[j] = guest::LoadFloat(base, body + offset + 4 + 4*j);
+    if (Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6) {
+      if (auto animation = CaptureAnimation(base, body)) cp.animations.emplace(i+1, *animation);
+    }
     cp.agents[i] = *pose;
     cp.resume.settings.skills[i] = AgentSkills::Read(base + skills);
   }
@@ -820,6 +886,8 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   std::lock_guard lock(mutex);
   if (epoch != roster.session || !checkpoint_start) return;
   last_supplies = supplies;
+  if (cp.animations.size() == size_t(std::popcount(f.mask)))
+    restored->animations = std::move(cp.animations);
   pending_checkpoint = std::move(*restored);
 }
 
@@ -1467,7 +1535,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   for (const auto& f : batch) {
     bool restoring = false;
     const bool preload = f.tick == 30;
-    if (fixed_step && (preload || applied == jip::setup_ticks) && Mp16ReplayTest()) {
+    if (fixed_step && (preload || applied == jip::setup_ticks || applied == jip::settled_ticks) && Mp16ReplayTest()) {
       std::optional<jip::Checkpoint> cp;
       std::vector<Car> cars;
       {
@@ -1475,11 +1543,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (preload) {
           cp = staged_restore;
           cars.swap(staged_cars);
-        } else cp = std::exchange(staged_restore, {});
+        } else if (staged_restore && applied == jip::SetupDuration(*staged_restore)) {
+          cp = std::exchange(staged_restore, {});
+        }
       }
       // Give the suspension and wheel contacts the same settling time
       // as the district trackers. Checks still use the actual boundary.
       if (cp && !cars.empty()) PreloadParked(ctx, base, scratch + 256, wanted, cars);
+      unsigned resumed = 0;
       uint32_t restore_clock = 0;
       if (cp && !preload) {
         CampaignWorld actual;
@@ -1494,7 +1565,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (cp->combat) {
           restore_clock = CheckpointClock(base);
           if (!restore_clock || !cp->combat->CanAdvance(guest::Load32(base, restore_clock + 32),
-                                                        f.tick - jip::setup_ticks)) {
+                                                        f.tick - jip::SetupDuration(*cp))) {
             campaign_error = true;
             return;
           }
@@ -1522,6 +1593,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             invoke(calls.position_agent, body, xyz);
           const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
           if (preload) continue;
+          if (auto it = cp->animations.find(i+1); it != cp->animations.end()) {
+            if (guest::Load32(base, controller + 292) != body + 32 ||
+                !RestoreAnimation(base, body, it->second, resumed)) {
+              campaign_error = true;
+              return;
+            }
+          }
           if (cp->combat) {
             const auto& state = cp->combat->seats[i];
             const auto offset = Layout().character_last_damage;
@@ -1542,16 +1620,19 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (cp && !preload) {
         const auto timing = guest::Load32(base, Layout().timing_object);
         const auto tick = lockstep::LogicalTick(base, Layout());
+        if (!cp->animations.empty())
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint animation tick={} agents={} resumed={}",
+              f.tick, cp->animations.size(), resumed);
         if (cp->combat) {
           guest::Store32(base, restore_clock + 32, cp->combat->milliseconds);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint combat tick={} ms={}",
               f.tick, cp->combat->milliseconds);
         }
-        guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::setup_ticks);
+        guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::SetupDuration(*cp));
         applied = f.tick;
         restoring = true;
         CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint restored tick={} setup={} mask={} hash={:016X}",
-            f.tick, jip::setup_ticks, f.mask, f.checksum);
+            f.tick, jip::SetupDuration(*cp), f.mask, f.checksum);
       }
     }
     if (fixed_step && !f.tick) {
