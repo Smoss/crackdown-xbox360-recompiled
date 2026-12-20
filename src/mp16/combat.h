@@ -10,9 +10,9 @@ namespace crackdown::mp16 {
 struct RespawnTimer {
   static constexpr unsigned delay = 90;
   unsigned down = 0;
-  bool Advance(bool fallen) {
+  bool Advance(bool fallen, unsigned duration = delay) {
     if (!fallen) down = 0;
-    return fallen && down < delay && ++down == delay;
+    return fallen && down < duration && ++down == duration;
   }
 };
 

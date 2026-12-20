@@ -423,6 +423,43 @@ void TestCampaignWorld() {
   CHECK(!CampaignWorld::ValidRecord(15, bosses));
 }
 
+void TestSupplies() {
+  SupplyPoints points;
+  CHECK(points.Valid() && !points.Cycle(0, 1));
+  Bytes data(84);
+  data[2] = data[78] = 1;
+  data[3] = data[83] = 1;
+  CHECK(points.Read(data) && points.count == 40 && points.Open(1) && points.Open(39));
+  CHECK(!points.Open(0) && !points.Open(40) && !points.Open(255));
+  CHECK(points.Cycle(0, 1) == 2 && points.Cycle(2, 1) == 40 && points.Cycle(40, 1) == 0);
+  CHECK(points.Cycle(0, -1) == 40 && points.Cycle(40, -1) == 2 && points.Cycle(2, -1) == 0);
+  CHECK(!points.Read(Bytes(86)) && !points.Read(Bytes(9)) && !points.Read(Bytes(4)));
+  data[0] = 2;
+  CHECK(!points.Read(data));
+  data[0] = 0;
+  Bytes file(kRecordHeader, 0);
+  crackdown::StoreBE32(file.data(), 0, 0x4352414B);
+  crackdown::StoreBE32(file.data(), 4, 6);
+  crackdown::StoreBE32(file.data(), 8, 10);
+  crackdown::StoreBE32(file.data(), 16, uint32_t(data.size()));
+  file.insert(file.end(), data.begin(), data.end());
+  const auto end = CampaignWorld{}.ForGuest({});
+  file.insert(file.end(), end->begin(), end->end());
+  const auto world = CampaignWorld::Read(file);
+  CHECK(world && world->supplies == points && world->records.empty());
+  CHECK(CampaignWorld{}.ForGuest(file) == end);
+  auto host = *world;
+  host.supplies.mask = 1;
+  const auto staged = host.ForGuest(file);
+  CHECK(staged && CampaignWorld::Read(*staged) == host);
+  CHECK((*staged)[kRecordHeader + 3] == 1 && (*staged)[kRecordHeader + 83] == 1);
+  CHECK(world->ForGuest(*staged) == file);
+  file[15] ^= 1;
+  CHECK(!CampaignWorld::Read(file));
+  RespawnTimer timer;
+  for (unsigned i = 1; i <= 260; ++i) CHECK(timer.Advance(true, 240) == (i == 240));
+}
+
 void TestLobby() {
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);
@@ -438,6 +475,7 @@ void TestLobby() {
   CHECK(two.Receive(1, host.Announcement()) && two.settings.presets[3] == 6);
   CHECK(!four.Launch(1, 2));
   auto world = TestWorldRecords();
+  world.supplies = {(uint64_t{1} << 39) | 3, 40};
   CHECK(host.Launch(1, 2, world));
   host.MarkLoaded(TestSkills(1));
   CHECK(!host.CanRun());
@@ -445,6 +483,9 @@ void TestLobby() {
     auto invalid = host.Announcement();
     invalid[30 + 20] ^= 1;
     CHECK(!p->Receive(1, invalid) && !p->locked());
+    auto out_of_range = host.Announcement();
+    out_of_range[out_of_range.size() - 2] = 39;
+    CHECK(!p->Receive(1, out_of_range) && !p->locked());
     CHECK(p->Receive(1, host.Announcement()));
     CHECK(p->campaign() == world);
     invalid[30 + 15] ^= 1;
@@ -665,6 +706,7 @@ int main() {
   TestSkillsManifest();
   TestGuestSave();
   TestCampaignWorld();
+  TestSupplies();
   TestPoseFeed();
   HighestSlot();
   WorldChecks();

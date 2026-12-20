@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lockstep16/engine.h"
+#include "mp16/supply.h"
 #include <atomic>
 
 namespace crackdown::mp16 {
@@ -24,6 +25,12 @@ uint32_t ControllerProvider(uint32_t controller);
 inline std::atomic<bool> fixed_step{false};
 // The solo Regenerate action opens a local supply map and suspends the world.
 inline std::atomic<bool> awaiting_respawn{false};
+inline std::atomic<unsigned> respawn_ticks{0};
+inline std::atomic<uint64_t> supply_flags{0};
+inline SupplyPoints AvailableSupplies() {
+  const auto flags = supply_flags.load();
+  return {flags & ((uint64_t{1} << 40) - 1), uint8_t(flags >> 40)};
+}
 void SetInputSession(uint32_t epoch, int seat = 0);
 bool ReadLocalPad(Pad& pad);
 bool QueueInputFrame(const Frame& frame);

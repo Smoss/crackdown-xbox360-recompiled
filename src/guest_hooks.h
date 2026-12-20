@@ -73,6 +73,7 @@ void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16NearestAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16IndexedAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16UnlockSupply(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16LoadWorld(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16ReadCampaign(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16FinishCampaign(PPCContext&, uint8_t*, GuestFunction original);
@@ -244,6 +245,7 @@ struct GuestCalls {
   GuestFunction indexed_agent = nullptr;
   GuestFunction gang_transition = nullptr;
   GuestFunction gang_event = nullptr;
+  GuestFunction unlock_supply = nullptr;
 };
 
 }  // namespace crackdown::hooks

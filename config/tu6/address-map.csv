@@ -98,6 +98,8 @@ site,crackdown_mp16_district_population_index,,8257A56C,,81550014,,,TU6 r10 hold
 site,crackdown_mp16_district_traffic_index,,82579540,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
 site,crackdown_mp16_district_location_index,,8257A894,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
 site,crackdown_mp16_crowd_member,,82379BE8,,8169041C,,,TU6 second member test before publishing crowd positions
+site,crackdown_mp16_crowd_single,,82379C10,,83EBB3DC,,,TU6 primary crowd controller with one district
+site,crackdown_mp16_crowd_primary,,82379D10,,83CBB3DC,,,TU6 primary crowd controller with two districts
 site,crackdown_mp16_crowd_controller,,82379D1C,,83ABB3E0,,,TU6 controller supplying second crowd position
 site,crackdown_mp16_grid_cache,,8214818C,,3B39F200,,,TU6 r25 holds grid bounds cache for tracker r24 before first access
 site,crackdown_mp16_stream_step,,82141C9C,,480045ED,,,TU6 update external tracker classes before the embedded pass drains activation queues
@@ -310,6 +312,7 @@ data,mp16_streaming,,82E79778,,,,,TU6 82566D60 streaming manager
 data,mp16_remote,,82E7B3E0,,,,,TU6 823CAB90 second controller
 data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
+site,crackdown_mp16_crowd_view,,8237AA40,,3D608207,,,Build crowd frustum from simulation pose
 fn,MP16 vehicle update,,82524C40,,7D8802A6,,2820,TU6 vehicle update and chassis registration
 fn,MP16 explosion,,823B4380,,7D8802A6,,132,TU6 explosion manager dispatch
 call,MP16 move rigid body,,82A12C78,,7D8802A6,,68,TU6 Havok setTransform and world notification
@@ -382,6 +385,7 @@ call,MP16 destroy_tracker,,82145B18,,7D8802A6,,140,TU6 controller lifecycle
 call,MP16 destroy_tree,,8249D4F8,,7D8802A6,,104,TU6 controller lifecycle
 call,MP16 allocate_node,,823C03C0,,7D8802A6,,164,TU6 controller lifecycle
 call,MP16 set_skill,,825ADE28,,7D8802A6,,188,TU6 controller lifecycle
+fn,MP16 unlock supply point,,823D16A0,,7D8802A6,,108,TU6 shared supply point bank update
 fn,MP16 load host world,,823C97D0,,7D8802A6,,968,TU6 campaign controller creation and two member reader passes
 fn,MP16 read prior guest campaign,,825B7438,,7D8802A6,,220,TU6 reader during guest save
 fn,MP16 preserve guest campaign,,825B7F90,,7D8802A6,,180,TU6 begin record before end marker

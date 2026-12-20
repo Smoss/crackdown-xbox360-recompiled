@@ -1,4 +1,5 @@
 #include "mp16/ai.h"
+#include "be_bytes.h"
 #include "mp16/combat.h"
 #include "mp16/gangs.h"
 #include "mp16/input.h"
@@ -415,6 +416,56 @@ void crackdown_mp16_crowd_member(PPCRegister& member) {
   member.u64 = entry;
   crowd_controller = controller;
   crowd_seat = seat;
+}
+
+// These are the two scratch views populated by the crowd manager.
+// Never write the local camera or a view from a different caller.
+void crackdown_mp16_crowd_view(PPCRegister& view) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return;
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  if (!guest::Plausible(view.u32)) return;
+  const int seat = mem.Load32(0x8300EE34) == view.u32 ? 1 :
+      mem.Load32(0x8300EE38) == view.u32 ? mp16::DistrictSeat(roster.leaders, mp16::AppliedTicks()) : 0;
+  if (!seat || !roster.characters[seat - 1]) return;
+  const auto src = mem.View(roster.characters[seat - 1] + 272, 64, false);
+  const auto dst = mem.View(view.u32, 120, true);
+  if (!src || !dst) return;
+  // Only the three spatial components belong to the actor. Its fourth
+  // position word can be a sentinel, not a homogeneous coordinate.
+  for (unsigned i = 0; i < 4; ++i) {
+    std::memcpy(dst + 16*i, src + 16*i, 12);
+    StoreBE32(dst, 16*i + 12, std::bit_cast<uint32_t>(i == 3 ? 1.f : 0.f));
+  }
+  // Use TU6's standard 16:9 gameplay projection for the crowd on both
+  // views. A camera without a live viewport otherwise retains the 4:3
+  // placeholder and creates a different set of nearby pedestrians.
+  constexpr std::array<float, 6> projection{0.f, .1f, .6940894127f, .3904252946f,
+                                             1.4407365322f, 2.5613095760f};
+  for (unsigned i = 0; i < projection.size(); ++i)
+    StoreBE32(dst, 84 + 4*i, std::bit_cast<uint32_t>(projection[i]));
+  StoreBE32(dst, 108, 1);
+  StoreBE32(dst, 112, std::bit_cast<uint32_t>(.05f));
+  StoreBE32(dst, 116, std::bit_cast<uint32_t>(20000.f));
+}
+
+// TU6 loads the camera owner for the first crowd center on both paths.
+// A guest camera can be in a different district from the host.
+void crackdown_mp16_crowd_primary(PPCRegister& controller) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return;
+  const auto roster = mp16::combat.load();
+  const auto host = roster.controllers[0];
+  if (!roster.HasExternalTracker() || !guest::Plausible(host)) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto tracker = mem.Load32(host + 5280).value_or(0);
+  if (guest::Plausible(tracker) && mem.Readable(tracker, 160)) controller.u64 = host;
+}
+
+void crackdown_mp16_crowd_single(PPCRegister& controller) {
+  crackdown_mp16_crowd_primary(controller);
 }
 
 void crackdown_mp16_crowd_controller(PPCRegister& controller) {

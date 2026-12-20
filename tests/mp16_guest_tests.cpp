@@ -464,12 +464,15 @@ int main() {
     CHECK(players.Attach(s, {controller_at(s), 0, 0, point.x_mm / 1000, point.z_mm / 1000}));
     CHECK(!players.Attach(7, {controller_at(s)}));
     frame.pads[s - 1][s] = uint8_t(-s);
+    frame.pads[s - 1][kRespawnChoice] = uint8_t(s);
+    base[pool.At(s).pad + kActions] = 0xAB;
   });
   CHECK(players.Cluster(4).leaders == 1);
   auto apply = [&](auto... args) { call(apply_pad, args...); };
   CHECK(pool.Apply(base, frame, apply));
   for (int s = 1; s <= 6; ++s) {
     const auto p = pool.At(players.Slot(controller_at(s)));
+    CHECK(base[p.pad + kActions] == 0xAB);
     CHECK(LoadBE32(base + p.address, 8) == p.state[0]);
     for (int j = 0; j < 80; ++j) {
       const auto action = base + p.address + 12 + 24 * j;

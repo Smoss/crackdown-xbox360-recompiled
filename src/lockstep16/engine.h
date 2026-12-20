@@ -16,7 +16,9 @@ namespace crackdown::mp16 {
 constexpr int kSeats = 16;
 constexpr uint16_t kPort = 16000;
 constexpr uint16_t Bit(int slot) { return slot >= 1 && slot <= kSeats ? uint16_t(1u << (slot - 1)) : 0; }
-using Pad = std::array<uint8_t, 80>;
+constexpr size_t kActions = 80;
+constexpr size_t kRespawnChoice = kActions;
+using Pad = std::array<uint8_t, kActions + 1>;
 using Bytes = std::vector<uint8_t>;
 struct Start {
   uint32_t epoch = 0;

@@ -445,3 +445,58 @@ the same build repeated the saved host test, including the three
 guest baseline comparisons, 148 hits and respawn at 1128. These
 campaigns cover initial progression. Late-game boss flags, weapon
 unlocks and supply point changes still need dedicated live tests.
+
+## 2B · Shared supply points and individual respawns
+
+TU6 initializes room for 40 transforms at 823D1298. The tested campaign
+uses 16. The launch packet carries the host's unlock bits from record
+10 and leaves visit counters local. With a fresh host, TU6 supplies
+the starting unlock. The setter at 823D16A0 mirrors new unlocks into
+both native banks. Each agent can use left or right on the keyboard or
+D-pad during the eight-second respawn countdown. Zero keeps the original
+formation. The choice travels beside the 80 native input bytes and is
+validated against the shared mask before the guest receives the transform.
+
+Use `-AutoRoom -StreetLevel -SupplyTest` for all four isolated instances
+and `--seconds 30 --skills --supply` with the parity checker. The test
+calls the native setter from two bank-one controllers at tick 240, downs
+those two agents at 300 and sends different destinations through their
+own inputs. It checks both positions after recovery. This exercises the
+setter and selection protocol. Walking into the trigger and choosing a
+point manually are separate checks.
+
+### Traffic at supply point 1
+
+In 490–493 and 494–497, both cars arrived in all games, yet the first
+comparison after respawn failed on slot 3. Logs 514–517 showed opposite
+steering requests. Logs 530–533 showed that an extra pedestrian on
+slot 3 had consumed three IDs before traffic spawned. A later comparison
+in 558–561 showed why the population diverged. Slots 1 and 2 used the
+gameplay projection for the rotating district, while slots 3 and 4 used
+a 4:3 placeholder with different clipping distances.
+
+The crowd pass now takes its primary controller from slot 1 on both
+paths in 82379BA0. The second controller follows the rotating district.
+At 8237AA40 only the two scratch views owned by the crowd manager get
+the actors' simulation transforms and TU6's standard 16:9 projection.
+The player's actual viewport and camera remain independent.
+
+Logs 562–565 passed 60 seconds with additional traffic interventions.
+The comparison run in 566–569 removed the experimental ID assignment,
+AI control exchange, road heading and random stream changes. Traffic
+uses the original vehicle packets and the same pre-correction checksum.
+
+Logs 566–569 passed 60 seconds of fresh supply testing with both
+independent respawns at frame 389. All 12 directed paths, traffic
+arrivals, population samples and 60 world comparisons matched.
+Logs 570–573 repeated the saved street route through frame 1800.
+All four games saw 14 docks vehicle arrivals, 151 NPC hits, the same
+water entry and a respawn at 1128. All three guest autosaves matched
+their prior files outside the skill record.
+
+Logs 574–577 repeated the supply route with the saved host and
+three returning guests. The starting mask was 32768 and became
+32771 on every machine. All 12 paths and 60 comparisons matched,
+including population samples after the split. Levels and XP matched
+at frames 30, 300 and 1800. Use `--supply --campaign --distinct-skills
+--seconds 60` for this check. This route did not cause guest autosaves.

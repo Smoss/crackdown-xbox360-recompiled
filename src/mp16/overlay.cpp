@@ -36,6 +36,7 @@ struct Session {
   int launch_attempts = 0;
   bool unreadable_campaign = false;
   uint16_t requested = 0;
+  uint8_t respawn_choice = 0;
   PoseFeed feed;
   uint16_t ready_before = 0;
   std::array<uint8_t, kSeats> presets_before{};
@@ -163,6 +164,10 @@ struct Session {
                        (ImGui::IsKeyDown(ImGuiKey_S) << 2) | (ImGui::IsKeyDown(ImGuiKey_D) << 3) |
                        (ImGui::IsKeyDown(ImGuiKey_Space) << 4));
       if (missing) pad = {};
+      if (awaiting_respawn && !missing) {
+        pad[kRespawnChoice] = respawn_choice;
+        if (Mp16SupplyTest() && (slot == 3 || slot == 4)) pad[kRespawnChoice] = uint8_t(slot - 2);
+      }
       if (auto f = engine->Poll(ms, pad, input_hash, send)) {
         for (int i = 0; i < kSeats; ++i) {
           buttons[i] = uint8_t(std::count_if(f->pads[i].begin(), f->pads[i].end(), [](uint8_t v) { return v != 0; }));
@@ -441,6 +446,26 @@ void DrawLobby() {
       state.slot = slot;
       state.lobby = Lobby(slot);
     }
+    if (state.engine && awaiting_respawn && respawn_ticks) {
+      const auto points = AvailableSupplies();
+      auto& choice = state.respawn_choice;
+      if (choice && !points.Open(choice - 1)) choice = 0;
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft))
+        choice = points.Cycle(choice, -1);
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight))
+        choice = points.Cycle(choice, 1);
+      const auto size = ImGui::GetIO().DisplaySize;
+      ImGui::SetNextWindowPos({size.x * .5f, size.y * .78f}, ImGuiCond_Always, {.5f, .5f});
+      ImGui::SetNextWindowBgAlpha(.9f);
+      if (ImGui::Begin("##MP16Respawn", nullptr, ImGuiWindowFlags_NoDecoration |
+          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::Text("Agent %d   /   Regenerating in %.1f s", slot, respawn_ticks.load() / 30.f);
+        if (choice) ImGui::Text("Supply point %u", unsigned(choice));
+        else ImGui::TextUnformatted("Starting position");
+        if (points.mask) ImGui::TextDisabled("Left / Right   Change destination");
+      }
+      ImGui::End();
+    } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
     if (state.engine && !visible && !orb_map::PauseMapVisible()) DrawPeers(*party, slot);
   }

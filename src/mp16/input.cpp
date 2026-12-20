@@ -265,6 +265,22 @@ std::array<Spawn, kSeats> formation{};
 std::optional<AgentSkills> loaded_skills;
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
+uint32_t SupplyTable(uint8_t* base, unsigned& count) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto table = guest::Load32(base, kLayoutTitleUpdate6.orb_supply_points);
+  if (!guest::Plausible(table) || !mem.Writable(table, 2696)) return 0;
+  count = guest::Load32(base, table + 8);
+  return count && count <= SupplyPoints::capacity ? table : 0;
+}
+
+void PublishSupplies(uint8_t* base, uint32_t table, SupplyPoints points) {
+  for (unsigned i = 0; i < points.count; ++i) {
+    const auto open = uint8_t(points.Open(i));
+    guest::Store8(base, table + 2616 + i, open);
+    guest::Store8(base, table + 2656 + i, open);
+  }
+  supply_flags = (uint64_t(points.count) << 40) | points.mask;
+}
 struct GuestSave {
   uint32_t writer = 0;
   Bytes prior;
@@ -337,6 +353,8 @@ void SetInputSession(uint32_t next, int seat) {
   fixed_step = false;
   PublishRegions(nullptr, {});
   awaiting_respawn = false;
+  respawn_ticks = 0;
+  supply_flags = 0;
   local_slot = seat;
   pending.clear();
   local.reset();
@@ -491,7 +509,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     return;
   }
   const uint32_t count = guest::Load32(base, kTu6ActionCount);
-  if (!count || count > Pad{}.size()) return;
+  if (!count || count > kActions) return;
   const auto& calls = *SelectedGuest().calls;
   auto invoke = [&](hooks::GuestFunction fn, auto... args) {
     return Call(ctx, base, fn, args...);
@@ -983,6 +1001,35 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "reconciled stationary agent slot={} frame={}", i + 1, target.applied);
   }
   for (const auto& f : batch) {
+    unsigned count_points = 0;
+    const auto table = fixed_step ? SupplyTable(base, count_points) : 0;
+    if (table && !supply_flags) {
+      std::lock_guard lock(mutex);
+      if (wanted != epoch) return;
+      auto points = session_campaign ? session_campaign->supplies : SupplyPoints{};
+      if (!points.count) {
+        points.count = uint8_t(count_points);
+        for (unsigned i = 0; i < count_points; ++i)
+          if (guest::Load8(base, table + 2616 + i)) points.mask |= uint64_t{1} << i;
+      }
+      if (points.count == count_points) {
+        PublishSupplies(base, table, points);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "supply start count={} mask={}", count_points, points.mask);
+      }
+    }
+    const bool supply_test = Mp16SupplyTest() && f.mask == 15;
+    if (supply_test && table && count_points >= 2 && f.tick == 240) {
+      // Exercise the native bank-one setter with two distinct owners.
+      const auto roster = combat.load();
+      for (unsigned index = 0; index < 2; ++index) {
+        const auto owner = roster.controllers[2 + index];
+        if (!owner) continue;
+        auto call = ctx;
+        call.lr = 0x8259CEE8;
+        call.r28.u64 = owner;
+        Call(call, base, calls.unlock_supply, table, guest::Load32(base, owner + 8044), index);
+      }
+    }
     for (int s = 1; s <= kSeats; ++s) {
       auto& r = remotes[s - 1];
       if ((f.mask & Bit(s)) || r.session != wanted) continue;
@@ -1009,7 +1056,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : f.tick % 300 == 0;
-    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() &&
+    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !supply_test &&
         f.tick >= 300 && f.tick <= 1200 && move_agent) {
       const int docks = Mp16DocksSlot();
       for (int s = 2; s <= 4; ++s) {
@@ -1059,14 +1106,20 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     // The campaign regeneration menu suspends only its owner's world.
     // Deliver the native respawn event on the same simulation step for
-    // each copy of a fallen Agent, at its original supply-point offset.
+    // each copy of a fallen Agent. The owner chooses via lockstep input.
     if (fixed_step && placed && initial_transform) {
       for (int i = 0; i < kSeats; ++i) {
         if (!(f.mask & Bit(i + 1)) || !ring[i].slot) continue;
         auto& r = remotes[i];
         if (i + 1 != current_slot && r.session != wanted) continue;
         const auto controller = i + 1 == current_slot ? local_controller : r.controller;
-        const auto pose = SamplePose(base, controller);
+        auto pose = SamplePose(base, controller);
+        if (supply_test && f.tick == 300 && i >= 2 && pose && pose->health && !pose->driving) {
+          const auto body = guest::Load32(base, controller + 292) - 32;
+          guest::StoreFloat(base, body + 400, 0.f);
+          pose->health = 0;
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "supply test down slot={} frame={}", i+1, f.tick);
+        }
         if (driver && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
           // Local fixture only. Reproduce a dead Agent still seated in a wreck.
           const auto body = guest::Load32(base, controller + 292) - 32;
@@ -1078,8 +1131,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
         // A dead driver can remain seated indefinitely. The native character
         // respawn handles the transition back to a standing Agent.
-        if (i + 1 == current_slot && pose) awaiting_respawn = !pose->health;
-        if (!respawns[i].Advance(pose && !pose->health)) continue;
+        const auto duration = Mp16StreamingTest() ? RespawnTimer::delay : 240u;
+        const bool due = respawns[i].Advance(pose && !pose->health, duration);
+        if (i + 1 == current_slot) {
+          awaiting_respawn = pose && !pose->health;
+          respawn_ticks = awaiting_respawn ? duration - respawns[i].down : 0;
+        }
+        if (!due) continue;
         const auto body = guest::Load32(base, controller + 292) - 32;
         const auto transform = scratch + 64;
         const auto event = scratch + 128;
@@ -1087,6 +1145,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         guest::StoreFloat(base, transform + 48, origin.x + ring[i].x_mm / 1000.f);
         guest::StoreFloat(base, transform + 52, origin.y + .05f);
         guest::StoreFloat(base, transform + 56, origin.z + ring[i].z_mm / 1000.f);
+        const auto choice = f.pads[i][kRespawnChoice];
+        if (table && choice && choice <= count_points && AvailableSupplies().Open(choice - 1)) {
+          const auto entry = table + 16 + 64 * (choice - 1);
+          const Pose destination{guest::LoadFloat(base, entry + 48), guest::LoadFloat(base, entry + 52),
+                                 guest::LoadFloat(base, entry + 56)};
+          if (destination.Valid()) {
+            std::memcpy(base + transform, base + entry, 64);
+            guest::StoreFloat(base, transform + 52, destination.y + .05f);
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "supply selected slot={} frame={} point={} xyz={},{},{}",
+                i+1, f.tick, choice, destination.x, destination.y, destination.z);
+          }
+        }
         guest::Store32(base, event, guest::Load32(base, kTu6RespawnEvent));
         guest::Store32(base, event + 4, transform);
         invoke(calls.respawn_agent, body + 24, event);
@@ -1622,6 +1692,26 @@ void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestF
     }
   }
   original(ctx, base);
+}
+
+void crackdown::hooks::Mp16UnlockSupply(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  unsigned count = 0;
+  const auto table = mp16::SupplyTable(base, count);
+  const auto index = ctx.r5.u32, bank = ctx.r4.u32;
+  if (!table || index >= count || bank > 1) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  const auto slot = uint32_t(ctx.lr) == 0x8259CEE8 ? mp16::combat.load().Slot(ctx.r28.u32) : 0;
+  original(ctx, base);
+  if (!mp16::supply_flags) return;
+  auto points = mp16::AvailableSupplies();
+  if (points.count != count) return;
+  points.mask |= uint64_t{1} << index;
+  mp16::PublishSupplies(base, table, points);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "supply unlock slot={} bank={} point={} mask={}",
+                         slot, bank, index+1, points.mask);
 }
 
 void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFunction original) {

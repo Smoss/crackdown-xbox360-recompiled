@@ -67,7 +67,7 @@ class InputPool {
       if (!(f.mask & Bit(s))) continue;
       const auto p = At(s);
       const auto& pad = f.pads[s - 1];
-      std::copy(pad.begin(), pad.end(), base + p.pad);
+      std::copy_n(pad.begin(), kActions, base + p.pad);
       apply(p.address, p.pad, 0, p.state[0]);
     }
     return true;

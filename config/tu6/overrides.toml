@@ -220,6 +220,23 @@ registers = ["r11"]
 after_instruction = true
 
 [[midasm_hook]]
+address = 0x8237AA40
+name = "crackdown_mp16_crowd_view"
+registers = ["r5"]
+
+[[midasm_hook]]
+address = 0x82379C10
+name = "crackdown_mp16_crowd_single"
+registers = ["r31"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82379D10
+name = "crackdown_mp16_crowd_primary"
+registers = ["r30"]
+after_instruction = true
+
+[[midasm_hook]]
 address = 0x82379D1C
 name = "crackdown_mp16_crowd_controller"
 registers = ["r29"]

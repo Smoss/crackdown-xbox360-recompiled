@@ -11,6 +11,7 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "lockstep_timing.h"
+#include "mp16/input.h"
 
 namespace {
 
@@ -25,7 +26,7 @@ void crackdown::hooks::VehicleAction(PPCContext& ctx, uint8_t* base, GuestFuncti
   constexpr uint32_t kDeltaTime = 8;
   constexpr uint32_t kInvDeltaTime = 12;
   // Lockstep needs both players to simulate alike, so host-side pending time must not reach the guest.
-  if (crackdown::lockstep::Active(base, crackdown::Layout())) {
+  if (crackdown::mp16::fixed_step || crackdown::lockstep::Active(base, crackdown::Layout())) {
     g_clock.Reset();
     original(ctx, base);
     return;

@@ -467,6 +467,50 @@ def check_regions(paths, end, street, docks):
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
 
 
+def check_supply(paths, runs, end):
+    expected = None
+    for path, (seat, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        starts = re.findall(r"supply start count=(\d+) mask=(\d+)", log)
+        unlocks = re.findall(r"supply unlock slot=(\d+) bank=1 point=(\d+) mask=(\d+)", log)
+        choices = re.findall(r"supply selected slot=(\d+) frame=(\d+) point=(\d+) xyz=(\S+)", log)
+        if len(starts) != 1 or int(starts[0][0]) < 2:
+            raise ValueError(f"{path}: missing supply manager")
+        mask = int(starts[0][1])
+        if unlocks != [("3", "1", str(mask | 1)), ("4", "2", str(mask | 3))]:
+            raise ValueError(f"{path}: missing shared supply unlocks")
+        if sorted((s, p) for s, _, p, _ in choices) != [("3", "1"), ("4", "2")] or \
+                len({frame for _, frame, _, _ in choices}) != 1 or \
+                len({xyz for *_, xyz in choices}) != 2:
+            raise ValueError(f"{path}: missing simultaneous independent respawns")
+        x, _, z = map(float, next(target for s, _, _, target in choices if s == "3").split(","))
+        traffic = {}
+        for tick, car, px, pz, speed in re.findall(
+                r"tick=(\d+) host=(\d+) xyz=([^,]+),[^,]+,(\S+) speed=(\S+)", log):
+            if 390 <= int(tick) <= 450 and float(speed) > 1 and math.hypot(float(px)-x, float(pz)-z) < 150:
+                traffic.setdefault(car, tick)
+        if len(traffic) < 2:
+            raise ValueError(f"{path}: expected two moving cars at the first supply point")
+        regions = {int(t): row for t, row in re.findall(r"regions frame=(\d+) (.*)", log)
+                   if 390 <= int(t) <= end}
+        if set(regions) != set(range(390, end + 1, 30)):
+            raise ValueError(f"{path}: incomplete population samples after respawn")
+        observed = starts, unlocks, choices, traffic, regions
+        if expected and expected != observed:
+            raise ValueError(f"{path}: supply events, traffic or population differ between peers")
+        expected = observed
+        if "ai probe frame=330 alive=3 " not in log or "ai probe frame=450 alive=15 " not in log:
+            raise ValueError(f"{path}: expected only agents 3 and 4 down and back")
+        for owner, _, _, target in choices:
+            if int(owner) != seat:
+                continue
+            pos = re.search(rf"stream owner={seat} frame=450 xyz=(\S+) visible=1 ", log)
+            if not pos or not math.dist(list(map(float, pos[1].split(","))),
+                                        list(map(float, target.split(",")))) < 1:
+                raise ValueError(f"{path}: agent {seat} missed selected point")
+    print("All four peers shared both unlocks and agreed on two independent respawns.")
+
+
 def check_campaign(paths, runs):
     world = None
     changed = False
@@ -731,6 +775,7 @@ def main():
     parser.add_argument("--stage-a", action="store_true",
                         help="also verify two distinct Agents, combat, respawn, explosives and driving")
     route = parser.add_mutually_exclusive_group()
+    route.add_argument("--supply", action="store_true", help="check two simultaneous supply respawns")
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
@@ -809,6 +854,10 @@ def main():
         check_water_entry(args.logs)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
+    if args.supply:
+        if slots != {1, 2, 3, 4} or end < 450:
+            parser.error("--supply requires four agents and at least 15 seconds")
+        check_supply(args.logs, runs, end)
     if args.campaign:
         check_campaign(args.logs, runs)
     if args.guest_baselines:
@@ -816,8 +865,8 @@ def main():
     if args.skill_saves:
         args.distinct_skills = True
     if args.skills or args.distinct_skills:
-        if args.distinct_skills and (not args.street_level or end < 1800):
-            parser.error("distinct skills require a 60-second street-level test")
+        if args.distinct_skills and (not (args.street_level or args.supply) or end < 1800):
+            parser.error("distinct skills require a 60-second street-level or supply test")
         check_skills(args.logs, runs, args.distinct_skills, args.skill_saves, args.guest_baselines)
     if args.gang_timers or args.gang_events:
         if not (args.street_level or args.streaming) or (args.gang_events and end < 2100):

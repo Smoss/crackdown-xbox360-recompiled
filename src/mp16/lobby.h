@@ -112,14 +112,20 @@ class Lobby {
       for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
       return true;
     }
-    if ((b[0] != 2 && b[0] != 6) || b.back() > 1 || !(ready & Bit(local_))) return false;
+    if ((b[0] != 2 && b[0] != 7) || b.back() > 1 || !(ready & Bit(local_))) return false;
     const bool run = b.back() != 0;
     b.pop_back();
-    const bool opening = !b.empty() && b[0] == 6;
+    const bool opening = !b.empty() && b[0] == 7;
     CampaignWorld received;
     if (opening) {
       constexpr size_t header = 14 + kSeats;
-      if (run || b.size() < header || b.size() > header + CampaignWorld::max_bytes) return false;
+      if (run || b.size() < header + 6 || b.size() > header + 6 + CampaignWorld::max_bytes) return false;
+      received.supplies.count = b.back();
+      b.pop_back();
+      for (int i = 0; i < 5; ++i) {
+        received.supplies.mask = (received.supplies.mask << 8) | b.back();
+        b.pop_back();
+      }
       received.records.assign(b.begin() + header, b.end());
       if (!received.Valid() || (locked_ && received != campaign_)) return false;
       b.resize(header);
@@ -149,10 +155,12 @@ class Lobby {
   // Only the initial launch and its skill reply carry the world. The
   // final sixteen-profile packet remains below the datagram limit.
   Bytes Opening() const {
-    static_assert(14 + kSeats + CampaignWorld::max_bytes + AgentSkills::bytes <= 1400);
+    static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + AgentSkills::bytes <= 1400);
     auto packet = settings.Encode();
-    packet[0] = 6;
+    packet[0] = 7;
     packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
+    for (int i = 0; i < 5; ++i) packet.push_back(uint8_t(campaign_.supplies.mask >> (8 * i)));
+    packet.push_back(campaign_.supplies.count);
     return packet;
   }
   CampaignWorld campaign_;

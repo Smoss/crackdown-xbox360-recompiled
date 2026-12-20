@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include "lockstep16/engine.h"
+#include "mp16/supply.h"
 
 namespace crackdown::mp16 {
 // TU6's writer caps the complete container at 0x19000 bytes.
@@ -12,6 +13,7 @@ constexpr size_t kRecordHeader = 20;
 // ahead of the personal records. No agent records are sent to peers.
 struct CampaignWorld {
   Bytes records;
+  SupplyPoints supplies;
   bool operator==(const CampaignWorld&) const = default;
   static constexpr size_t max_bytes = 714;
   static constexpr std::array<unsigned, 6> types{4, 5, 6, 15, 19, 8};
@@ -38,6 +40,7 @@ struct CampaignWorld {
   // Accept an empty world for a new campaign. A nonempty packet has
   // exactly one of each supported record, in native writer order.
   bool Valid() const {
+    if (!supplies.Valid()) return false;
     if (records.empty()) return true;
     if (records.size() > max_bytes) return false;
     size_t pos = 0;
@@ -74,6 +77,12 @@ struct CampaignWorld {
         if (size || pos != save.size() || !world.Valid()) return {};
         return world;
       }
+      if (type == 10) {
+        if (world.supplies.count || !world.supplies.Read({p + kRecordHeader, size})) return {};
+        uint32_t check = 0;
+        for (auto byte : save.subspan(pos - size, size)) check ^= byte;
+        if (check != LoadBE32(p, 12)) return {};
+      }
       if (std::find(types.begin(), types.end(), type) == types.end()) personal = true;
       else {
         if (personal || pos > max_bytes) return {};
@@ -97,7 +106,25 @@ struct CampaignWorld {
       if (!prior) return {};
       local = local.subspan(prior->records.size());
       if (local.size() > kCampaignLimit - result.size()) return {};
-      result.insert(result.end(), local.begin(), local.end());
+      // Read validated every length above. A fresh host must get TU6's
+      // starting unlocks even on a machine with a late-game save.
+      while (!local.empty()) {
+        const auto chunk = local.first(kRecordHeader + LoadBE32(local.data(), 16));
+        local = local.subspan(chunk.size());
+        if (LoadBE32(chunk.data(), 8) != 10) {
+          result.insert(result.end(), chunk.begin(), chunk.end());
+          continue;
+        }
+        if (!supplies.count || prior->supplies.count != supplies.count) continue;
+        const auto start = result.size();
+        result.insert(result.end(), chunk.begin(), chunk.end());
+        auto* header = result.data() + start;
+        for (unsigned i = 0; i < supplies.count; ++i)
+          header[kRecordHeader + 2*i] = uint8_t(supplies.Open(i));
+        uint32_t check = 0;
+        for (size_t i = kRecordHeader; i < chunk.size(); ++i) check ^= header[i];
+        StoreBE32(header, 12, check);
+      }
     }
     return result;
   }
