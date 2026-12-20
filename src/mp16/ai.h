@@ -29,6 +29,24 @@ void CityVehicleFlag(const CombatRoster& roster, uint32_t vehicle_offset,
   }
 }
 
+// The vehicle update is called independently by the city reset path. Retain
+// the guest type check, then re-read the attachment after the virtual call.
+template<class Load, class Accept, class Store>
+void CityVehicleState(const CombatRoster& roster, uint32_t vehicle_offset,
+                      uint8_t value, Load load, Accept accepts, Store store) {
+  for (int i = 0; i < kSeats; ++i) {
+    const auto controller = roster.controllers[i], body = roster.characters[i];
+    if (!controller || !body || load(controller + 292) != body + 32) continue;
+    const auto vehicle = load(body + vehicle_offset);
+    if (!vehicle || !accepts(vehicle)) continue;
+    if (load(controller + 292) != body + 32 || load(body + vehicle_offset) != vehicle) continue;
+    const auto component = load(vehicle + 5212);
+    if (!component) continue;
+    const auto state = load(component + 44);
+    if (state) store(state + 109, value);
+  }
+}
+
 struct AgentDistances {
   std::array<Pose, kSeats> agents{};
   uint16_t leaders = 0;

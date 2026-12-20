@@ -6,6 +6,7 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "online_runtime.h"
+#include <rex/ppc/recompiled_code.h>
 
 namespace crackdown::hooks {
 namespace {
@@ -36,6 +37,36 @@ void Mp16CityVehicleFlag(PPCContext& ctx, uint8_t* base, GuestFunction original)
   const auto mem = guest::CheckedMemory::ForGuestThread();
   mp16::CityVehicleFlag(roster, Layout().character_vehicle, uint8_t(ctx.r4.u32),
       [&](uint32_t p) { return mem.Load32(p).value_or(0); },
+      [&](uint32_t p, uint8_t value) {
+        if (mem.Writable(p, 1)) guest::Store8(base, p, value);
+      });
+}
+
+void Mp16CityVehicleState(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return original(ctx, base);
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto type = mem.Load32(kTu6CityVehicleType);
+  if (!type) return;
+  auto pointer = [&](uint32_t p) {
+    const auto address = mem.Load32(p).value_or(0);
+    return guest::Plausible(address) ? address : 0u;
+  };
+  mp16::CityVehicleState(roster, Layout().character_vehicle, uint8_t(ctx.r4.u32), pointer,
+      [&](uint32_t vehicle) {
+        const auto table = pointer(vehicle + 52);
+        if (!table) return false;
+        const auto target = pointer(table + 4);
+        if (!target) return false;
+        auto* check = rex::ppc::ResolveFunction(target);
+        if (!check) return false;
+        auto call = ctx;
+        call.r3.u64 = vehicle + 52;
+        call.r4.u64 = *type;
+        check(call, base);
+        return (call.r3.u32 & 0xff) != 0;
+      },
       [&](uint32_t p, uint8_t value) {
         if (mem.Writable(p, 1)) guest::Store8(base, p, value);
       });

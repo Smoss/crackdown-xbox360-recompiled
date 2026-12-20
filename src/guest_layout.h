@@ -158,6 +158,7 @@ inline constexpr GuestLayout kLayoutBase = {
 
 inline constexpr uint32_t kTu6EventManager = 0x82E7B46C;
 inline constexpr uint32_t kTu6Network = 0x82E79C44;
+inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6Level = 0x82E79AD0;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
 inline constexpr uint32_t kTu6RegisterResult = 0x830C88BC;

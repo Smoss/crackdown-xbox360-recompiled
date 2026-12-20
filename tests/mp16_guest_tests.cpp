@@ -46,7 +46,18 @@ REX_EXTERN(water_floor) { ctx.f1.f64 = std::floor(ctx.f1.f64); }
 REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 constexpr uint32_t kPhysicsMove = 0x82200004;
 static uint32_t moved_body = 0;
+constexpr uint32_t kTestCars = kHeap + 0x360000;
+static unsigned type_checks = 0;
 void GuestIndirectCall(PPCContext& ctx, u8*, u32 target) {
+  if (target == 0x8220000C) {
+    CHECK(ctx.r4.u32 == 1234);
+    const auto offset = ctx.r3.u32 - kTestCars - 52;
+    CHECK(offset % 8192 == 0 && offset < 6 * 8192);
+    ++type_checks;
+    // Only the low byte is significant in the original routine.
+    ctx.r3.u64 = offset == 8192 ? 256 : 257;
+    return;
+  }
   if (target == 0x82200008) {
     CHECK(ctx.r3.u32 == kSector + 24);
     ctx.r3.u64 = 42;
@@ -380,6 +391,47 @@ int main() {
         [&](uint32_t p, uint8_t byte) { base[p] = byte; });
     for (int i = 0; i < 6; ++i) CHECK(base[city.controllers[i] + 7804] == expected[i]);
   }
+  StoreBE32(base + kCityVehicleType, 0, 1234);
+  auto car = [](int i) { return kTestCars + 8192 * i; };
+  for (int i = 0; i < 6; ++i) {
+    StoreBE32(base + city.characters[i], 3588, i == 2 ? 0 : car(i));
+    StoreBE32(base + car(i), 52, car(i) + 256);
+    StoreBE32(base + car(i), 260, 0x8220000C);
+    StoreBE32(base + car(i), 5212, i == 3 ? 0 : car(i) + 5500);
+    StoreBE32(base + car(i), 5544, i == 4 ? 0 : car(i) + 5600);
+  }
+  auto load = [&](uint32_t p) { return LoadBE32(base + p, 0); };
+  auto store = [&](uint32_t p, uint8_t value) { base[p] = value; };
+  for (uint8_t value : {1, 0}) {
+    type_checks = 0;
+    std::array<uint8_t, 6> expected{};
+    for (int i = 0; i < 6; i += 2) {
+      StoreBE32(base + network, 1048, member(i + 1));
+      StoreBE32(base + network, 1052, member(i + 2));
+      for (int j : {i, i + 1}) base[car(j) + 5709] = 7;
+      call(city_vehicle_state, 0, value);
+      for (int j : {i, i + 1}) {
+        auto& flag = base[car(j) + 5709];
+        expected[j] = flag;
+        CHECK(flag == (j == 0 || j == 5 ? value : 7));
+        flag = 7;
+      }
+    }
+    CHECK(type_checks == 5);
+    unsigned checks = 0;
+    CityVehicleState(city, 3588, value, load,
+        [&](uint32_t vehicle) { ++checks; return vehicle != car(1); }, store);
+    CHECK(checks == type_checks);
+    for (int i = 0; i < 6; ++i) CHECK(base[car(i) + 5709] == expected[i]);
+  }
+  // Detaching inside the virtual call must not write to the old vehicle.
+  CityVehicleState(city, 3588, 1, load, [&](uint32_t vehicle) {
+    if (vehicle == car(5)) StoreBE32(base + city.characters[5], 3588, 0);
+    return true;
+  }, store);
+  CHECK(base[car(5) + 5709] == 0);
+  StoreBE32(base + city.characters[5], 3588, car(5));
+  StoreBE32(base + city.characters[2], 3588, car(2));
   StoreBE32(base + network, 1048, 0);
   StoreBE32(base + network, 1052, 0);
   // A released seat and a controller that changed characters since

@@ -181,6 +181,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_fade_scale", crackdown::kTu6FadeScale},
       {"mp16_fade_radius", crackdown::kTu6FadeRadius},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
+      {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_remote", crackdown::kTu6RemoteController}};
   for (const Row& row : LoadMap()) {
     if (row.kind == "data" && tu6_data.contains(row.name)) {

@@ -14,6 +14,8 @@ host shared_listener sub_825976F0
 value kEventManager 0x82E7B46C
 value kNetwork 0x82E79C44
 run city_vehicle_flag sub_82222518
+run city_vehicle_state sub_822225A0
+value kCityVehicleType 0x830C51EC
 value kPlayerTrackerVtable 0x820751A0
 run water_height sub_82640AB8
 run texture_offset sub_826129C0

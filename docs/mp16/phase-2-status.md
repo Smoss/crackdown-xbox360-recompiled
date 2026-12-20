@@ -17,8 +17,13 @@ The city update at 8221EF28 calls 82222518 to set or clear a byte on
 controllers whose agents occupy vehicles. MP16 broadcasts that flag
 in seat order. The guest test compares six controllers with three calls
 to the original two-member function, then checks that detached and
-reassigned controllers are skipped. The follow-up vehicle update at
-822225A0 still uses the original two-member path.
+reassigned controllers are skipped. The companion update at 822225A0
+also runs separately during the reset at 8221E5B0. It tests each
+occupied vehicle through its guest type interface before setting the
+state byte. The six-controller test compares this with the original
+function using a stub for the virtual type query. It covers rejected
+types, on-foot players, missing components and detachment during the
+query. Live city transitions with occupied vehicles still need testing.
 
 ### Four-player regression
 
