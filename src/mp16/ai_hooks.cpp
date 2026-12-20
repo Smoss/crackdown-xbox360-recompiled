@@ -392,15 +392,37 @@ namespace {
 // controller from a global. No guest calls occur between these loads.
 thread_local uint32_t crowd_controller;
 thread_local int crowd_seat;
+// 82378DA0 sets up the trackers in 82379BA0 before projecting the
+// views in 8237A5D0. Keep the same transforms for the entire pass,
+// even if the simulation advances while the crowd job is running.
+struct CrowdViews {
+  uint32_t session = 0;
+  std::array<std::array<uint8_t, 64>, 2> transforms{};
+  std::array<bool, 2> valid{};
+
+  void Capture(unsigned bank, uint32_t character) {
+    if (!character) return;
+    auto mem = crackdown::guest::CheckedMemory::ForGuestThread();
+    if (auto* src = mem.View(character + 272, 64, false)) {
+      std::memcpy(transforms[bank].data(), src, 64);
+      valid[bank] = true;
+    }
+  }
+};
+thread_local CrowdViews crowd_views;
 }
 
 void crackdown_mp16_crowd_member(PPCRegister& member) {
   using namespace crackdown;
   crowd_controller = 0;
-  if (!mp16::fixed_step || member.u32) return;
+  crowd_views = {};
+  if (!mp16::fixed_step) return;
   const auto roster = mp16::combat.load();
-  const int seat = mp16::DistrictSeat(roster.leaders, mp16::AppliedTicks());
-  if (!seat || !roster.HasExternalTracker()) return;
+  if (!roster.HasExternalTracker()) return;
+  crowd_views.session = roster.session;
+  crowd_views.Capture(0, roster.characters[0]);
+  const int seat = mp16::DistrictSeat(roster.leaders, roster.tick);
+  if (!seat || member.u32) return;
   const auto controller = roster.controllers[seat - 1];
   if (!guest::Plausible(controller)) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
@@ -411,6 +433,7 @@ void crackdown_mp16_crowd_member(PPCRegister& member) {
   member.u64 = entry;
   crowd_controller = controller;
   crowd_seat = seat;
+  crowd_views.Capture(1, roster.characters[seat - 1]);
 }
 
 // These are the two scratch views populated by the crowd manager.
@@ -422,10 +445,13 @@ void crackdown_mp16_crowd_view(PPCRegister& view) {
   if (!roster.HasExternalTracker()) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   if (!guest::Plausible(view.u32)) return;
-  const int seat = mem.Load32(0x8300EE34) == view.u32 ? 1 :
-      mem.Load32(0x8300EE38) == view.u32 ? mp16::DistrictSeat(roster.leaders, mp16::AppliedTicks()) : 0;
+  const int seat = mp16::CrowdViewSeat(view.u32, mem.Load32(0x8300EE34).value_or(0),
+      mem.Load32(0x8300EE38).value_or(0), roster.leaders, mp16::AppliedTicks());
   if (!seat || !roster.characters[seat - 1]) return;
-  const auto src = mem.View(roster.characters[seat - 1] + 272, 64, false);
+  const int bank = mem.Load32(0x8300EE38) == view.u32 ? 1 : 0;
+  const auto src = crowd_views.session == roster.session && crowd_views.valid[bank]
+      ? crowd_views.transforms[bank].data()
+      : mem.View(roster.characters[seat - 1] + 272, 64, false);
   const auto dst = mem.View(view.u32, 120, true);
   if (!src || !dst) return;
   // Only the three spatial components belong to the actor. Its fourth

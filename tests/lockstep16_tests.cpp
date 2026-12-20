@@ -146,6 +146,11 @@ void TestWaveDistance() {
 
 void TestAgentDistances() {
   CHECK(DistrictSeat(1, 310) == 0);
+  CHECK(CrowdViewSeat(10, 10, 20, 9, 170) == 1);
+  CHECK(CrowdViewSeat(20, 10, 20, 9, 170) == 4);
+  CHECK(CrowdViewSeat(20, 10, 20, 1, 171) == 1);
+  CHECK(CrowdViewSeat(30, 10, 20, 1, 171) == 0);
+  CHECK(CrowdViewSeat(20, 10, 20, Bit(1) | Bit(16), 310) == 16);
   CHECK(DistrictSeat(15, 30) == 2);
   CHECK(DistrictSeat(15, 31) == 3);
   CHECK(DistrictSeat(15, 62) == 4);

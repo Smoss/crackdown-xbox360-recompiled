@@ -59,6 +59,18 @@ inline int DistrictSeat(uint16_t leaders, uint32_t tick) {
   return std::countr_zero(leaders) + 1;
 }
 
+// TU6 may consume the second scratch view for one last pass after
+// districts merge. Anchor that pass to the host so local cameras
+// cannot influence pedestrian removal and traffic AI.
+inline int CrowdViewSeat(uint32_t view, uint32_t primary, uint32_t secondary,
+                         uint16_t leaders, uint32_t tick) {
+  if (!view) return 0;
+  if (view == primary) return 1;
+  if (view != secondary) return 0;
+  const auto remote = DistrictSeat(leaders, tick);
+  return remote ? remote : 1;
+}
+
 // The controller lookup takes a zero-based player index. Only the district
 // rules caller uses the second bank to represent the current remote region.
 inline uint32_t IndexedController(const CombatRoster& roster, uint32_t index,

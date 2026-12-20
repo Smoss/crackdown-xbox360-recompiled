@@ -1013,7 +1013,7 @@ with everyone still on foot. It exercises scoring and replication, not
 player navigation or driving a road course.
 
 ```powershell
-python tools/mp16-check-parity.py --race-test --seconds 75 @logs
+python tools/mp16-check-parity.py --race-test --seconds 120 @logs
 ```
 
 The earlier runs below used inverted course labels and eligibility.
@@ -1084,9 +1084,41 @@ Logs 882–885 matched all five board changes and 40 world samples.
 Only the driver earned credit. The car reached 13.77 m/s at tick 750,
 wrecked at 900 and the driver respawned on foot at 990.
 
-**Rooftop 16 traffic remains open.** Logs 886–889 matched all 70
+**Rooftop 16 before the district merge fix.** Logs 886–889 matched all 70
 standings changes through the 17-gate finish and the Road 14 reset.
 All recorded Agent hashes matched through frame 1,200. The strict test
 failed on car 66 at frame 690 for slots 3 and 4. Its first logged
 position difference was 0.001 m at tick 679. Car 74 later spawned
 with different health. Keep the full world comparison enabled.
+
+Logs 890–893 showed car 66 spawned identically but steered differently
+at tick 678. In 894–897 the first divergence was the last update of
+the secondary crowd view at tick 171. Once the two districts merged,
+the remote district selector returned zero and two machines kept a
+local camera in the secondary view. The hook now anchors that view to
+the host for the final pass. Unknown views are still left alone.
+
+With the host fallback alone logs 898–901 matched all 545 traced grid passes,
+27,019 cell updates and 467 vehicle motion samples. All four games
+agreed through the 17-gate finish, the Road 14 reset, 70 board changes
+and 75 seconds of strict world checks.
+
+The Road 14 release repeat (902–905) passed. Rooftop 16 failed again
+at 690 without tracing (906–909), then passed with lighter tracing
+(910–913). Reading the roster a second time during projection still
+allowed the job to see a different transform. The crowd hook now
+captures the two actor transforms when TU6 prepares the trackers at
+82379BA0 and uses the copies during projection at 8237A5D0. Each
+pass resets the copies. Session checks prevent reuse across rooms.
+
+Two fresh four-player rooms on the release build without tracing
+(logs 914–917 and 918–921) passed 120 seconds each through frame
+3,600. Both runs matched all 35 starts and 70 standings changes.
+Agents finished Rooftop 16 in order 4, 3, 2, 1 by tick 649 and
+reset on Road 14 at 721. All 120 host checksums were identical
+between launches. The checks cover the tracked Agents and selected
+traffic, not the entire city.
+
+The same release build passed the Road 14 repeat (922–925) through
+frame 1,200, including all three driver credits, movement, wreck and
+on-foot recovery. The nine focused headless tests also passed.
