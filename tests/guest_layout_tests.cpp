@@ -123,6 +123,11 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
   a["mp16_district_manager"] = [](const GuestLayout& l) { return l.district_manager; };
   a["mp16_city_characters"] = [](const GuestLayout& l) { return l.city_characters; };
+  a["mp16_character_visible"] = [](const GuestLayout& l) { return l.character_visible; };
+  a["mp16_character_model"] = [](const GuestLayout& l) { return l.character_model; };
+  a["mp16_character_actor"] = [](const GuestLayout& l) { return l.character_actor; };
+  a["mp16_character_distance"] = [](const GuestLayout& l) { return l.character_distance; };
+  a["mp16_character_lod"] = [](const GuestLayout& l) { return l.character_lod; };
   a["mp16_character_owner"] = [](const GuestLayout& l) { return l.character_owner; };
   a["mp16_owner_bias"] = [](const GuestLayout& l) { return l.owner_bias; };
   a["mp16_crowd_views"] = [](const GuestLayout& l) { return l.crowd_views; };

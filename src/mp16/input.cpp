@@ -1782,8 +1782,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (!(flags & 2)) invoke(calls.display_agent, body, 30);
       }
       CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} age={} state={} flags={:02X}/{:02X} loaded={} visible={} model={:08X} actor={:08X}",
-          s, age, state, flags, guest::Load8(base, body + 187), loaded, guest::Load8(base, body + 892),
-          guest::Load32(base, body + 7448), guest::Load32(base, body + 3008));
+          s, age, state, flags, guest::Load8(base, body + 187), loaded, guest::Load8(base, body + Layout().character_visible),
+          guest::Load32(base, body + Layout().character_model), guest::Load32(base, body + Layout().character_actor));
     }
     const auto previous = combat.load();
     uint16_t region_mask = previous.session == wanted ? previous.leaders & f.mask : 0;
@@ -1858,11 +1858,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             }
             if (pose && guest::CheckedMemory::ForGuestThread().Readable(camera, 6544))
               CRACKDOWN_ONLINE_EVENT("[MP16]", "stream owner={} frame={} xyz={},{},{} visible={} model={:08X} camera={},{},{} state={} nearest={} lod={}",
-                  s, f.tick, pose->x, pose->y, pose->z, guest::Load8(base, body + 892),
-                  guest::Load32(base, body + 7448), guest::LoadFloat(base, camera + 320),
+                  s, f.tick, pose->x, pose->y, pose->z, guest::Load8(base, body + Layout().character_visible),
+                  guest::Load32(base, body + Layout().character_model), guest::LoadFloat(base, camera + 320),
                   guest::LoadFloat(base, camera + 324), guest::LoadFloat(base, camera + 328),
-                  guest::Load32(base, camera + Layout().camera_state), guest::LoadFloat(base, body + 7028),
-                  guest::Load8(base, body + 7069));
+                  guest::Load32(base, camera + Layout().camera_state), guest::LoadFloat(base, body + Layout().character_distance),
+                  guest::Load8(base, body + Layout().character_lod));
           }
         }
         CRACKDOWN_ONLINE_EVENT("[MP16]", "stream check frame={} leaders={} enabled={} updated={}",

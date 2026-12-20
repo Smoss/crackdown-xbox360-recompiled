@@ -401,7 +401,7 @@ fn,MP16 crowd nodes,82340268,82375450,7D8802A6,7D8802A6,208,208,Filter spatial r
 fn,MP16 spatial query,82A24880,82AADA80,7D8802A6,7D8802A6,352,352,Query indexed points into descriptor scratch; ratio 1.00
 fn,MP16 crowd grid,823337E8,82368AB8,7D8802A6,7D8802A6,1456,1280,Different allocation calls. Both consume config +4 and build eight-byte links at grid +1396; ratio 0.62
 fn,MP16 grid insert,82335168,8236A368,7D8802A6,7D8802A6,112,112,Attach object to crowd grid; ratio 1.00
-fn,MP16 leaderboard rows,,8247ACA0,,7D8802A6,,1904,TU6 XL statistics result reader
+fn,MP16 leaderboard rows,8242A910,8247ACA0,7D8802A6,7D8802A6,1880,1904,XL statistics result reader view at request+64 then +4; ratio 0.99
 fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
 fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
 fn,MP16 explosion,82374E60,823B4380,7D8802A6,7D8802A6,132,132,TU6 explosion manager dispatch; ratio 1.00
@@ -449,6 +449,11 @@ return,mp16_enforcer_actor_return,,8240D5AC,,2B030000,,,TU6 enforcer initial con
 return,mp16_enforcer_ally_return,,8240D64C,,2B030000,,,TU6 enforcer second controller check
 note,MP16 city loop,82336190,8236B390,,,,,Walks character controller list at manager+276
 note,MP16 character owner,822A30D8,822CBDB0,,,,,Agent respawn resolves character controller
+layout,mp16_character_visible,888,892,,,,,Character streaming probe at 822A1450 and 822CA1D8
+layout,mp16_character_model,9400,7448,,,,,Character streaming probe at 8229B404 and 822C4084
+layout,mp16_character_actor,4672,3008,,,,,Character streaming probe at 822A1C54 and 822CA9B4
+layout,mp16_character_distance,9024,7028,,,,,Character streaming probe at 822A149C and 822CA224
+layout,mp16_character_lod,9035,7069,,,,,Character streaming probe at 822A1204 and 822C9F8C
 layout,mp16_character_owner,5148,3184,,,,,Controller link on the character
 layout,mp16_owner_bias,32,0,,,,,Base stores controller+32. TU6 stores controller
 data,mp16_city_characters,82DE2368,82E797A8,,,,,Character controller list owner

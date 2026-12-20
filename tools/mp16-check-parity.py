@@ -441,6 +441,26 @@ def check_water_entry(paths):
     print("Vehicle positions and speeds matched at log precision for frames 685 through 697.")
 
 
+def check_drive_motion(paths):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        wrecked = re.findall(r"tick=900 host=(\d+) .*hp=0\.00 wreck=true", log)
+        if len(wrecked) != 1:
+            raise ValueError(f"{path}: expected one wreck at frame 900")
+        trace = [(int(tick), tuple(map(float, xyz.split(","))), float(speed))
+                 for tick, xyz, speed in re.findall(
+                     rf"tick=(\d+) host={wrecked[0]} xyz=(\S+) speed=(\S+) .*wreck=false", log)
+                 if 690 <= int(tick) < 900]
+        if len(trace) < 3 or not any(speed > 5 and math.dist(xyz, trace[0][1]) > 1
+                                     for _, xyz, speed in trace):
+            raise ValueError(f"{path}: no driven motion before the wreck")
+        if reference is not None and reference != (wrecked[0], trace):
+            raise ValueError(f"{path}: driven vehicle or trajectory differs")
+        reference = wrecked[0], trace
+    print(f"All peers matched car {wrecked[0]} over {len(trace)} samples before the wreck.")
+
+
 def check_driver(paths, end):
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
@@ -1322,6 +1342,7 @@ def main():
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
     parser.add_argument("--docks-vehicles", action="store_true", help="compare vehicle arrivals near the docks")
+    parser.add_argument("--drive-motion", action="store_true", help="compare the driven car before the scripted wreck")
     route.add_argument("--driver", action="store_true", help="require a seated death and synchronized recovery")
     route.add_argument("--tunnel", action="store_true", help="check the Door 1 road samples and return")
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
@@ -1481,10 +1502,14 @@ def main():
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:
         check_mixed_routes(args.logs, runs)
+    if args.drive_motion and not args.driver:
+        parser.error("--drive-motion requires --driver")
     if args.driver:
         if slots != {1, 2, 3, 4} or end < 1200:
             parser.error("driver test requires slots 1 to 4 and at least 40 seconds")
         check_driver(args.logs, end)
+        if args.drive_motion:
+            check_drive_motion(args.logs)
     if args.docks_vehicles:
         if not (args.streaming or args.street_level) or end < 1350 or slots != {1, 2, 3, 4}:
             parser.error("docks vehicles require the four-player split for at least 45 seconds")

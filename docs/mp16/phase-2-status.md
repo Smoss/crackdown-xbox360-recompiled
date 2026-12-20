@@ -1697,3 +1697,55 @@ arrivals and the same respawn and water crossing. Checksums matched
 for 60 seconds and all 12 observer paths had zero peak error at log
 precision. All listeners kept nearby effects. The controlled distant
 sound was skipped. No natural distant skips were observed.
+
+### Retail campaign reload and supply selection
+
+Use the four individual run IDs from a prior street test, each with
+the matching profile name and `-Base -AutoRoom -StreetLevel -SupplyTest
+-FromRun <id>`. Check with `--supply --campaign --skills --seconds 60`.
+
+In logs 1104 to 1107 both agents reached their selected supply points,
+but the stream probe read TU6 character fields. The visibility byte
+is at +888 on retail and +892 on TU6. The verifier checks the offsets
+for visibility, model, actor, distance and LOD in both pinned images.
+The empty XL view guard also applies to the retail reader at 8242A910.
+
+Logs 1108 to 1111 repeated the reload with those probes. All four
+loaded the same 661 bytes of host world records. Each guest retained
+4,680 bytes of personal data. Everyone saw both unlocks. Slots 3 and 4
+respawned independently at points 1 and 2 and were visible locally at
+450. Skills and world checksums matched through 1,800 ticks. All 12
+observer paths matched at log precision.
+
+Manual retail sessions can also specify a dedicated MP16 WSS Worker
+with `-Base -Worker`. Automated routes remain loopback only. The
+10 Worker tests cover pool separation. Live tests used loopback.
+
+### Retail driving
+
+Logs 1112 to 1115 used `-Base -AutoRoom -DriverTest`. Agent 3 entered
+car 4 using Y and accelerated across the garage. At tick 750 the
+car had moved over 20 metres from its position at 690 and reached
+18.974 m/s. All four matched 108 position and speed samples before
+the scripted wreck at 900. The driver respawned at 990 and all three
+observers saw the return to healthy on-foot play. The 12 observer
+paths matched and the world checksums agreed for 45 seconds.
+Recheck with `--driver --drive-motion --skills --seconds 45`.
+
+### Six-seat retail smoke tests
+
+In logs 1116 to 1121 all six joined a single room and the 30 observer
+paths agreed. NPC damage killed slot 2 at 1049, so only four returning
+players moved at the scheduled regroup at 1050. The strict bubble
+test failed and the preset check caught a pending respawn transition.
+All six agreed on respawn at 1138 and one active region at 1140.
+Slot 4 disconnected at 1362 and all five survivors matched through
+1680. The standard checksum and departure checks passed.
+
+Logs 1122 to 1127 used `-Base -AutoRoom -StreetLevel -AutoSeats 6
+-BubbleTest -DocksSlot 6`. All six trackers were active together,
+with district coverage across all seats. All returned to one region
+at 1050. The preset and model checks and all 30 observer paths passed.
+Slot 4 departed at 1253. The five survivors matched through 1560.
+Check with `--seconds 38 --bubbles --drop 4` and the separate agent
+checker with `--presets`. No 16-process live run was attempted.

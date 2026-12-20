@@ -325,7 +325,8 @@ Pass the four log paths to `python tools/mp16-check-parity.py`.
 - With `-TunnelTest`, leave controls idle through frame 1500. Check
   with `--tunnel --seconds 50` for the Door 1 split, road height,
   dossier dismissal, tracker masks and regroup.
-- With `-DriverTest`, hide the panel on slot 3. After frame 300 press
+- With `-AutoRoom -DriverTest`, slot 3 requests entry at frame 360 and
+  accelerates at 690. For manual `-DriverTest`, hide the panel on slot 3. After frame 300 press
   P to enter the nearby car before frame 900. Stay in the garage.
   Press Space during the three seconds after the wreck and confirm
   the map stays closed. Check with `--driver --seconds 40`.

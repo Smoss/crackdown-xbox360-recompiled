@@ -37,6 +37,11 @@ struct GuestLayout {
   uint32_t gang_reset_register;
   uint32_t district_manager;
   uint32_t city_characters;
+  uint32_t character_visible;
+  uint32_t character_model;
+  uint32_t character_actor;
+  uint32_t character_distance;
+  uint32_t character_lod;
   uint32_t character_owner;
   uint32_t owner_bias;
   uint32_t crowd_views;
@@ -198,6 +203,11 @@ inline constexpr GuestLayout kLayoutBase = {
     .gang_reset_register = 29,
     .district_manager = 0x82DE44F4,
     .city_characters = 0x82DE2368,
+    .character_visible = 888,
+    .character_model = 9400,
+    .character_actor = 4672,
+    .character_distance = 9024,
+    .character_lod = 9035,
     .character_owner = 5148,
     .owner_bias = 32,
     .crowd_views = 0x82FDE454,
@@ -345,6 +355,11 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .gang_reset_register = 30,
     .district_manager = 0x82E7B9F0,
     .city_characters = 0x82E797A8,
+    .character_visible = 892,
+    .character_model = 7448,
+    .character_actor = 3008,
+    .character_distance = 7028,
+    .character_lod = 7069,
     .character_owner = 3184,
     .owner_bias = 0,
     .crowd_views = 0x8300EE34,

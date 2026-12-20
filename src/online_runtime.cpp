@@ -165,8 +165,9 @@ void ConfigureOnline(const std::filesystem::path& user_dir, const std::string& g
   if (g_configured) return;
   const auto mode = EnvironmentValue("CRACKDOWN_MP16");
   const auto endpoint = mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv));
-  g_mp16 = (guest == online::kGuestTu6 && mode == "1" && endpoint != mp16::Endpoint::Disabled) ||
-           (guest == online::kGuestBase && mode == "base" && endpoint == mp16::Endpoint::Local);
+  g_mp16 = endpoint != mp16::Endpoint::Disabled &&
+           ((guest == online::kGuestTu6 && mode == "1") ||
+            (guest == online::kGuestBase && mode == "base"));
   g_user_dir = user_dir;
   g_guest = guest;
   g_content = content & (online::kContentMask | online::kContentUnverified);

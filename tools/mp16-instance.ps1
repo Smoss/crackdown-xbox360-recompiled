@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Launch an isolated TU6 test on loopback or an explicit MP16 WSS Worker.
-  -Base selects an isolated retail loopback profile without any update or DLC.
+  Launch an isolated multiplayer test on loopback or an explicit MP16 WSS Worker.
+  -Base selects an isolated retail profile without any update or DLC.
   TU6 copies the installed title update and, for TagTest or RaceTest, the Free-For-All pack and its header.
   Never copies the main profile, saves or online identity.
 #>
@@ -112,7 +112,7 @@ if ($AutoRoom -and ($Worker -or 'abcdef'.Substring(0,$AutoSeats).IndexOf($label)
 }
 $profiles = Join-Path $build 'online-instances\mp16'
 if ($Base) {
-    if ($Worker -or $TagTest -or $RaceTest) { throw 'Base requires loopback without TU6 game modes.' }
+    if ($TagTest -or $RaceTest) { throw 'Base does not support TU6 game modes.' }
     $profiles = Join-Path $profiles 'base'
 }
 if ($RecordTicks -or $ReplayRun) {

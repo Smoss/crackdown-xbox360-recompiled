@@ -88,6 +88,18 @@ def check_registration(image, column, records):
         if actual != int(row[column], 16 if row['kind'] == 'data' else 10):
             print('MISMATCH %s %s: registration references %08X' % (column, name, actual))
             failures += 1
+    probes = {
+        "mp16_character_visible": (0x822A1450, 0x822CA1D8),
+        "mp16_character_model": (0x8229B404, 0x822C4084),
+        "mp16_character_actor": (0x822A1C54, 0x822CA9B4),
+        "mp16_character_distance": (0x822A149C, 0x822CA224),
+        "mp16_character_lod": (0x822A1204, 0x822C9F8C),
+    }
+    for name, addresses in probes.items():
+        pc = addresses[0 if column == "tu0" else 1]
+        if (image.word(pc) & 65535) != int(records[name][column]):
+            print("MISMATCH %s %s at %08X" % (column, name, pc))
+            failures += 1
     getter = int(records["mp16_get_skills"][column], 16)
     offset = int(records["mp16_character_skills"][column])
     # Several unrelated classes have identical two-instruction accessors.
