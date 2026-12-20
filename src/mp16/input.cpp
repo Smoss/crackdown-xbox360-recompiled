@@ -385,17 +385,17 @@ uint32_t BossInfo(unsigned id) {
   return boss;
 }
 
-// TU6 updates the discovery word at controller+4492 and the low word
-// of the 64-bit defeat mask in the stats object at controller+5248.
+// Discovery is stored inline. Defeats use the low word of the
+// statistics object's big-endian 64-bit mask.
 uint16_t CreditBoss(uint8_t* base, const CombatRoster& roster, unsigned id, bool killed) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   uint16_t credited = 0;
   for (int i = 0; i < kSeats; ++i) {
     const auto controller = roster.controllers[i];
     if (!controller) continue;
-    const auto stats = killed ? mem.Load32(controller + 5248).value_or(0) : controller;
+    const auto stats = killed ? mem.Load32(controller + Layout().boss_stats).value_or(0) : controller;
     if (!guest::Plausible(stats)) continue;
-    const auto word = stats + (killed ? 364 : 4492);
+    const auto word = stats + (killed ? Layout().boss_defeat : Layout().boss_discovery);
     if (!mem.Writable(word, 4)) continue;
     guest::Store32(base, word, guest::Load32(base, word) | (1u << id));
     credited |= Bit(i+1);

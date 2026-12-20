@@ -56,6 +56,9 @@ struct GuestLayout {
   uint32_t supply_unlock_return;
   uint32_t campaign_read_return;
   uint32_t campaign_finish_return;
+  uint32_t boss_discovery;
+  uint32_t boss_stats;
+  uint32_t boss_defeat;
   uint32_t campaign_version;
   uint32_t weapon_stride;
   uint32_t armory;
@@ -213,6 +216,9 @@ inline constexpr GuestLayout kLayoutBase = {
     .supply_unlock_return = 0x82533490,
     .campaign_read_return = 0x8254E420,
     .campaign_finish_return = 0x8254E65C,
+    .boss_discovery = 4468,
+    .boss_stats = 4888,
+    .boss_defeat = 196,
     .campaign_version = 4,
     .weapon_stride = 112,
     .armory = 0x835d3f84,
@@ -357,6 +363,9 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .supply_unlock_return = 0x8259CEE8,
     .campaign_read_return = 0x825B90D8,
     .campaign_finish_return = 0x825B94A8,
+    .boss_discovery = 4492,
+    .boss_stats = 5248,
+    .boss_defeat = 364,
     .campaign_version = 6,
     .weapon_stride = 88,
     .armory = 0x835fb7ec,

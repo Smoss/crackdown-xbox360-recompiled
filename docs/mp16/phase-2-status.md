@@ -1644,3 +1644,25 @@ After this change the four-player hidden orb run (1072 to 1075)
 matched through frame 510. Only seats 3 and 4 collected orb 793.
 Their saves recorded 10 XP in each skill and no duplicate award.
 All four file-close callbacks arrived at frame 511 before room exit.
+
+### Boss credit and campaign presentation
+
+Retail stores discovery at controller +4468 and the statistics pointer
+at +4888. The low defeat word is at statistics +196. TU6 uses +4492,
++5248 and +364. Each native discovery fixture visits all 21 bosses
+twice, preserves unrelated flags and observes one save request per
+boss. The verifier checks both native defeat stores, the presentation
+call to discovery, the two dossier pointers and the video enable byte
+after each of the four movie singleton lookups.
+
+The scripted four-player TU6 encounter in logs 1076 to 1079 matched
+through frame 510. Discovery and defeat credited all four players.
+Only the host's file recorded the world change. This test invokes the
+game's encounter handlers directly. It does not test a natural trigger.
+
+Reloading those four files (1080 to 1083) preserved discovery and
+defeat on every peer without repeating either event through frame
+510. All 12 focused headless groups and 690 pinned-image checks
+passed. The 10 Worker tests also passed, including isolation of retail,
+TU6 and standard co-op. The 16-seat Worker cases simulate routing
+without launching game processes.

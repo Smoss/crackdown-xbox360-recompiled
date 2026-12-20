@@ -87,6 +87,9 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_supply_unlock_return"] = [](const GuestLayout& l) { return l.supply_unlock_return; };
   a["mp16_campaign_read_return"] = [](const GuestLayout& l) { return l.campaign_read_return; };
   a["mp16_campaign_finish_return"] = [](const GuestLayout& l) { return l.campaign_finish_return; };
+  a["mp16_boss_discovery"] = [](const GuestLayout& l) { return l.boss_discovery; };
+  a["mp16_boss_stats"] = [](const GuestLayout& l) { return l.boss_stats; };
+  a["mp16_boss_defeat"] = [](const GuestLayout& l) { return l.boss_defeat; };
   a["mp16_campaign_version"] = [](const GuestLayout& l) { return l.campaign_version; };
   a["mp16_weapon_stride"] = [](const GuestLayout& l) { return l.weapon_stride; };
   a["mp16_armory"] = [](const GuestLayout& l) { return l.armory; };

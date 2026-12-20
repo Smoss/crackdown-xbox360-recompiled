@@ -218,6 +218,9 @@ def check_world(image, column, records):
 
     motion = [int(records['mp16_motion_' + k][column], 16) for k in ('transform', 'linear', 'angular')]
     checks = {
+        'boss_discovery': (word('reveal boss', 17) & 65535) + (word('reveal boss', 21) & 65535),
+        'boss_stats': word('boss killed', 92) & 65535,
+        'boss_defeat': (word('boss killed', 96) & 65532) + 4,
         'writer_data': word('write_campaign_bytes', 16) & 65535,
         'writer_size': word('write_campaign_bytes', 8) & 65535,
         'writer_valid': word('write_campaign_bytes', 13) & 65535,
@@ -235,6 +238,14 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'boss presentation': calls('boss presentation', 65, 'reveal boss'),
+        'discovery manager': calls('reveal boss', 40, 'save manager'),
+        'discovery save': calls('reveal boss', 42, 'request save'),
+        'boss flags': word('reveal boss', 9) == 0x99230090 and word('boss killed', 161) == 0x9BBF0094,
+        'boss second member': word('boss killed', 104) == word('boss killed', 92) and
+                              word('boss killed', 108) == word('boss killed', 96),
+        'dossier pointers': word('dossier request', 6) & 65535 == 108 and
+                            word('dossier request', 27) & 65535 == 112,
         'save close': returns_to('save_closed_return', 'save completed'),
         'save busy': word('request save', 5) == 0x897F0004,
         'save reason': calls('request save', 11, 'save reason'),
@@ -270,6 +281,13 @@ def check_world(image, column, records):
         'point blast': calls('point explosion', 35, 'explosion'),
         'blast manager': calls('explosion caller', 2, 'explosion'),
     }
+    for name, index in [('campaign movie', 21 if column == 'tu0' else 22),
+                        ('campaign movie start', 9), ('campaign video stream', 16),
+                        ('campaign video state', 81)]:
+        target = int(records['movie singleton'][column], 16)
+        site = address(name) + (index - 1)*4
+        tests[name] = (image.word(site) == (0x48000001 | ((target - site) & 0x03fffffc))
+                       and word(name, index) == 0x89630098)
     # The pickup effect is called immediately after the bank-indexed clear.
     retail = column == 'tu0'
     after = int(records['mp16_orb_return'][column], 16)

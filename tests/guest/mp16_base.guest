@@ -126,6 +126,8 @@ run make_button sub_8240B0B0
 host allocate_action sub_82381650
 run save_agent_skills sub_82504128
 run get_agent_skills sub_822989B8
+run discover_boss sub_823CB840
+host get_coordinator sub_82691308
 run request_game_save sub_82672DD8
 run skip_game_save sub_82673178
 host save_flag sub_8254F138
