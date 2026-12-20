@@ -3,6 +3,7 @@ import argparse
 import math
 import subprocess
 import sys
+import struct
 from datetime import datetime
 from pathlib import Path
 import re
@@ -439,23 +440,105 @@ def check_regions(paths, end, street, docks):
                 if 30 <= int(row[0]) <= end]
         if [row[0] for row in rows] != list(range(30, end + 1, 30)):
             raise ValueError(f"{path}: missing or duplicate region counters")
+        expected = dict(zip((270, 540, 660, 1050, 1350), route_masks(docks)))
+        if street and end >= 1050:
+            # Each sample includes the previous 30 ticks. A late death
+            # still contributes its district until the next full interval.
+            respawn = re.search(rf"ring respawn slot={docks} frame=(\d+)", log)
+            alive = {int(f): int(mask) for f, mask in re.findall(
+                r"ai probe frame=(1020|1050) alive=(\d+)", log)}
+            if not respawn or len(alive) != 2:
+                raise ValueError(f"{path}: missing docks respawn or health probe")
+            dock_bit = 1 << (docks - 1)
+            for tick in (1050, 1080):
+                at_docks = int(respawn[1]) > tick - 30 and alive[tick - 30] & dock_bit
+                expected[tick] = 15 if at_docks else 15 & ~dock_bit
         for index, row in enumerate(rows):
             frame, _, characters, vehicles, entities, _, _, selected = row
             if reference is not None and reference[index] != row:
                 raise ValueError(f"{path}: region counters differ at {frame}: {row} vs {reference[index]}")
             if not min(characters, vehicles, entities) or not 0 < selected <= 15:
                 raise ValueError(f"{path}: inactive city distance checks at {frame}")
-            # The counters cover the previous 30 steps. Check settled
-            # intervals away from respawn and streaming transitions.
-            expected = dict(zip((270, 540, 660, 1050, 1350), route_masks(docks)))
-            if street:
-                expected[1050] &= ~(1 << (docks - 1))
             if frame in expected and selected != expected[frame]:
                 raise ValueError(f"{path}: selected regions {selected} at {frame}, expected {expected[frame]}")
         reference = rows
     totals = [sum(row[i] for row in reference) for i in range(1, 7)]
     print("City queries per game:", dict(zip(
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
+
+
+def check_skill_save(path, log, seat, baselines):
+    settings = re.search(r"Player settings: (.*)", log)
+    if not settings:
+        raise ValueError(f"{path}: missing sandbox path")
+    root = Path(settings[1]).resolve().parent
+    runs = Path(__file__).resolve().parents[1] / "build" / "online-instances" / "mp16" / "runs"
+    save = (root / "B13EBABEBABEBABE" / "4D5307DC" / "00000001" / "Crackdown.sav" / "Crackdown.sav").resolve()
+    if not save.is_relative_to(runs) or root.name != "user_data":
+        raise ValueError(f"{path}: expected a local isolated MP16 profile")
+    data = save.read_bytes()
+    pos = 0
+    skills = []
+    while pos + 20 <= len(data):
+        magic, version, kind, _, size = struct.unpack_from(">5I", data, pos)
+        pos += 20
+        if magic != 0x4352414B or version != 6 or size > len(data) - pos:
+            raise ValueError(f"{path}: malformed TU6 campaign chunk")
+        if kind == 1 and size == 0:
+            break
+        if kind == 3:
+            skills.append(data[pos:pos+size])
+            skill_start = pos - 20
+        pos += size
+    else:
+        raise ValueError(f"{path}: missing campaign terminator")
+    expected = b"\0" + struct.pack(">BBff", seat, seat, seat * .25, 0) + struct.pack(">BBff", 1, 1, 0, 0) * 4
+    if pos != len(data) or skills != [expected]:
+        raise ValueError(f"{path}: saved skill record differs from slot {seat}")
+    if baselines and seat > 1:
+        run = baselines[seat - 2]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", run):
+            raise ValueError(f"{path}: invalid baseline run")
+        prior = (runs / run / "abcd"[seat - 1] / "user_data" / save.relative_to(root)).resolve()
+        if not prior.is_relative_to(runs) or prior == save:
+            raise ValueError(f"{path}: invalid prior campaign")
+        original = prior.read_bytes()
+        if f"preserved campaign bytes={len(original)} " not in log:
+            raise ValueError(f"{path}: guest autosave was not observed")
+        end = skill_start + 20 + len(expected)
+        if data[:skill_start] != original[:skill_start] or data[end:] != original[end:]:
+            raise ValueError(f"{path}: guest campaign changed outside the skill record")
+
+
+def check_skills(paths, runs, distinct, saves, baselines):
+    profiles = {}
+    logs = []
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        logs.append((path, log))
+        rows = re.findall(r"campaign skills slot=(\d+) valid=true mode=[01] levels=([1-5](?:,[1-5]){4})", log)
+        if len(rows) != 1 or int(rows[0][0]) != slot:
+            raise ValueError(f"{path}: missing or invalid campaign skill record")
+        profiles[slot] = rows[0][1]
+        if saves:
+            check_skill_save(path, log, slot, baselines)
+    for path, log in logs:
+        rows = re.findall(r"\[MP16\] skills slot=(\d+) applied=(\w+) levels=([1-5](?:,[1-5]){4})", log)
+        if len(rows) != len(profiles) or {int(s): v for s, ok, v in rows if ok == "true"} != profiles:
+            raise ValueError(f"{path}: applied skills differ from submitted profiles")
+        if distinct:
+            samples = re.findall(r"skill sample frame=(\d+) seat=(\d+) valid=true base=(\d+) level=(\d+) xp=(\S+)", log)
+            actual = [(int(f), int(s), int(b), int(l), float(x)) for f, s, b, l, x in samples]
+            expected = [(f, s, s, s, s * .25) for f in (30, 300, 1800) for s in range(1, 5)]
+            if actual != expected:
+                raise ValueError(f"{path}: skill samples differ from the scripted assignments: {actual}")
+    print("All agents matched their submitted skills on every peer.")
+    if distinct:
+        print("Distinct skill levels and XP matched at frames 30, 300 and 1800.")
+    if saves:
+        print("Each sandbox save contains only its own 51-byte skill record.")
+    if baselines:
+        print("All three guest campaigns matched their prior saves outside the skill record.")
 
 
 def check_gangs(paths, end, events):
@@ -632,6 +715,11 @@ def main():
     parser.add_argument("--indexed", action="store_true", help="verify all controller indices and district owners")
     parser.add_argument("--population", action="store_true", help="compare live NPC counts at the docks")
     parser.add_argument("--gang-timers", action="store_true", help="verify live TU6 gang update timing")
+    parser.add_argument("--skills", action="store_true", help="compare each submitted skill profile with all creations")
+    parser.add_argument("--distinct-skills", action="store_true", help="verify SkillTest levels and progress")
+    parser.add_argument("--skill-saves", action="store_true", help="also read isolated SkillTest campaign saves")
+    parser.add_argument("--guest-baselines", nargs=3, metavar=("B", "C", "D"),
+                        help="compare reloaded guest campaigns with their three FromRun IDs")
     parser.add_argument("--gang-events", action="store_true", help="verify scripted GangTest events and timing")
     parser.add_argument("--regions", action="store_true", help="compare live city distance checks and region selection")
     parser.add_argument("--districts", action="store_true", help="verify all three district passes on the split route")
@@ -692,6 +780,14 @@ def main():
         check_water_entry(args.logs)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
+    if args.guest_baselines:
+        args.skill_saves = True
+    if args.skill_saves:
+        args.distinct_skills = True
+    if args.skills or args.distinct_skills:
+        if args.distinct_skills and (not args.street_level or end < 1800):
+            parser.error("distinct skills require a 60-second street-level test")
+        check_skills(args.logs, runs, args.distinct_skills, args.skill_saves, args.guest_baselines)
     if args.gang_timers or args.gang_events:
         if not (args.street_level or args.streaming) or (args.gang_events and end < 2100):
             parser.error("gang checks require the four-agent split and at least 70 seconds for --gang-events")

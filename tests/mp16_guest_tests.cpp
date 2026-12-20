@@ -59,6 +59,39 @@ void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
   record.u64 = TrackerGridRecord(grid_remotes, tracker.u32, record.u32);
 }
 
+static Bytes serialized_skills;
+static size_t skill_cursor;
+REX_EXTERN(write_skill_bytes) {
+  const auto p = base + ctx.r4.u32;
+  serialized_skills.insert(serialized_skills.end(), p, p + ctx.r5.u32);
+}
+REX_EXTERN(read_skill_bytes) {
+  CHECK(skill_cursor + ctx.r5.u32 <= serialized_skills.size());
+  std::copy_n(serialized_skills.data() + skill_cursor, ctx.r5.u32, base + ctx.r4.u32);
+  skill_cursor += ctx.r5.u32;
+  ctx.r3.u64 = 1;
+}
+
+static void TestSkillSerialization(uint8_t* base) {
+  constexpr auto skills = kHeap + 0x790000, stream = skills + 512, copy = stream + 512;
+  for (int i = 0; i < 5; ++i) {
+    base[skills + 12 + i] = 1 + i;
+    base[skills + 17 + i] = 5 - i;
+    StoreBE32(base + skills, 28 + 4*i, std::bit_cast<uint32_t>(3.5f + i));
+    StoreBE32(base + skills, 48 + 4*i, std::bit_cast<uint32_t>(.25f + i));
+  }
+  base[skills + 341] = 1;
+  base[stream + 84] = 1;
+  auto ctx = Registers(skills, stream);
+  write_skills(ctx, base);
+  auto profile = AgentSkills::Read(base + skills);
+  CHECK(profile.Valid());
+  CHECK(serialized_skills == Bytes(profile.data.begin(), profile.data.end()));
+  ctx = Registers(copy, stream);
+  read_skills(ctx, base);
+  CHECK(skill_cursor == AgentSkills::bytes && AgentSkills::Read(base + copy) == profile);
+}
+
 static CombatRoster gang_roster;
 static unsigned gang_lookups;
 REX_EXTERN(gang_controller) {
@@ -293,6 +326,7 @@ int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
   TestGrid(base);
+  TestSkillSerialization(base);
   TestGangEvent(base);
   TestGangDecay(base);
   StoreBE32(base + kActionCount, 0, 80);
@@ -376,6 +410,7 @@ int main() {
     CHECK(LoadBE32(base + kRecords, i * 8 + 4) == 0xffffffff);
   }
   PlayerRegistry16 players;
+  CHECK(!players.HasPlayers());
   Frame frame;
   frame.mask = 0x3f;
   constexpr auto manager = kHeap + InputPool::kBytes + 4096;
@@ -555,6 +590,7 @@ int main() {
   CHECK(LoadBE32(base + kSector, 244) == 0 && base[kSector + 248] == 0);
   CHECK(nodes.empty());
   players.Detach(controller_at(1));
+  CHECK(players.HasPlayers());
   CHECK(!players.Find(1) && players.Slot(controller_at(1)) == 0 && players.Cluster(4).leaders == 30);
   // Keep the engine index at 1. Exercise the title's actual member bind
   // and unbind calls against six independent maps at remote offset +36.

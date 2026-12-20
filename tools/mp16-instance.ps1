@@ -9,11 +9,14 @@ param(
     [ValidateRange(1024,65535)][int]$Port = 8791,
     # A shared run name selects a new set of profiles without overwriting prior saves.
     [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$Run,
+    # Copy a prior isolated campaign for this same seat into a new run.
+    [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$FromRun,
     [uri]$Worker,
     [switch]$RelayOnly,
     [switch]$StreamingTest,
     [switch]$StreetLevel,
     [switch]$GangTest,
+    [switch]$SkillTest,
     [ValidateRange(2,4)][int]$DocksSlot = 2,
     [switch]$TunnelTest,
     [switch]$DriverTest,
@@ -21,8 +24,12 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
+    throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
+}
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
+if ($SkillTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'SkillTest requires StreetLevel and AutoRoom.' }
 if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $TunnelTest)) {
     throw 'Choose only one scripted route.'
 }
@@ -34,6 +41,7 @@ if ($AutoRoom -and ($Worker -or $label -notmatch '^[a-d]$' -or
     throw 'AutoRoom requires a loopback scripted route and profiles a through d.'
 }
 $profiles = Join-Path $build 'online-instances\mp16'
+if ($FromRun) { $prior = Join-Path $profiles "runs\$FromRun\$label\user_data" }
 # Each launch uses a fresh sandbox by default. The campaign save changes
 # the starting vehicles even at the same supply point. Keep prior saves.
 if (-not $Run) { $Run = [guid]::NewGuid().ToString('N') }
@@ -66,6 +74,15 @@ if ($Worker) {
     $service = $Worker.AbsoluteUri
 }
 $settings = Join-Path $folder 'settings.toml'
+if ($FromRun) {
+    foreach ($file in '4D5307DC\profile\User\63E83FFF',
+                      'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
+                      'B13EBABEBABEBABE\4D5307DC\Headers\00000001\Crackdown.sav.header') {
+        $dest = Join-Path $folder $file
+        New-Item -ItemType Directory -Path (Split-Path $dest -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $prior $file) -Destination $dest
+    }
+}
 if (-not (Test-Path -LiteralPath $settings)) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     @(
@@ -106,6 +123,7 @@ $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_SKILL_TEST'] = [string][int]$SkillTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
 $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
 $start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"

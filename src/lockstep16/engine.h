@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <vector>
+#include "lockstep16/skills.h"
 
 namespace crackdown::mp16 {
 
@@ -25,6 +26,8 @@ struct Start {
   uint8_t bubbles = 4;
   bool pvp = false;
   std::array<uint8_t, kSeats> presets{};
+  std::array<AgentSkills, kSeats> skills{};
+  bool HasSkills() const { return skills[0] != AgentSkills{}; }
   bool Valid() const;
   Bytes Encode() const;
   static std::optional<Start> Decode(std::span<const uint8_t> packet);

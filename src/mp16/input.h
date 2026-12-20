@@ -12,6 +12,7 @@ inline std::atomic<bool> launching{false};
 inline std::atomic<uint32_t> campaign_controller{0};
 inline std::atomic<unsigned> hud_frames{0};
 void ConfigureSpawn(const Start& settings, int slot);
+std::optional<AgentSkills> LoadedSkills();
 inline std::atomic<int> preview_slot{0};
 inline std::atomic<int> preview_status{0};
 inline std::atomic<uint16_t> physical_mask{0};

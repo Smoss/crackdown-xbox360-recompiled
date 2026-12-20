@@ -311,3 +311,89 @@ at 2724, cleared its alert at 2725 and matched through 3030. Slot 2
 kept its alert. To repeat, close slot 4 after tick 2130, wait at least
 12 seconds of simulation, close slot 3, then wait another 12 seconds.
 Append `--drop 4 --drop 3` to the 70-second gang check.
+
+## 2B · Agent skill exchange
+
+TU6 reads and writes five skill records in 825AD778 and 825AD858.
+The 51 bytes include one mode byte and five pairs of levels and two
+progress floats per pair. The guest test runs both routines against
+the MP16 representation. Event handlers, temporary modifiers and
+guest pointers are excluded.
+
+The host locks seats and presets before XUI opens the campaign. Each
+game suspends at the first ready campaign frame, reads the original
+agent and submits only its own row. The host publishes the complete
+start packet after all rows arrive and waits for every guest to echo
+it before advancing. The largest start packet is 846 bytes before
+the acknowledgement byte. All peers need the new handshake.
+
+The campaign character takes the host row. Additional characters get
+their rows at creation, in seat order on ticks 15 onward. The original
+level setter resets progress, so both progress counters are restored
+after the setter. The session agrees on the profiles before tick zero.
+The agents themselves still spawn during the opening formation.
+
+For the controlled test add `-SkillTest` to all four street launches.
+Each agent's first skill takes its slot number and one quarter of that
+number in XP. Use `--distinct-skills` to compare the four creation
+records and each peer's reads at frames 30, 300 and 1800. Use
+`--skills` alone for ordinary campaign profiles.
+
+Logs 433–436 passed all 12 physical paths and checksums through
+1800. The agents retained the distinct values across slot 2's death
+and regeneration. The separate on-disk check failed. TU6 wrote the
+second controller's skills to both slot 3 and slot 4 saves. Logs
+437–440 passed the same route with unmodified fresh profiles.
+
+TU6's skill serializer callback at 825679B8 now selects the local
+controller's save interface during MP16 play. In logs 441–444 all four
+agents kept their distinct levels and XP across the 60-second route.
+All 12 remote paths passed. After the docks encounter triggered a
+save, `--skill-saves` checked each sandbox's type 3 record against
+its own expected 51 bytes. The title still controls when saves occur.
+Graceful-leave commits and weapon persistence remain open.
+
+Use `-FromRun <run-id>` with the corresponding seat and a loopback
+AutoRoom route to copy an isolated test save into a new sandbox.
+Logs 445–448 reloaded levels 1 through 4 without overrides. The guests
+agreed with one another but diverged from the host by frame 30.
+The host save included world records absent from the guest saves.
+
+Closing the host while the agents were spread out exposed a separate
+crash in 82579870. Lockstep had ended but TU6 still queried an unloaded
+district through a registered tracker. Keep the district check active
+until the last MP16 controller is released. Repeating the host exit
+after frame 1080 in logs 449–452 left all three guests running.
+
+### Reloading a campaign
+
+Logs 453–456 used four temporary copies of the same host campaign,
+each with the complete type 3 record from that seat's prior save.
+All nine starting vehicles matched. Only the first agent differed.
+TU6 applies the loaded skills to the campaign agent before the HUD
+appears. The hook at 825AD778 stages those values for the lobby and
+restores the initial skills before TU6 derives the character stats.
+Fresh games without a record use the original agent at the HUD.
+
+Logs 457–460 passed all 60 checksums and 12 paths with that change.
+The normal damage log suppressed different hits on each machine.
+Scripted runs now use a separate budget for the exact hit comparison.
+These tests supply matching world data locally. Automatic transfer
+of a host's world to a guest with a different campaign is still open.
+
+TU6's guest save branch in 825B8E28 copies the initial group of
+campaign records but drops later records including types 13 and 14.
+For a supported existing TU6 guest save, MP16 captures the original
+container at 825B90D8 and replaces only the skill record with the
+title's serialized result before the end marker at 825B94A8. TU6
+still writes the file. Use `--guest-baselines B C D` with the three
+guest `-FromRun` IDs to verify their autosaves against the originals.
+
+Logs 461–464 passed the shared-campaign reload through frame 1800.
+All 12 remote paths, 60 checksums, 148 NPC hits and 13 vehicle
+arrivals agreed. The three autosaves matched the 11,629-byte guest
+baselines exactly. The scripted agents earned no new XP on this
+route. A separate test substitutes a changed skill record and checks
+that every other byte survives. The region check uses the previous
+health sample and respawn tick to cover both the early respawn at
+781 in logs 441–444 and the later one at 1128 here.

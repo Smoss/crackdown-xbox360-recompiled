@@ -1,5 +1,6 @@
 #include "mp16/input.h"
 #include "mp16/ai.h"
+#include "mp16/campaign.h"
 #include "mp16/combat.h"
 
 #include <atomic>
@@ -29,7 +30,7 @@ namespace {
 std::mutex mutex;
 std::atomic<uint32_t> epoch{0};
 std::optional<Pad> local;
-int local_slot = 0;
+std::atomic<int> local_slot{0};
 uint32_t local_controller = 0, local_provider = 0;
 std::deque<Frame> pending;
 std::atomic<uint32_t> applied{0};
@@ -261,12 +262,46 @@ std::optional<Spawn> planned;
 uint32_t prepared_controller = 0;
 std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
+std::optional<AgentSkills> loaded_skills;
+std::optional<AgentSkills> saved_skills;
+struct GuestSave {
+  uint32_t writer = 0;
+  Bytes prior;
+};
+thread_local GuestSave guest_save;
+std::array<AgentSkills, kSeats> launch_skills{};
+
+uint32_t SkillsOf(uint32_t controller) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto link = mem.Load32(controller + 292).value_or(0);
+  if (!guest::Plausible(link)) return 0;
+  const auto body = link - 32;
+  const auto vtable = mem.Load32(body).value_or(0);
+  if (!guest::Plausible(vtable) || mem.Load32(vtable + 1240) != kTu6GetSkills ||
+      !mem.Writable(body + 7104, 342)) return 0;
+  return body + 7104;
+}
+
+void ApplySkills(PPCContext& ctx, uint8_t* base, uint32_t controller, int slot, const AgentSkills& profile) {
+  const auto skills = SkillsOf(controller);
+  const bool ok = skills && profile.Apply(base + skills, [&](int i, uint8_t level) {
+    Call(ctx, base, SelectedGuest().calls->set_skill, skills, i, level, 1);
+  });
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "skills slot={} applied={} levels={},{},{},{},{}",
+      slot, ok, profile.data[2], profile.data[12], profile.data[22], profile.data[32], profile.data[42]);
+}
 }  // namespace
+
+std::optional<AgentSkills> LoadedSkills() {
+  std::lock_guard lock(mutex);
+  return loaded_skills;
+}
 
 void ConfigureSpawn(const Start& settings, int slot) {
   std::lock_guard lock(mutex);
   planned.reset();
   presets = settings.presets;
+  launch_skills = settings.skills;
   formation = {};
   ForEachSpawn(settings, [&](Spawn s) {
     formation[s.slot - 1] = s;
@@ -282,6 +317,9 @@ void SetInputSession(uint32_t next, int seat) {
     prepared_controller = 0;
     campaign_controller = 0;
     hud_frames = 0;
+    loaded_skills.reset();
+    saved_skills.reset();
+    launch_skills = {};
     planned.reset();
   }
   if (epoch == next) return;
@@ -423,6 +461,21 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
       if (guest::Plausible(timing))
         guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
+      std::lock_guard lock(mutex);
+      if (!loaded_skills && planned && launching) {
+        const auto skills = SkillsOf(campaign_controller);
+        if (skills) {
+          auto profile = saved_skills.value_or(AgentSkills::Read(base + skills));
+          if (Mp16SkillTest()) {
+            profile.data[1] = profile.data[2] = uint8_t(planned->slot);
+            StoreBE32(profile.data.data(), 3, std::bit_cast<uint32_t>(planned->slot * .25f));
+          }
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "campaign skills slot={} valid={} mode={} levels={},{},{},{},{}",
+              planned->slot, profile.Valid(), profile.data[0], profile.data[2], profile.data[12],
+              profile.data[22], profile.data[32], profile.data[42]);
+          if (profile.Valid()) loaded_skills = profile;
+        }
+      }
     }
     return;
   }
@@ -486,6 +539,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       initial_transform = scratch;
       std::memcpy(base + initial_transform, base + character + 272, 64);
       std::optional<Spawn> offset;
+      AgentSkills host_skills;
       {
         std::lock_guard lock(mutex);
         if (wanted != epoch) return;
@@ -494,6 +548,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           // agent. Give it the same seat on every machine.
           seat = planned->slot;
           ring = formation;
+          host_skills = launch_skills[0];
           offset = ring[0];
           CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot=1 selected={} actual={} info={:08X}",
               ring[0].preset, guest::Load8(base, player + 5967), guest::Load32(base, character + 152));
@@ -501,6 +556,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         prepared_controller = 0;
         planned.reset();
       }
+      if (offset) ApplySkills(ctx, base, player, 1, host_skills);
       // The opening sequence overrides earlier placement. Apply the
       // frozen roster once, after Start, using the physics-aware setter
       // at character vtable +164 (also used by 822E7818).
@@ -707,6 +763,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot={} selected={} actual={} info={:08X}", request,
                 preset, guest::Load8(base, controller + 5967), guest::Load32(base, link - 32 + 152));
             if (extra) DispatchMember(ctx, base, remote);
+            AgentSkills profile;
+            {
+              std::lock_guard lock(mutex);
+              profile = launch_skills[request - 1];
+            }
+            ApplySkills(ctx, base, controller, request, profile);
             if (request != seat) physical_mask.fetch_or(Bit(request));
             preview_status = 1;
             CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} camera={:08X} private events={}", request,
@@ -1175,6 +1237,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
       combat.store(roster);
       PublishRegions(base, roster);
+      if (Mp16StreamingTest() && f.mask == 15 && (f.tick == 30 || f.tick == 300 || f.tick == 1800)) {
+        for (int i = 0; i < 4; ++i) {
+          const auto skills = SkillsOf(roster.controllers[i]);
+          if (!skills) continue;
+          const auto profile = AgentSkills::Read(base + skills);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "skill sample frame={} seat={} valid={} base={} level={} xp={}",
+              f.tick, i + 1, profile.Valid(), profile.data[1], profile.data[2],
+              std::bit_cast<float>(LoadBE32(profile.data.data(), 3)));
+        }
+      }
       if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 && f.mask == 15)
         ProbeAi(ctx, base, roster, scratch + 320, f.tick);
       // A held LT can retain an existing lock without a new lock request.
@@ -1388,7 +1460,9 @@ void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
 }
 
 void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (mp16::fixed_step) {
+  // Host disconnect ends lockstep before TU6 releases the remote trackers.
+  // The city still ticks during that interval, including in unloaded sectors.
+  if (mp16::fixed_step || mp16::registry.HasPlayers()) {
     // TU6 reads the first district's spawn list and passes the second
     // district to the random selector. Either lookup can return null
     // when a tracker crosses into a sector that has not streamed in yet.
@@ -1536,6 +1610,88 @@ void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestF
       CRACKDOWN_ONLINE_EVENT("[MP16]", "local spawn slot={} preset={}", plan->slot, plan->preset);
     }
   }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // During a guest save, TU6 opens the existing local container and
+  // copies only the first group of world records into the new writer.
+  if (uint32_t(ctx.lr) == 0x825B90D8 && mp16::fixed_step && mp16::local_slot > 1) {
+    mp16::guest_save = {};
+    const auto address = ctx.r4.u32, size = ctx.r5.u32;
+    if (size && size <= mp16::kCampaignLimit &&
+        guest::CheckedMemory::ForGuestThread().Readable(address, size)) {
+      mp16::guest_save.writer = ctx.r31.u32;
+      mp16::guest_save.prior.assign(base + address, base + address + size);
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // 825B8E28 opens type 1 after serializing all personal records. The
+  // reader and writer belong to the same synchronous invocation.
+  if (uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::guest_save.writer) {
+    auto save = std::exchange(mp16::guest_save, {});
+    const auto writer = ctx.r3.u32;
+    if (save.writer == writer && guest::Load8(base, writer + 84)) {
+      const auto data = guest::Load32(base, writer + 64);
+      const auto size = guest::Load32(base, writer + 72);
+      auto* runtime = REX_RUNTIME();
+      if (runtime && size && size <= mp16::kCampaignLimit &&
+          guest::CheckedMemory::ForGuestThread().Readable(data, size) &&
+          mp16::UpdateGuestSkills(save.prior, {base + data, size})) {
+        // Reuse the title's allocation and growth logic. It appends its
+        // own end marker and commits the result through normal save I/O.
+        const uint32_t bytes = uint32_t(save.prior.size() - mp16::kRecordHeader);
+        const auto scratch = runtime->GetGuestHeap().SystemHeapAlloc(bytes);
+        if (scratch) {
+          std::memcpy(base + scratch, save.prior.data(), bytes);
+          guest::Store32(base, writer + 72, 0);
+          mp16::Call(ctx, base, SelectedGuest().calls->write_campaign_bytes, writer, scratch, bytes);
+          runtime->GetGuestHeap().SystemHeapFree(scratch);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "preserved campaign bytes={} pending={}", save.prior.size(), size);
+        }
+      }
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16LoadSkills(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::launching || uint32_t(ctx.lr) != 0x82567970) return original(ctx, base);
+  auto* skills = base + ctx.r3.u32;
+  const auto initial = mp16::AgentSkills::Read(skills);
+  original(ctx, base);
+  const auto profile = mp16::AgentSkills::Read(skills);
+  std::lock_guard lock(mp16::mutex);
+  if (!mp16::launching || !mp16::planned || !profile.Valid() || !initial.Valid()) return;
+  // The next virtual call derives stats for the campaign character.
+  // Keep its initial values until we know the host's row. TU6's reader
+  // only assigns fields here, so no level-change events are appropriate.
+  mp16::saved_skills = profile;
+  initial.Apply(skills, [&](int i, uint8_t level) { skills[17 + i] = level; });
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "staged skills slot={} initial={} saved={}",
+      mp16::planned->slot, initial.data[2], profile.data[2]);
+}
+
+void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  const int slot = mp16::local_slot.load();
+  if (!mp16::Bit(slot) || !roster.session || roster.session != mp16::epoch)
+    return original(ctx, base);
+  const auto local = roster.controllers[slot - 1];
+  const auto source = roster.Slot(ctx.r3.u32 - 2724);
+  // Extra agents share the second native save interface. Select the
+  // owning agent while leaving serialization and file I/O with TU6.
+  if (source && local && local == guest::Load32(base, kLayoutTitleUpdate6.player_controller) &&
+      mp16::SkillsOf(local)) {
+    ctx.r3.u64 = local + 2724;
+  }
+  if (Mp16StreamingTest())
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "save skills local={} source={} selected={} caller={:08X}",
+        slot, source, roster.Slot(ctx.r3.u32 - 2724), uint32_t(ctx.lr));
   original(ctx, base);
 }
 

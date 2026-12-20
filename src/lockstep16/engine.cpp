@@ -41,6 +41,12 @@ Bytes Bundle(uint32_t epoch, const Frame& f) {
 }  // namespace
 
 bool Start::Valid() const {
+  const bool profiles = HasSkills();
+  for (int i = 0; i < kSeats; ++i) {
+    if (profiles && (mask & Bit(i + 1))) {
+      if (!skills[i].Valid()) return false;
+    } else if (skills[i] != AgentSkills{}) return false;
+  }
   return epoch && (mask & 1) && std::popcount(mask) >= 2 && delay >= 1 && delay <= 12 &&
          bubbles >= 1 && bubbles <= kSeats &&
          std::all_of(presets.begin(), presets.end(), [](uint8_t p) { return p < 8; });
@@ -52,13 +58,28 @@ Bytes Start::Encode() const {
   Put(b, mask, 2);
   b.insert(b.end(), {delay, bubbles, uint8_t(pvp)});
   b.insert(b.end(), presets.begin(), presets.end());
+  static_assert(15 + kSeats * (1 + AgentSkills::bytes) <= 1400);
+  if (HasSkills()) {
+    for (int i = 0; i < kSeats; ++i)
+      if (mask & Bit(i + 1)) b.insert(b.end(), skills[i].data.begin(), skills[i].data.end());
+  }
   return b;
 }
 
 std::optional<Start> Start::Decode(std::span<const uint8_t> b) {
-  if (b.size() != 14 + kSeats || b[0] != kStart || b[13] > 1) return {};
+  if (b.size() < 14 + kSeats || b[0] != kStart || b[13] > 1) return {};
   Start s{uint32_t(Get(b, 1, 4)), uint32_t(Get(b, 5, 4)), uint16_t(Get(b, 9, 2)), b[11], b[12], b[13] != 0};
   std::copy_n(b.begin() + 14, kSeats, s.presets.begin());
+  b = b.subspan(14 + kSeats);
+  if (!b.empty()) {
+    if (b.size() != std::popcount(s.mask) * AgentSkills::bytes) return {};
+    for (int i = 0; i < kSeats; ++i) {
+      if (!(s.mask & Bit(i + 1))) continue;
+      std::copy_n(b.begin(), AgentSkills::bytes, s.skills[i].data.begin());
+      b = b.subspan(AgentSkills::bytes);
+    }
+    if (!s.HasSkills()) return {};
+  }
   if (!s.Valid()) return {};
   return s;
 }

@@ -36,8 +36,11 @@ class Lobby {
     return locked_;
   }
   bool locked() const { return locked_; }
-  bool CanRun() const { return locked_ && loaded == settings.mask; }
-  void MarkLoaded() { if (locked_) loaded |= Bit(local_); }
+  bool CanRun() const { return locked_ && settings.HasSkills() && confirmed_ == settings.mask; }
+  void MarkLoaded(const AgentSkills& skills) {
+    if (!locked_ || (loaded & Bit(local_)) || !skills.Valid()) return;
+    AcceptSkills(local_, skills);
+  }
 
   // Repeated at 5 Hz until the game's first input. An acknowledgement
   // includes the epoch so old packets cannot start another match.
@@ -56,8 +59,14 @@ class Lobby {
     if (!(settings.mask & Bit(local_))) return {};
     if (locked_) {
       auto b = settings.Encode();
+      if (!settings.HasSkills() && (loaded & Bit(local_))) {
+        b[0] = 5;
+        const auto& row = collected_[local_ - 1].data;
+        b.insert(b.end(), row.begin(), row.end());
+        return b;
+      }
       b[0] = 4;
-      b.push_back(bool(loaded & Bit(local_)));
+      b.push_back(settings.HasSkills());
       return b;
     }
     return {3, settings.presets[local_ - 1], uint8_t(bool(ready & Bit(local_)))};
@@ -72,12 +81,22 @@ class Lobby {
         else ready &= ~Bit(from);
         return true;
       }
-      if (b[0] != 4 || b.back() != 1) return false;
+      if (b[0] == 5 && !settings.HasSkills()) {
+        const auto launch = settings.Encode();
+        if (b.size() != launch.size() + AgentSkills::bytes ||
+            !std::equal(launch.begin() + 1, launch.end(), b.begin() + 1)) return false;
+        AgentSkills row;
+        std::copy_n(b.begin() + launch.size(), AgentSkills::bytes, row.data.begin());
+        if (!row.Valid() || ((loaded & Bit(from)) && collected_[from - 1] != row)) return false;
+        AcceptSkills(from, row);
+        return true;
+      }
+      if (!settings.HasSkills() || b[0] != 4 || b.back() != 1) return false;
       b.pop_back();
       if (b.empty()) return false;
       b[0] = 2;
       if (settings.Encode() != b) return false;
-      loaded |= Bit(from);
+      confirmed_ |= Bit(from);
       return true;
     }
     if (from != 1) return false;
@@ -94,16 +113,33 @@ class Lobby {
     const bool run = b.back() != 0;
     b.pop_back();
     auto start = Start::Decode(b);
-    if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1] ||
-        (locked_ && settings != *start)) return false;
+    if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1])
+      return false;
+    if (start->HasSkills()) {
+      if (!locked_ || !(loaded & Bit(local_)) || start->skills[local_ - 1] != collected_[local_ - 1])
+        return false;
+      Start expected = settings;
+      if (!expected.HasSkills()) expected.skills = start->skills;
+      if (*start != expected) return false;
+    } else if (run || (locked_ && settings != *start)) return false;
     settings = *start;
     ready = settings.mask;
     locked_ = true;
-    if (run) loaded = settings.mask;
+    if (run) confirmed_ = loaded = settings.mask;
     return true;
   }
 
  private:
+  void AcceptSkills(int seat, const AgentSkills& skills) {
+    collected_[seat - 1] = skills;
+    loaded |= Bit(seat);
+    if (local_ == 1 && loaded == settings.mask) {
+      settings.skills = collected_;
+      confirmed_ = Bit(1);
+    }
+  }
+  std::array<AgentSkills, kSeats> collected_{};
+  uint16_t confirmed_ = 0;
   int local_;
   bool locked_ = false;
 };

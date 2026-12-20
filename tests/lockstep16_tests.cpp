@@ -1,5 +1,6 @@
 #include "lockstep16/engine.h"
 #include "mp16/lobby.h"
+#include "mp16/campaign.h"
 #include "mp16/combat.h"
 #include "mp16/ai.h"
 #include "mp16/players.h"
@@ -274,6 +275,89 @@ void Run(int count, bool loss, bool timeout, int departures = 1) {
   std::printf("%d peers, %u ticks, loss=%d, timeout=%d passed\n", count, target, loss, timeout);
 }
 
+AgentSkills TestSkills(int slot) {
+  AgentSkills skills;
+  skills.data[0] = slot % 2;
+  for (int i = 0; i < 5; ++i) {
+    auto p = skills.data.data() + 1 + 10 * i;
+    p[0] = 1 + i;
+    p[1] = 1 + (slot + i) % 5;
+    crackdown::StoreBE32(p, 2, std::bit_cast<uint32_t>(float(slot) + i * .5f));
+    crackdown::StoreBE32(p, 6, std::bit_cast<uint32_t>(slot * .25f));
+  }
+  return skills;
+}
+
+void TestGuestSave() {
+  auto record = [](Bytes& b, uint32_t type, const Bytes& data) {
+    const auto pos = b.size();
+    b.resize(pos + kRecordHeader);
+    auto p = b.data() + pos;
+    crackdown::StoreBE32(p, 0, 0x4352414B);
+    crackdown::StoreBE32(p, 4, 6);
+    crackdown::StoreBE32(p, 8, type);
+    crackdown::StoreBE32(p, 12, data.empty() ? 0 : data[0]);
+    crackdown::StoreBE32(p, 16, uint32_t(data.size()));
+    b.insert(b.end(), data.begin(), data.end());
+  };
+  auto make = [&](int slot, bool full) {
+    Bytes b;
+    if (full) record(b, 4, {2, 3});
+    const auto skill = TestSkills(slot);
+    record(b, 3, Bytes(skill.data.begin(), skill.data.end()));
+    record(b, 7, {uint8_t(full)});
+    if (full) {
+      record(b, 14, {4, 5, 6});
+      record(b, 1, {});
+    }
+    return b;
+  };
+  auto old = make(1, true), pending = make(4, false);
+  CHECK(UpdateGuestSkills(old, pending) && old == make(4, true));
+  const auto keep = old;
+  for (size_t n = 0; n < keep.size(); ++n)
+    CHECK(!SkillRecord(std::span(keep).first(n), true));
+  auto duplicate = pending;
+  duplicate.insert(duplicate.end(), pending.begin(), pending.end());
+  CHECK(!UpdateGuestSkills(old, duplicate));
+  pending[kRecordHeader + 1] = 0;
+  CHECK(!UpdateGuestSkills(old, pending));
+  crackdown::StoreBE32(pending.data(), 16, UINT32_MAX);
+  CHECK(!UpdateGuestSkills(old, pending) && old == keep);
+}
+
+void TestSkillsManifest() {
+  Start start{33, 42, 0xffff};
+  for (int i = 0; i < kSeats; ++i) start.skills[i] = TestSkills(i + 1);
+  auto packet = start.Encode();
+  CHECK(packet.size() == 846 && Start::Decode(packet) == start);
+  packet.pop_back();
+  CHECK(!Start::Decode(packet));
+  start.skills[5] = {};
+  CHECK(!start.Valid());
+  start.mask &= ~Bit(6);
+  CHECK(Start::Decode(start.Encode()) == start);
+  start.skills[5] = TestSkills(6);
+  CHECK(!start.Valid());
+  auto profile = TestSkills(4);
+  std::array<uint8_t, 342> component{};
+  component[22] = 3;
+  auto setter = [&](int i, uint8_t value) {
+    component[17 + i] = value;
+    crackdown::StoreBE32(component.data(), 28 + i * 4, 0);
+    crackdown::StoreBE32(component.data(), 48 + i * 4, 0);
+  };
+  CHECK(profile.Apply(component.data(), setter));
+  CHECK(component[22] == 3 && component[340] == 1);
+  CHECK(AgentSkills::Read(component.data()) == profile);
+  for (uint32_t invalid : {0x7fc00000u, 0x7f800000u, 0xbf800000u, 0x4f000000u}) {
+    auto bad = profile;
+    crackdown::StoreBE32(bad.data.data(), 3, invalid);
+    CHECK(!bad.Apply(component.data(), setter));
+    CHECK(AgentSkills::Read(component.data()) == profile);
+  }
+}
+
 void TestLobby() {
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);
@@ -289,17 +373,36 @@ void TestLobby() {
   CHECK(two.Receive(1, host.Announcement()) && two.settings.presets[3] == 6);
   CHECK(!four.Launch(1, 2));
   CHECK(host.Launch(1, 2));
-  host.MarkLoaded();
+  host.MarkLoaded(TestSkills(1));
   CHECK(!host.CanRun());
   for (Lobby* p : {&two, &four}) {
     CHECK(p->Receive(1, host.Announcement()));
-    p->MarkLoaded();
+    p->MarkLoaded(TestSkills(p == &two ? 2 : 4));
     CHECK(!p->CanRun());
   }
   auto stale = two.Announcement();
   stale[4] ^= 1;
   CHECK(!host.Receive(2, stale));
   CHECK(host.Receive(2, two.Announcement()));
+  auto forged = two.Announcement();
+  forged.back() ^= 1;
+  CHECK(!host.Receive(2, forged));
+  const auto initial = host.Announcement();
+  CHECK(host.Receive(4, four.Announcement()));
+  CHECK(!host.CanRun());
+  CHECK(host.settings.skills[0] == TestSkills(1));
+  CHECK(host.settings.skills[1] == TestSkills(2));
+  CHECK(host.settings.skills[2] == AgentSkills{});
+  CHECK(host.settings.skills[3] == TestSkills(4));
+  auto wrong = host.Announcement();
+  wrong[30 + AgentSkills::bytes] ^= 1;
+  CHECK(!two.Receive(1, wrong));
+  CHECK(two.Receive(1, host.Announcement()));
+  CHECK(!two.Receive(1, initial));
+  CHECK(!two.CanRun());
+  CHECK(host.Receive(2, two.Announcement()));
+  CHECK(!host.CanRun());
+  CHECK(four.Receive(1, host.Announcement()));
   CHECK(host.Receive(4, four.Announcement()));
   CHECK(host.CanRun());
   for (Lobby* p : {&two, &four}) {
@@ -483,6 +586,8 @@ int main() {
   TestAgentDistances();
   TestWorld();
   TestLobby();
+  TestSkillsManifest();
+  TestGuestSave();
   TestPoseFeed();
   HighestSlot();
   WorldChecks();

@@ -86,7 +86,9 @@ struct Session {
           if (!campaign_controller && now - confirm_at < 1) menu_pad.Press(0x5800, 4096);
           confirm_at = 0;
         }
-        if (hud_frames >= 15) lobby.MarkLoaded();
+        if (hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
+          if (auto profile = LoadedSkills()) lobby.MarkLoaded(*profile);
+        }
       }
       if (now >= announce) {
         const auto bytes = lobby.Announcement();
@@ -377,7 +379,9 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     if (auto drift = state.engine->drift()) ImGui::Text("Input mismatch on tick %u, slot %d", drift->tick, drift->slot);
     if (state.engine->host_lost()) ImGui::TextUnformatted("Host disconnected");
   } else {
-    if (state.slot == 1)
+    if (settings.HasSkills())
+      ImGui::TextUnformatted("Confirming agent skills");
+    else if (state.slot == 1)
       ImGui::Text("Campaign loaded: %d / %d", std::popcount(lobby.loaded), std::popcount(settings.mask));
     else
       ImGui::TextUnformatted(lobby.loaded & Bit(state.slot) ? "Waiting for the other campaigns" : "Loading campaign");

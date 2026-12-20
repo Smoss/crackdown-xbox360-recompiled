@@ -156,6 +156,10 @@ struct Clusters {
 
 class PlayerRegistry16 {
  public:
+  bool HasPlayers() const {
+    for (const auto& player : players_) if (player.controller) return true;
+    return false;
+  }
   bool Attach(int slot, Player player) {
     if (!Bit(slot) || !player.controller || Slot(player.controller) || players_[slot - 1].controller) return false;
     players_[slot - 1] = player;

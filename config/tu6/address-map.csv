@@ -382,6 +382,11 @@ call,MP16 destroy_tracker,,82145B18,,7D8802A6,,140,TU6 controller lifecycle
 call,MP16 destroy_tree,,8249D4F8,,7D8802A6,,104,TU6 controller lifecycle
 call,MP16 allocate_node,,823C03C0,,7D8802A6,,164,TU6 controller lifecycle
 call,MP16 set_skill,,825ADE28,,7D8802A6,,188,TU6 controller lifecycle
+fn,MP16 read prior guest campaign,,825B7438,,7D8802A6,,220,TU6 reader during guest save
+fn,MP16 preserve guest campaign,,825B7F90,,7D8802A6,,180,TU6 begin record before end marker
+call,MP16 write_campaign_bytes,,825B8130,,7D8802A6,,252,TU6 bounded byte writer
+fn,MP16 load agent skills,,825AD778,,7D8802A6,,220,TU6 skill chunk reader before controller refresh
+fn,MP16 save agent skills,,825679B8,,7D8802A6,,84,TU6 skill chunk writer from controller+2724
 call,MP16 set_streaming,,82145E88,,7D8802A6,,440,TU6 controller lifecycle
 call,MP16 shared_listener,,825976F0,,7D8802A6,,196,TU6 controller lifecycle
 call,MP16 activate_agent,,822CA540,,7D8802A6,,512,TU6 agent activation after loading

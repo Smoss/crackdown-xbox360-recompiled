@@ -2,6 +2,7 @@
 #include "mp16/combat.h"
 #include "mp16/input.h"
 #include "online_log.h"
+#include "online_runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -525,9 +526,13 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
         npc = guest::Plausible(link) && !roster.Slot(link - 32) &&
               mem.Load32(link - 32 + 3184) == source;
       }
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "damage from={} to={} amount={} blocked={} type={} npc={} frame={}",
+      // The street test compares each hit by simulation tick. A normal
+      // event budget can sample different hits on different machines.
+      static LogBudget hits, test_hits(512, 2);
+      WriteOnlineLog(Mp16StreamingTest() ? test_hits : hits, "[MP16]",
+          std::format("damage from={} to={} amount={} blocked={} type={} npc={} frame={}",
           roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128),
-          npc, mp16::AppliedTicks());
+          npc, mp16::AppliedTicks()), OnlineLogKind::kEvent);
     }
     if (blocked) return;
   }
