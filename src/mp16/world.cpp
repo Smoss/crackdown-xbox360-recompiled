@@ -150,7 +150,7 @@ void Report(const Car& c, uint32_t id, uint32_t tick, float before, float after)
       sim.slot,tick,id,c.position[0],c.position[1],c.position[2],Distance(c.velocity,{}),c.health,c.wreck,before,after), OnlineLogKind::kDetail);
 }
 
-void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet) {
+void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet, bool restoring) {
   for (const auto& c : packet.cars) {
     auto* v = Match(c);
     if (!v || packet.frame <= v->last || !ReadVehicle(base,*v)) continue;
@@ -165,9 +165,7 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
     auto lag = sim.frame - packet.frame;
     if (lag > 3 && Distance(c.velocity,{}) > .1f && !destroyed) continue;
     for (int i = 0; i < 3; ++i) goal.position[i] += c.velocity[i] * (std::min(3u,lag)/30.f);
-    bool move = Distance(goal.position,local.position) > .075f ||
-                Distance(c.velocity,local.velocity) > .5f || Distance(c.spin,local.spin) > .15f;
-    for (int i = 0; i < 3; ++i) move |= Distance(c.basis[i],local.basis[i]) > .02f;
+    const bool move = NeedsMotionUpdate(goal, local, restoring);
     if (move) Move(ctx,base,scratch,*v,goal);
     if (destroyed) Destroy(ctx,base,*v);
     if (!local.wreck && !c.wreck && c.health > 0 && local.health > 0)
@@ -325,14 +323,14 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   WriteOnlineLog((Mp16ReplayTest() || catching_up) ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
-  if (Mp16StreamingTest() && sim.frame <= 1200) {
+  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest())) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
     std::string values;
     for (const auto& o : dump.objects)
       values += std::format(" {:08X}={:016X}", o.vtable, o.value_bits);
-    static LogBudget samples(5, 500);
-    WriteOnlineLog(samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
+    static LogBudget samples(5, 500), replay_samples(600, 0);
+    WriteOnlineLog(Mp16ReplayTest() ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
                    OnlineLogKind::kDetail);
   }
   // Capture both sides of the first comparison after an eviction. The
@@ -564,9 +562,9 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
     Publish(ctx,base,scratch,driven,traffic,agents,occupied);
   else if (auto packet = world.Take(frame)) {
-    if (restoring) Apply(ctx,base,scratch,*packet);
+    if (restoring) Apply(ctx,base,scratch,*packet,true);
     Checksum(ctx,base,*packet,false,agents);
-    if (!restoring) Apply(ctx,base,scratch,*packet);
+    if (!restoring) Apply(ctx,base,scratch,*packet,false);
     DispatchBlasts(ctx,base,scratch,*packet);
   }
 }

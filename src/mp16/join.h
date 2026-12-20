@@ -163,9 +163,24 @@ struct Checkpoint {
     return result;
   }
 };
-// Neutral ticks create the native controllers and load local traffic.
-// No inputs or world samples from before the checkpoint are needed.
+// Recreate initial movement and streaming with a fixed five-second
+// input prefix. Older offline tails used neutral controls throughout.
 inline constexpr unsigned setup_ticks = 150;
+struct SetupInputs {
+  std::vector<Frame> frames;
+  uint64_t hash = 0;
+  bool Append(const Frame& f, uint16_t mask) {
+    if (frames.size() >= setup_ticks || f.tick != frames.size() || f.mask != mask ||
+        f.checksum != hash || f.tag || f.launchers || f.race.course) return false;
+    frames.push_back(f);
+    hash = f.NextHash();
+    return true;
+  }
+  bool Complete(const Checkpoint& cp) const {
+    return frames.size() == setup_ticks && cp.tick >= setup_ticks &&
+           (cp.tick != setup_ticks || cp.hash == hash);
+  }
+};
 bool StageRestore(const Checkpoint& checkpoint);
 std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
 

@@ -2210,3 +2210,41 @@ vehicles, board serialization and removal of a tied racer.
 $logs = 1310..1313 | ForEach-Object { "build/mp16-evidence/1310/crackdown_$_.log" }
 python tools/mp16-check-parity.py --race-tie --seconds 30 @logs
 ```
+
+### 2C · Checkpoint setup with recorded movement
+
+Logs 1315 to 1318 ran four seats together for 70 seconds. The
+street route matched damage, respawn at 805, streaming transitions,
+skills and all 70 samples. With this recording the host had already
+moved by tick 150. Neutral setup in log 1324 failed at that tick
+for seats 1 and 4 and seven parked cars.
+
+New offline tails include the first 150 input bundles and their
+ending hash in addition to the checkpoint and paired records from
+the checkpoint onward. The 13-byte metadata record extends the
+old five-byte record, which still selects neutral setup. The reader
+checks the epoch, roster, tick order and rolling input hash before
+loading the campaign. Setup still queues at most eight ticks at a
+time. At the boundary, the game corrects even small changes in car
+transforms and velocities. Live traffic keeps its existing thresholds.
+
+Logs 1325 and 1326 exported ticks 150 and 1500. Both full replays
+matched through 2100. Log 1327 loaded only the first tail, reproduced
+the host movement and matched 943 individual checks across 66
+samples and final input hash 6162DFD075FC9DB2. This test saves no
+simulation time. Log 1328 rejected tick 1500 immediately. All 13
+objects were present. Seven vehicles now matched, compared with
+none in log 1321. All four agents and host cars 27 and 28 still
+differed despite correcting the two 5.3 cm chassis offsets. Live
+admission continues to replay from launch.
+
+For new StreetLevel exports, add `--resume-objects` to compare
+each guest contribution in seat order followed by sorted host car
+IDs. Vehicle numbers in the error are one-based positions within
+that sample's sorted vehicle list. Older logs can lack these rows.
+
+```powershell
+$logs = 1315..1318 | ForEach-Object { "build/mp16-evidence/1315/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 70 --street-level --skills @logs
+python tools/mp16-check-parity.py --seconds 70 --resume-objects --resume-from build/mp16-evidence/1323/crackdown_1325.log --replay build/mp16-evidence/1323/crackdown_1327.log @logs
+```

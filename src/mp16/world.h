@@ -37,6 +37,20 @@ struct Car {
   bool operator==(const Car&) const = default;
 };
 
+// At a checkpoint there is no preceding trajectory to smooth. Even a
+// parked chassis can be several centimetres off after streaming back in.
+inline bool NeedsMotionUpdate(const Car& goal, const Car& local, bool restoring) {
+  if (restoring)
+    return goal.position != local.position || goal.velocity != local.velocity ||
+           goal.spin != local.spin || goal.basis != local.basis;
+  if (Distance(goal.position, local.position) > .075f ||
+      Distance(goal.velocity, local.velocity) > .5f || Distance(goal.spin, local.spin) > .15f)
+    return true;
+  for (int i = 0; i < 3; ++i)
+    if (Distance(goal.basis[i], local.basis[i]) > .02f) return true;
+  return false;
+}
+
 // Multiple cars can enter through the same lane before either makes
 // the replication budget. Compare live positions for equal origins,
 // then use creation order so guest heap addresses never decide a tie.

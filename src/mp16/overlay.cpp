@@ -556,17 +556,22 @@ struct ReplayTest {
   std::optional<jip::Checkpoint> checkpoint;
   std::streampos tail_offset = -1;
   bool exported = false;
+  jip::SetupInputs prefix;
   bool ExportTail(const jip::Checkpoint& capture) {
     if (tail_offset == -1 || capture.tick != Mp16ExportCheckpoint() || capture.tick >= limit) return false;
     std::ifstream source(Mp16ReplayPath(), std::ios::binary);
     source.seekg(tail_offset);
+    if (!source || !prefix.Complete(capture)) return false;
     std::ofstream out(Mp16ReplayPath().parent_path() / "mp16.tail", std::ios::binary);
-    Bytes length(5);
+    Bytes length(13);
     StoreBE32(length.data(), 0, limit);
     // A new campaign and a loaded save can have identical campaign
     // records but different vehicle activation and agent initialization.
     length[4] = start->campaign.records.empty();
+    StoreBE64(length.data(), 5, prefix.hash);
     if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
+    for (const auto& input : prefix.frames)
+      if (!WriteRecord(out, input.Bundle(start->settings.epoch))) return false;
     out << source.rdbuf();
     out.close();
     return !out.fail();
@@ -601,7 +606,8 @@ struct ReplayTest {
       if (checkpoint) start = checkpoint->resume;
       else start = ReplayStart::Decode(header, {Layout().campaign_version});
       const auto length = ReadRecord(file);
-      if (!start || length.size() != (checkpoint ? 5 : 4)) return Finish("invalid-header");
+      if (!start || (checkpoint ? length.size() != 5 && length.size() != 13 : length.size() != 4))
+        return Finish("invalid-header");
       if (checkpoint) {
         if (length[4] > 1) return Finish("invalid-campaign");
         if (length[4]) start->campaign.records.clear();
@@ -610,6 +616,15 @@ struct ReplayTest {
       if (!limit || limit > 18000 || limit % 30) return Finish("invalid-length");
       if (checkpoint && (checkpoint->tick < jip::setup_ticks || checkpoint->tick >= limit || Mp16ExportCheckpoint()))
         return Finish("invalid-checkpoint");
+      if (checkpoint && length.size() == 13) {
+        for (unsigned i = 0; i < jip::setup_ticks; ++i) {
+          const auto f = Frame::Decode(start->settings.epoch, ReadRecord(file));
+          if (!f || !prefix.Append(*f, start->settings.mask)) return Finish("invalid-prefix");
+        }
+        if (!prefix.Complete(*checkpoint) || prefix.hash != LoadBE64(length.data(), 5))
+          return Finish("invalid-prefix");
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint inputs={} hash={:016X}", prefix.frames.size(), prefix.hash);
+      }
       state.slot = 1;
     }
     if (!cursor) {
@@ -659,11 +674,12 @@ struct ReplayTest {
       if (Mp16ExportCheckpoint() && !exported) return Finish("missing-checkpoint");
       return Finish("matched");
     }
-    // Keep the same eight-frame queue bound during neutral setup and playback.
+    // Keep the same eight-frame queue bound during setup and playback.
     if (checkpoint && applied < jip::setup_ticks) {
       const auto& settings = checkpoint->resume.settings;
       while (setup < jip::setup_ticks && setup < applied + 8) {
         Frame f{setup, settings.mask, settings.pvp, settings.bubbles, 0};
+        if (!prefix.frames.empty()) f = prefix.frames[setup];
         if (!QueueInputFrame(f)) return Finish("overflow");
         ++setup;
       }
@@ -677,6 +693,8 @@ struct ReplayTest {
       auto packet = ReadRecord(file);
       auto sample = WorldFrame::Decode(1, cursor->epoch, packet);
       if (!frame || !sample || !cursor->Accept(*frame, *sample)) return Finish("invalid-tick");
+      if (Mp16ExportCheckpoint() && frame->tick < jip::setup_ticks &&
+          !prefix.Append(*frame, start->settings.mask)) return Finish("unsupported-prefix");
       {
         std::lock_guard guard(world.mutex);
         world.incoming.emplace(frame->tick, std::move(*sample));

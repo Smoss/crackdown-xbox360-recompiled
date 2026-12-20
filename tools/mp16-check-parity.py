@@ -236,6 +236,42 @@ def check_bubbles(paths, end, quota):
               *(round(size/1048576, 2) for size in row))
 
 
+def check_resume_objects(source, restored, first, end, host, slots):
+    """Guest sums can hide cancelling differences. Compare each contribution."""
+    def samples(log):
+        result = {}
+        for tick, row in re.findall(r"\[MP16\] objects frame=(\d+) ([^\r\n]*)", log):
+            frame = int(tick)
+            if frame < first or frame > end:
+                continue
+            if frame in result or frame % 30:
+                raise ValueError(f"invalid or repeated object sample at {frame}")
+            entries = row.split()
+            if not all(re.fullmatch(r"[0-9A-F]{8}=[0-9A-F]{16}", item) for item in entries):
+                raise ValueError(f"malformed object sample at {frame}")
+            result[frame] = entries
+        return result
+
+    expected, actual = samples(source), samples(restored)
+    seats = sorted(slots)
+    total = 0
+    for frame in range(first, end + 1, 30):
+        native, count, _ = host[frame]
+        if native != "false":
+            raise ValueError("object comparison requires the ordered MP16 agent and vehicle samples")
+        before, after = expected.get(frame, []), actual.get(frame, [])
+        if len(before) != count or len(after) != count:
+            raise ValueError(f"frame {frame} expected {count} objects, export has {len(before)}, restore has {len(after)}")
+        changed = [i for i in range(count) if before[i] != after[i]]
+        if changed:
+            agents = [seats[i] for i in changed if i < len(seats)]
+            cars = [i - len(seats) + 1 for i in changed if i >= len(seats)]
+            raise ValueError(f"restore differs at frame {frame} for seats {agents} and vehicles "
+                             f"{cars} (one-based in host ID order)")
+        total += count
+    print(f"Matched {total} individual object checks from frame {first} through {end}.")
+
+
 def check_checkpoints(log, through, mask, live):
     captures = re.findall(r"checkpoint capture tick=(\d+) mask=(\d+) bytes=(\d+) supplies=(\d+) valid=(\w+) hash=([0-9A-F]{16})", log)
     expected = [150, *range(900, through + 1, 900)]
@@ -1581,9 +1617,12 @@ def main():
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
+    parser.add_argument("--resume-objects", action="store_true", help="require exact individual agent and car checks throughout a checkpoint replay")
     parser.add_argument("--resume-from", type=Path, help="export log for a checkpoint replay")
     parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
+    if args.resume_objects and not args.resume_from:
+        parser.error("--resume-objects requires --resume-from")
     if args.resume_from and (not args.replay or args.checkpoints):
         parser.error("--resume-from requires --replay without --checkpoints")
     if args.successive and (args.late_seat != len(args.logs) or args.checkpoints):
@@ -1689,6 +1728,8 @@ def main():
                 raise ValueError("missing verified export or restored campaign state")
             if not 150 <= first < end or first % 30:
                 raise ValueError("invalid checkpoint tick")
+            if args.resume_objects:
+                check_resume_objects(source, log, first, end, host, slots)
         slot, _, playback, spawns = read(args.replay, end, len(slots), first_frame=first)
         if slot != 1 or spawns != expected:
             raise ValueError("replay roster or spawn timing changed")

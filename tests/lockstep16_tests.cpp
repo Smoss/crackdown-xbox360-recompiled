@@ -407,6 +407,25 @@ void TestTraffic() {
     }
     CHECK(total == 32);
   }
+  {
+    Car local;
+    local.position[1] = 12.002f;
+    Car goal = local;
+    goal.id = 27;
+    goal.health = 170;
+    CHECK(!NeedsMotionUpdate(goal, local, true));
+    for (auto field : {&Car::position, &Car::velocity, &Car::spin}) {
+      auto changed = goal;
+      (changed.*field)[1] += .053f;
+      CHECK(!NeedsMotionUpdate(changed, local, false));
+      CHECK(NeedsMotionUpdate(changed, local, true));
+      (changed.*field)[1] += 1.f;
+      CHECK(NeedsMotionUpdate(changed, local, false));
+    }
+    goal.basis[2][1] += .001f;
+    CHECK(NeedsMotionUpdate(goal, local, true));
+    CHECK(!NeedsMotionUpdate(goal, local, false));
+  }
   // Repeated spawns on the same lane. Car 88 is already 21.6 m
   // ahead when it first appears in a packet next to car 89.
   {
@@ -781,6 +800,28 @@ void TestReplay() {
   }
   jip::Checkpoint full{900, 0x123456789ABCDEF0ull, start, {}};
   for (int i = 0; i < kSeats; ++i) full.agents[i] = Pose{float(i), 4, -3, 99, false, 900, 1.25f};
+  {
+    jip::SetupInputs prefix;
+    const auto mask = start.settings.mask;
+    CHECK(!prefix.Complete(full));
+    CHECK(!prefix.Append(Frame{1, mask}, mask));
+    CHECK(!prefix.Append(Frame{0, 1}, mask));
+    CHECK(!prefix.Append(Frame{0, mask, false, 0, 1}, mask));
+    for (unsigned tick = 0; tick < jip::setup_ticks; ++tick) {
+      Frame input{tick, mask, false, start.settings.bubbles, prefix.hash};
+      input.pads[tick % kSeats][0] = uint8_t(tick);
+      const auto copy = Frame::Decode(start.settings.epoch, input.Bundle(start.settings.epoch));
+      CHECK(copy && prefix.Append(*copy, mask));
+      CHECK(prefix.hash == input.NextHash());
+    }
+    CHECK(prefix.Complete(full));
+    CHECK(!prefix.Append(Frame{jip::setup_ticks, mask, false, 0, prefix.hash}, mask));
+    auto first = full;
+    first.tick = jip::setup_ticks;
+    CHECK(!prefix.Complete(first));
+    first.hash = prefix.hash;
+    CHECK(prefix.Complete(first));
+  }
   const auto encoded = full.Encode();
   const auto restored = jip::Checkpoint::Decode(encoded);
   auto retail = full;
