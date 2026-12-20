@@ -186,6 +186,41 @@ void TestWaveDistance() {
   CHECK(!DisposableWave(1, 0, 2));
 }
 
+void TestPlayerPerception() {
+  CombatRoster roster;
+  std::map<uint32_t, uint32_t> words;
+  const auto mask = [&] { return PlayerPerceptionMask(roster, [&](uint32_t a) { return words[a]; }); };
+  constexpr uint32_t profile = 0x1000, pool = 0x1100, start = 0x1200;
+  words[profile + 8] = pool;
+  words[pool + 4] = start;
+  words[pool + 24] = words[profile + 32] = kSeats;
+  for (int i = 0; i < kSeats; ++i) {
+    const uint32_t controller = 0x2000 + i * 0x1000;
+    const uint32_t actor = controller + 0xb00;
+    const uint32_t node = start + (kSeats - 1 - i) * 20;
+    roster.controllers[i] = controller;
+    words[controller + 2516] = actor;
+    words[actor + 32] = controller;
+    words[actor + 96] = profile;
+    words[actor + 104] = node;
+    words[node + 4] = actor;
+  }
+  CHECK(mask() == 0xffff);
+  words[profile + 32] = 2;
+  CHECK(!mask());
+  words[profile + 32] = kSeats;
+  const auto actor = words[roster.controllers[2] + 2516];
+  words[actor + 96] = 0;
+  CHECK(mask() == 0xfffb);
+  words[actor + 96] = profile;
+  words[actor + 104] = start + 20 * kSeats;
+  CHECK(mask() == 0xfffb);
+  words[actor + 104] = start;
+  CHECK(mask() == 0xfffb);
+  words[start + 4] = 0;
+  CHECK(mask() == 0x7ffb);
+}
+
 void TestAgentDistances() {
   CHECK(DistrictSeat(1, 310) == 0);
   CHECK(CrowdViewSeat(10, 10, 20, 9, 170) == 1);
@@ -1394,6 +1429,7 @@ int main() {
   TestRocketTag();
   TestRace();
   TestWaveDistance();
+  TestPlayerPerception();
   TestAgentDistances();
   TestTraffic();
   TestWorld();

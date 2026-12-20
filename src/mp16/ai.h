@@ -9,6 +9,36 @@
 #include <bit>
 
 namespace crackdown::mp16 {
+inline constexpr char kPlayerProfile[] = "Player";
+
+// The AI actor at controller+2516 joins a profile through a 20-byte
+// list node. Each observer uses that node's index as a matrix column.
+template <class Read>
+uint16_t PlayerPerceptionMask(const CombatRoster& roster, Read read) {
+  uint16_t seats = 0, columns = 0;
+  uint32_t profile = 0;
+  for (int i = 0; i < kSeats; ++i) {
+    const auto controller = roster.controllers[i];
+    if (!controller) continue;
+    const auto actor = read(controller + 2516);
+    if (!actor || read(actor + 32) != controller) continue;
+    const auto group = read(actor + 96);
+    if (!group || (profile && profile != group) || read(group + 32) != kSeats) continue;
+    const auto pool = read(group + 8);
+    if (!pool || read(pool + 24) != kSeats) continue;
+    const auto start = read(pool + 4);
+    const auto node = read(actor + 104);
+    if (!start || node < start || (node - start) % 20 || (node - start) / 20 >= kSeats ||
+        read(node + 4) != actor) continue;
+    const auto column = Bit(1 + (node - start) / 20);
+    if (columns & column) continue;
+    profile = group;
+    columns |= column;
+    seats |= Bit(i + 1);
+  }
+  return seats;
+}
+
 // The caller uses the returned controller's tracker immediately. Verify
 // both directions of the live character link before exposing an extra seat.
 template <class Read>

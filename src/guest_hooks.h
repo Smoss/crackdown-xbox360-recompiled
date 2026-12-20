@@ -99,6 +99,7 @@ void Mp16CityVehicleState(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16SpawnTransform(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CharacterPool(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CameraProperties(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16PerceptionProfile(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16PlayerPool(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16Register(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16BindMember(PPCContext&, uint8_t*, GuestFunction original);

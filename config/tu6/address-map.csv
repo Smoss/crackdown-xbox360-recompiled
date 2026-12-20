@@ -479,6 +479,7 @@ call,MP16 agent respawn,8229FF18,822C8DC8,7D8802A6,7D8802A6,368,404,TU6 characte
 call,MP16 checksum object,8231BBD8,8234F8A8,7D8802A6,7D8802A6,128,128,TU6 per-object checksum dispatch from 8234F5B8; ratio 1.00
 fn,MP16 Mp16CharacterPool,82299B18,822C2570,7D8802A6,7D8802A6,216,240,TU6 player character wrapper pool; ratio 0.91
 fn,MP16 Mp16CameraProperties,82294710,822BCE08,7D8802A6,7D8802A6,3720,3720,Camera property load and registration at manager +256 ratio 0.94
+fn,MP16 Mp16PerceptionProfile,82A17828,82AA0748,7D8802A6,7D8802A6,192,192,AI entity profile constructor with name in r5 and MaxCount in r6; ratio 1.00
 fn,MP16 Mp16PlayerPool,8215A080,8216B000,7D8802A6,7D8802A6,760,760,TU6 build AI player pool; ratio 1.00
 fn,MP16 Mp16Register,825034C8,82566D60,7D8802A6,7D8802A6,612,612,ratio 1.00 and tracker and skill immediates checked against both images
 fn,MP16 Mp16BindMember,824F6098,82556C10,7D8802A6,7D8802A6,792,1072,ratio 0.80; remote member link and event keys 3 and 16

@@ -10,7 +10,7 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts and NPC retaliation against extra players | Guards acquiring extra players without provocation and natural hit-squad dispatch |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | One late join or reconnect by replaying from launch in a short session | Repeated admissions and bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, race standings at controlled gates and driving | A road race driven between all gates and native Keys to the City menu actions |
@@ -1934,3 +1934,61 @@ passed. All 12 observer paths agreed. Adding `--encounter` failed on
 missing NPC damage as expected. Retain that assertion when testing
 changes to unprovoked targeting. Use `--street-level` in place of
 `--streaming` if the player dies and respawns before regroup.
+
+### 2A · AI perception profile capacity
+
+Temporary TU6 probes ruled out three explanations for the passive
+guards. In 1188 to 1191 the host had gang 2 and all guests had gang 3.
+The five nearby guards belonged to gang 5 and marked both Agency
+gangs hostile. In 1192 to 1195 the guards faced slot 2 before it
+fired. In 1196 to 1199 they kept their initial headings with slot 3.
+In 1204 to 1207 the AI spatial grid contained all four players in the
+expected cells. In 1208 to 1211 the separate `Player` perception
+profile reported 2/2 members. The AI actors for slots 3 and 4 both
+had null profile and membership pointers at +96 and +104. The probes
+were removed.
+
+TU6 82AA08C8 clears the actor's profile and refuses membership when
+the list is full. 821956A8 computes a perception matrix index from
+the two actors' list nodes. The stride at +112 is computed from the
+profile capacities in 82197928. Increasing just the controller or AI
+actor count leaves this limit in place. MP16 now changes the stock
+`Player` capacity from 2 to 16 at profile construction (TU6 82AA0748,
+retail 82A17828), before the game builds the lists and matrices.
+Other names and capacities retain their original values.
+
+The `--perception` check at frame 450 follows each controller's actor,
+confirms the reverse link, a shared 16-entry profile and separate
+aligned membership nodes pointing back to each actor. The lockstep
+test exercises all 16 seats in reverse allocation order, a stock
+two-entry profile, missing membership, out-of-range and stale links.
+
+For the unprovoked regression use four fresh `-AutoRoom -StreetLevel
+-EncounterTest -DocksSlot 3` profiles. Leave `-ProvokeTest` off.
+Check the four logs with `--street-level --encounter --perception
+--population --districts --regions --docks-slot 3 --skills --seconds 60`
+and the agent checker with `--presets`. The encounter check now rejects
+a scripted shot unless `--provoke` was requested.
+
+TU6 1212 to 1215 passed. Slot 3 took 92 linked hits starting at 741
+and respawned at 906. The same route had no hits in 1176 to 1179
+before the fix. All four copies agreed on 60 seconds of world samples,
+all tracker changes, district passes, skills, nearby population and
+12 observer paths. The checker rejected modified copies with only
+two linked seats or a scripted shot.
+
+Retail 1216 to 1219 used `-Base` and slot 4 with the same checks.
+All four copies linked all players, observed 95 NPC hits starting at
+725 without a trigger request and respawned slot 4 at 912. All world,
+tracker, district, population, skill and agent checks passed for 60
+seconds. These are ordinary guard encounters. Natural dispatch of a
+hit squad in response to escalating notoriety remains a separate test.
+
+TU6 1220 to 1225 used `-AutoRoom -StreetLevel -AutoSeats 6
+-BubbleTest -DocksSlot 6`. All six games reported six distinct
+perception entries at 450 and kept matching through the split and
+regroup. All 30 observer paths passed. Slot 4 released at 1242 and
+the five survivors matched through 1560. Check with `--seconds 38
+--perception --bubbles --drop 4` and the agent checker with
+`--presets`. This verifies six memberships, not six simultaneous
+firefights.

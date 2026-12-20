@@ -163,6 +163,14 @@ void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t f
   const auto slot = Mp16SwapTest() && frame < 480 ? 2 : Mp16DocksSlot();
   const auto agent = roster.characters[slot - 1];
   if (!agent || !mem.Readable(agent, 332)) return;
+  if (frame == 450) {
+    // A player can have an AI actor and a valid world position yet be
+    // absent from every guard's perception matrix. Check the list links.
+    const auto linked = PlayerPerceptionMask(roster, [&](uint32_t address) {
+      return mem.Load32(address).value_or(0);
+    });
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "perception frame={} linked={}", frame, linked);
+  }
   unsigned nearby = 0, visited = 0;
   while (node != head && guest::Plausible(node) && visited < 512 && mem.Readable(node, 16)) {
     ++visited;
@@ -2141,6 +2149,19 @@ void crackdown::hooks::Mp16CameraProperties(PPCContext& ctx, uint8_t* base, Gues
     if (*length < 8) return;
     size += *length;
   }
+}
+
+// Player actors and their perception memberships use separate pools.
+// Size the profile before its list and the per-observer matrices are built.
+void crackdown::hooks::Mp16PerceptionProfile(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (Mp16Enabled() && ctx.r6.u32 == 2) {
+    const auto name = ctx.r5.u32;
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    if (mem.Readable(name, sizeof(mp16::kPlayerProfile)) &&
+        !std::memcmp(base + name, mp16::kPlayerProfile, sizeof(mp16::kPlayerProfile)))
+      ctx.r6.u64 = mp16::kSeats;
+  }
+  original(ctx, base);
 }
 
 // Each controller claims a Player object from the AI system. Its

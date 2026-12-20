@@ -504,6 +504,8 @@ def check_encounter(paths, docks, provoke=False, swap=False):
         if not re.search(rf"city population frame=450 slot={loader} complete=true nearby=[1-9]\d*", log):
             raise ValueError(f"{path}: no NPCs before the approach")
         hits = re.findall(rf"damage from=0 to={docks} amount=\S+ blocked=false type=9 npc=true frame=(\d+)", log)
+        if not provoke and "guard fire input" in log:
+            raise ValueError(f"{path}: unexpected scripted fire in unprovoked encounter")
         if provoke:
             owner = re.search(r"clock slot=(\d+) frame=0 ", log)
             triggers = re.findall(r"guard fire input slot=(\d+) frame=(\d+)", log)
@@ -1380,6 +1382,7 @@ def main():
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
+    parser.add_argument("--perception", action="store_true", help="verify a distinct AI profile entry for every player at 450")
     parser.add_argument("--swap", action="store_true", help="require slot 2 to load the docks before the approach")
     parser.add_argument("--provoke", action="store_true", help="require a single player fire input before NPC hits")
     parser.add_argument("--encounter", action="store_true", help="require the lower landing approach and linked NPC damage")
@@ -1579,6 +1582,15 @@ def main():
         check_tag(args.logs, args.launchers)
     if args.audio or args.audio_probe:
         check_audio(args.logs, args.audio_probe)
+    if args.perception:
+        if end < 450:
+            parser.error("--perception requires at least 15 seconds")
+        expected = sum(1 << (seat - 1) for seat in slots)
+        for path in args.logs:
+            linked = re.findall(r"perception frame=450 linked=(\d+)", path.read_text(encoding="utf8", errors="replace"))
+            if linked != [str(expected)]:
+                raise ValueError(f"{path}: expected AI perception mask {expected}, got {linked}")
+        print(f"All games linked {len(slots)} players to distinct AI perception entries.")
     if args.encounter:
         check_encounter(args.logs, args.docks_slot, args.provoke, args.swap)
     if args.npc_hits or args.encounter:
