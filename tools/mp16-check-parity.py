@@ -494,6 +494,27 @@ def check_docks_vehicles(paths):
     print(f"All games matched {len(reference)} vehicle arrivals at the docks.")
 
 
+def check_encounter(paths, docks, provoke=False):
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        moves = re.findall(r"guard approach slot=(\d+) frame=(\d+) xyz=(\S+)", log)
+        if moves != [(str(docks), "480", "2732,20,-187")]:
+            raise ValueError(f"{path}: missing or incorrect guard approach")
+        if not re.search(rf"city population frame=450 slot={docks} complete=true nearby=[1-9]\d*", log):
+            raise ValueError(f"{path}: no NPCs before the approach")
+        hits = re.findall(rf"damage from=0 to={docks} amount=\S+ blocked=false type=9 npc=true frame=(\d+)", log)
+        if provoke:
+            owner = re.search(r"clock slot=(\d+) frame=0 ", log)
+            triggers = re.findall(r"guard fire input slot=(\d+) frame=(\d+)", log)
+            if not owner or triggers != ([(str(docks), "720")] if int(owner[1]) == docks else []):
+                raise ValueError(f"{path}: incorrect guard encounter fire input")
+            if any(int(tick) <= 720 for tick in hits):
+                raise ValueError(f"{path}: guards already hit slot {docks} before the fire input")
+        if not any(480 < int(tick) < 1200 for tick in hits):
+            raise ValueError(f"{path}: missing type 9 NPC hit on slot {docks} after the approach")
+    print(f"All games saw NPC damage on slot {docks} after approaching the guards.")
+
+
 def check_npc_hits(paths, docks):
     reference = None
     for path in paths:
@@ -1342,6 +1363,8 @@ def main():
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
+    parser.add_argument("--provoke", action="store_true", help="require a single player fire input before NPC hits")
+    parser.add_argument("--encounter", action="store_true", help="require the lower landing approach and linked NPC damage")
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
     parser.add_argument("--docks-vehicles", action="store_true", help="compare vehicle arrivals near the docks")
     parser.add_argument("--drive-motion", action="store_true", help="compare the driven car before the scripted wreck")
@@ -1394,6 +1417,10 @@ def main():
         parser.error("--fast-output requires a replay or admission test")
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
         parser.error("--docks-slot requires --streaming or --street-level")
+    if args.provoke and not args.encounter:
+        parser.error("--provoke requires --encounter")
+    if args.encounter and not (args.streaming or args.street_level):
+        parser.error("--encounter requires --streaming or --street-level")
     if args.npc_hits and not args.street_level:
         parser.error("--npc-hits requires --street-level")
     if args.survivor_seconds < 10 or (not args.drop and args.survivor_seconds != 10):
@@ -1532,7 +1559,9 @@ def main():
         check_tag(args.logs, args.launchers)
     if args.audio or args.audio_probe:
         check_audio(args.logs, args.audio_probe)
-    if args.npc_hits:
+    if args.encounter:
+        check_encounter(args.logs, args.docks_slot, args.provoke)
+    if args.npc_hits or args.encounter:
         check_npc_hits(args.logs, args.docks_slot)
     if args.supply:
         if slots != {1, 2, 3, 4} or end < 450:

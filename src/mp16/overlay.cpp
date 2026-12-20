@@ -460,6 +460,10 @@ struct Session {
           if (f->tick == 360) menu_pad.Press(0x5803, 32768);
           if (f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
         }
+        if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {
+          menu_pad.Move(MenuPad::Accelerate, 150);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "guard fire input slot={} frame={}", slot, f->tick);
+        }
         if (Mp16TagTest() && slot == 4) {
           if (f->tick == 1900) menu_pad.Move(MenuPad::Brake, 1400);
           if (f->tick == 1930) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 220);

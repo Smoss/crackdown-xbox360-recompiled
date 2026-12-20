@@ -1550,9 +1550,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // With the DLC crowd the dock fight can last beyond frame 1200.
     const unsigned regroup = profiling ? 1050 : Mp16TagTest() ? 1260 : 1200;
     const bool returning = f.tick == regroup;
+    const bool approach = f.tick == 480 && Mp16EncounterTest();
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
-                                           : returning || f.tick % interval == 0;
+                                           : returning || approach || f.tick % interval == 0;
     if (fixed_step && placed && f.mask == 15 && driver && Mp16RaceTest() &&
         f.tick >= 540 && f.tick <= 660 && f.tick % 60 == 0) {
       const auto controller = current_slot == 3 ? local_controller : remotes[2].controller;
@@ -1634,11 +1635,19 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
-        if ((driver || tunnel) ? s != 3 : (!returning && order != 1 + int(f.tick / interval))) continue;
+        if (approach) {
+          if (s != docks) continue;
+        } else if ((driver || tunnel) ? s != 3 : (!returning && order != 1 + int(f.tick / interval))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
         auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
-        if (driver) {
+        if (target && approach) {
+          // Put the player on the lower landing, beside the guards.
+          // Only the player moves. The game chooses all NPC actions.
+          target->x = 2732.f;
+          target->y = 20.f;
+          target->z = -187.f;
+        } else if (driver) {
           target->x = 1928.f;
           target->y = 10.92f;
           target->z = -1783.f;
@@ -1676,8 +1685,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         guest::StoreFloat(base, xyz + 8, target->z);
         guest::StoreFloat(base, xyz + 12, 1.f);
         invoke(calls.position_agent, body, xyz);
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "stream move slot={} frame={} xyz={},{},{}",
-            s, f.tick, target->x, target->y, target->z);
+        if (approach) {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "guard approach slot={} frame={} xyz={},{},{}",
+              s, f.tick, target->x, target->y, target->z);
+        } else {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "stream move slot={} frame={} xyz={},{},{}",
+              s, f.tick, target->x, target->y, target->z);
+        }
       }
     }
     // The campaign regeneration menu suspends only its owner's world.

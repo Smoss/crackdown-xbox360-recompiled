@@ -50,6 +50,12 @@ value kFadeRadius 0x82C3B438
 run tracker_contains sub_82140258
 run face_tracker sub_821C17E8
 value kFacingLimit 0x82071CEC
+run nearest_agent sub_82567A18
+run ai_density sub_821B5F30
+value kDensityManager 0x82E7B3F4
+value kDensityMax 0x820721F0
+value kDensityScale 0x82070594
+value kDensityOffset 0x170
 run district_pass sub_8257B9B0
 host district_visit sub_82147BC0
 run advance_grid sub_82148090

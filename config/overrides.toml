@@ -661,6 +661,13 @@ name = "crackdown_mp16_district_population"
 registers = ["r30"]
 after_instruction = true
 
+# Read the same district counter bank used during population updates.
+[[midasm_hook]]
+address = 0x821A2000
+name = "crackdown_mp16_district_ai_index"
+registers = ["r10"]
+after_instruction = true
+
 [[midasm_hook]]
 address = 0x82514AC0
 name = "crackdown_mp16_district_candidate_index"

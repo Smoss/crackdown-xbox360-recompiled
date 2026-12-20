@@ -15,6 +15,11 @@ run guest_memset sub_82ABDE40
 host fixed_delta sub_8254C568
 run face_tracker sub_821AB8A0
 value kFacingLimit 0x82071A84
+run ai_density sub_821A1F98
+value kDensityManager 0x82DE3F50
+value kDensityMax 0x82071F00
+value kDensityScale 0x8207047C
+value kDensityOffset 0x180
 run district_pass sub_82514A78
 host district_visit sub_82136E88
 run advance_grid sub_82137358

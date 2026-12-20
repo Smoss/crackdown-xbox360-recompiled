@@ -27,6 +27,8 @@ param(
     [switch]$RaceTest,
     [switch]$TagTest,
     [switch]$GangTest,
+    [switch]$EncounterTest,
+    [switch]$ProvokeTest,
     [switch]$TrafficTest,
     [switch]$BubbleTest,
     [switch]$JoinTest,
@@ -66,6 +68,14 @@ if ($RaceTest -and ($TagTest -or ($StreetLevel -eq $DriverTest) -or -not $AutoRo
 if ($TagTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'TagTest requires four-seat StreetLevel AutoRoom.' }
 if ($AudioProbe -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'AudioProbe requires StreetLevel and AutoRoom.' }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
+if ($ProvokeTest -and -not $EncounterTest) {
+    throw 'ProvokeTest requires EncounterTest.'
+}
+if ($EncounterTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4 -or
+    $JoinTest -or $SupplyTest -or $BossTest -or $TrafficTest -or $OrbTest -or $HiddenOrbTest -or
+    $RaceTest -or $TagTest -or $RecordTicks -or $ReplayRun -or $LeaveTest -or $EndRoomTest)) {
+    throw 'EncounterTest requires the four-seat AutoRoom street route.'
+}
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
 if ($TrafficTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4 -or $RecordTicks -or
     $ReplayRun -or $JoinTest -or $DriverTest -or $TunnelTest -or $SupplyTest -or $BossTest -or
@@ -246,6 +256,8 @@ $start.Environment['CRACKDOWN_MP16_RACE_TEST'] = [string][int]$RaceTest.IsPresen
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
+$start.Environment['CRACKDOWN_MP16_PROVOKE'] = [string][int]$ProvokeTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_ENCOUNTER'] = [string][int]$EncounterTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent

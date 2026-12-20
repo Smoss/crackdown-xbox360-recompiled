@@ -96,6 +96,7 @@ site,crackdown_mp16_nearest_tracker_owner,821ABA68,821C19B0,817D0080,817D0080,,,
 site,crackdown_mp16_district_prepare,82514AB4,8257B9EC,807F0000,807F0000,,,r3 holds district tracker from embedded array
 site,crackdown_mp16_district_traffic,82511B2C,82578AB4,809E0000,809E0000,,,r4 holds district tracker from embedded array
 site,crackdown_mp16_district_population,825131D0,8257A138,83DF0000,83DF0000,,,r30 holds district tracker from embedded array
+site,crackdown_mp16_district_ai_index,821A2000,821B5F98,814A0014,814A0014,,,r10 selects the district counter record at +484 before the two halfword reads
 site,crackdown_mp16_district_candidate_index,82514AC0,8257B9F8,81230014,81230014,,,r9 holds tracker index for paired spawn banks
 site,crackdown_mp16_district_count_index,82511F28,82578ECC,81720014,81720014,,,r11 holds tracker index for paired spawn banks
 site,crackdown_mp16_district_density_index,82512004,82578FD8,81520014,81520014,,,r10 holds tracker index for paired spawn banks

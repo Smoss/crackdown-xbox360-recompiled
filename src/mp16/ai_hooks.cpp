@@ -612,6 +612,9 @@ void crackdown_mp16_district_traffic(PPCRegister& value) {
 void crackdown_mp16_district_population(PPCRegister& value) {
   crackdown::mp16::DistrictTracker(2, value);
 }
+void crackdown_mp16_district_ai_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
 void crackdown_mp16_district_candidate_index(PPCRegister& value) {
   crackdown::mp16::DistrictIndex(value);
 }

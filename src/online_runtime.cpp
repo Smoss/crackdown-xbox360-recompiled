@@ -240,6 +240,16 @@ bool Mp16TunnelTest() {
   return tunnel && Mp16StreamingTest();
 }
 
+bool Mp16EncounterTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_ENCOUNTER") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16ProvokeTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_PROVOKE") == "1";
+  return enabled && Mp16EncounterTest();
+}
+
 int Mp16DocksSlot() {
   static const auto seat = EnvironmentValue("CRACKDOWN_MP16_DOCKS_SLOT");
   if (!Mp16StreetTest()) return 2;

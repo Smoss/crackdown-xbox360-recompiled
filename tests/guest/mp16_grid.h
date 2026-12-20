@@ -10,6 +10,9 @@ static unsigned district_visits;
 void crackdown_mp16_district_prepare(PPCRegister& tracker) {
   if (tracker.u32 != district_first) tracker.u64 = district_selected;
 }
+void crackdown_mp16_district_ai_index(PPCRegister& index) {
+  index.u64 = crackdown::mp16::DistrictBank(index.u32);
+}
 void crackdown_mp16_district_candidate_index(PPCRegister& index) {
   index.u64 = crackdown::mp16::DistrictBank(index.u32);
 }
@@ -209,6 +212,25 @@ static void CheckTrackerOwner(uint8_t* base, const crackdown::GuestLayout& layou
   auto outside = Registers(ai);
   face_tracker(outside, base);
   CHECK(!outside.r3.u32 && !facing_calls);
+  // Use the native nearest-controller getter with a single member, but
+  // vary its tracker ID. Poison every record beyond the remote bank.
+  constexpr auto district = manager + 0x32000;
+  word(kDensityManager, manager);
+  word(manager + 260, district);
+  word(kDensityMax, std::bit_cast<uint32_t>(1.f));
+  word(kDensityScale, std::bit_cast<uint32_t>(0.125f));
+  word(ai + kDensityOffset, std::bit_cast<uint32_t>(8.f));
+  word(facing_subject + layout.controller_tracker, tracker);
+  for (int i = 0; i < mp16::kSeats; ++i)
+    word(district + 488 + 8 * i, i == 0 ? 0x00010001 : i == 1 ? 0x00020003 : 0x00070007);
+  for (int i = 0; i < mp16::kSeats; ++i) {
+    word(tracker + 20, i);
+    auto ctx = Registers(ai);
+    ai_density(ctx, base);
+    CHECK(ctx.f1.f64 == (i ? 5.0 : 2.0));
+    CHECK(LoadBE32(base + tracker, 20) == unsigned(i));
+  }
+  word(kDensityManager, 0);
   facing_roster = {};
   word(layout.network, 0);
   word(layout.streaming, 0);

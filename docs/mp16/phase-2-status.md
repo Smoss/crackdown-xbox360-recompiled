@@ -1821,3 +1821,56 @@ observed the same alert masks and dispatch owners, four NPC hits on
 slot 2 and its respawn at 781. All 12 observer paths agreed. The
 controlled alert reads do not demonstrate natural enemy acquisition
 of an external seat. No natural facing selection was logged.
+
+### 2A · District counters in the nearest-player AI query
+
+The AI routine at 821B5F30 (retail 821A1F98) asks for the nearest
+controller and uses the tracker ID as an eight-byte record index.
+TU6 82578380 initializes three records at +484. The next table begins
+at +508. The population pass at 82578E38 projects external trackers
+onto the second record. The reader now applies the same projection
+in r10 before reading the halfwords at +488 and +490.
+
+Both guest tests execute the original query with IDs 0 through 15.
+With known halfword pairs in the first two banks and different values
+in the following records, ID 0 returned 2 and all guests returned 5.
+The tracker IDs in guest memory remained unchanged.
+
+### 2A · Close encounter at the docks
+
+Temporary host traces on retail showed five guards on the landing
+around (2732, 20, -182) for both slots 2 and 3. Their creation order
+and health differed. In logs 1152 to 1155, three of those guards
+dealt all five linked hits to slot 2. None hit slot 3 in 1156 to 1159.
+Placing slot 3 beside them at 300 instead of waiting for the landing
+to populate left no nearby NPCs at 330 in logs 1160 to 1163. The
+temporary probes were removed.
+
+With `-AutoRoom -StreetLevel -EncounterTest -DocksSlot 3 -Base`,
+the route waits until frame 480 to move the player onto that landing.
+In 1164 to 1167 the guards remained passive until I fired manually
+around frame 945. All four retail games recorded the same 87 NPC hits
+starting at 1031, death at 1163 and respawn at 1252. The 60 world
+samples, skills and 12 observer paths agreed. This late respawn missed
+the strict street test's regroup at 1200. The tracker mask was 5 at
+1200 and 1230 and returned to 1 at 1260.
+
+Add `-ProvokeTest` to request a 150 ms trigger press on the selected
+player at frame 720. The other players receive the input through the
+regular session. The route sets no NPC targets or damage. Check with
+`--street-level --encounter --provoke --docks-slot 3 --skills --seconds 60`.
+Use 4 for both slot arguments to exercise the fourth seat. The checker
+rejects trigger requests on other seats, hits before the trigger,
+inconsistent damage timelines and a missed regroup.
+
+Retail logs 1168 to 1171 passed with slot 4. All four copies recorded
+92 linked NPC hits starting at 733 and respawn at 922. All tracker
+transitions, 60 seconds of world samples, the skill profiles and the
+12 observer paths matched. The checker rejected modified copies with
+an incorrect firing seat, a hit at 700 or a move at 481.
+
+TU6 logs 1172 to 1175 passed with slot 3. All four copies recorded
+89 linked NPC hits starting at 733 and respawn at 924. The same
+tracker, world, skill and observer checks passed. These tests establish
+retaliation after firing. They do not establish independent target
+acquisition.
