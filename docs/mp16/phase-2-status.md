@@ -855,8 +855,15 @@ Each export matched all 60 samples. Log 996 resumed at 150 with
 simulation time. The later restore matched the campaign and clock
 but found 13 of 16 objects in log 995. Preloading districts raised
 that to 14 of 16 in log 997. The diagnostic now rejects the first
-incomplete sample immediately. Recreating traffic after the agents
-have split up remains open. Live admission still uses launch history.
+incomplete sample immediately. Doubling setup to 300 ticks in
+log 999 produced the same 14 objects. The tick-900 packet was
+missing local matches for host cars 25 and 27. Car 21 joined the
+packet selection at 902 and was outside the tick-900 set. The
+diagnostic keeps 150 setup ticks, queued at most eight at a time.
+With that queue limit, log 1000 matched all 56 samples and log
+1001 rejected the incomplete set immediately at tick 900.
+Recreating traffic after the agents have split up remains open.
+Live admission still uses launch history.
 
 ### 2C — one late seat from launch history (experimental)
 

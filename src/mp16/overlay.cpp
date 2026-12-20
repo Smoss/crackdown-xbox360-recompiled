@@ -536,7 +536,7 @@ struct ReplayTest {
   std::ifstream file;
   std::optional<ReplayStart> start;
   std::optional<ReplayCursor> cursor;
-  uint32_t limit = 0, checked = 0;
+  uint32_t limit = 0, checked = 0, setup = 0;
   double began = 0;
   bool done = false;
   void Finish(const char* result) {
@@ -588,7 +588,6 @@ struct ReplayTest {
         if (!jip::StageRestore(*checkpoint)) return Finish("invalid-setup");
         cursor->tick = checkpoint->tick;
         cursor->hash = checkpoint->hash;
-        if (Mp16FastReplay()) SetReplayReady(jip::setup_ticks);
       }
     }
     // Sample the applied tick before draining checks. If the game thread
@@ -621,6 +620,17 @@ struct ReplayTest {
         return Finish("incomplete");
       if (Mp16ExportCheckpoint() && !exported) return Finish("missing-checkpoint");
       return Finish("matched");
+    }
+    // Keep the same eight-frame queue bound during neutral setup and playback.
+    if (checkpoint && applied < jip::setup_ticks) {
+      const auto& settings = checkpoint->resume.settings;
+      while (setup < jip::setup_ticks && setup < applied + 8) {
+        Frame f{setup, settings.mask, settings.pvp, settings.bubbles, 0};
+        if (!QueueInputFrame(f)) return Finish("overflow");
+        ++setup;
+      }
+      if (Mp16FastReplay()) SetReplayReady(setup);
+      return;
     }
     const auto ready = checkpoint && applied == jip::setup_ticks ? checkpoint->tick : applied;
     while (cursor->tick <= limit && cursor->tick < ready + 8) {

@@ -780,15 +780,6 @@ bool jip::StageRestore(const Checkpoint& checkpoint) {
       !checkpoint.Valid() || staged_restore || applied || !pending.empty()) return false;
   staged_restore = checkpoint;
   checkpoint_start.reset();
-  const auto& settings = checkpoint.resume.settings;
-  for (uint32_t i = 0; i < setup_ticks; ++i) {
-    Frame f{};
-    f.tick = i;
-    f.mask = settings.mask;
-    f.pvp = settings.pvp;
-    f.bubbles = settings.bubbles;
-    pending.push_back(f);
-  }
   return true;
 }
 
