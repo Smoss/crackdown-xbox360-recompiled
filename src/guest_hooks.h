@@ -77,6 +77,8 @@ void Mp16UnlockSupply(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16LoadWorld(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16ReadCampaign(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16FinishCampaign(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16SaveCompleted(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16RequestSave(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16SaveSkills(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16GangDecay(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16DistrictSkill(PPCContext&, uint8_t*, GuestFunction original);
@@ -246,6 +248,10 @@ struct GuestCalls {
   GuestFunction gang_transition = nullptr;
   GuestFunction gang_event = nullptr;
   GuestFunction unlock_supply = nullptr;
+  GuestFunction save_manager = nullptr;
+  GuestFunction request_save = nullptr;
+  GuestFunction save_reason = nullptr;
+  GuestFunction skip_save = nullptr;
 };
 
 }  // namespace crackdown::hooks

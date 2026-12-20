@@ -17,6 +17,7 @@ param(
     [switch]$StreetLevel,
     [switch]$GangTest,
     [switch]$SupplyTest,
+    [switch]$LeaveTest,
     [switch]$SkillTest,
     [ValidateRange(2,4)][int]$DocksSlot = 2,
     [switch]$TunnelTest,
@@ -32,6 +33,9 @@ if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetL
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
 if ($SupplyTest -and (-not $StreetLevel -or -not $AutoRoom -or $GangTest)) {
     throw 'SupplyTest requires StreetLevel and AutoRoom without GangTest.'
+}
+if ($LeaveTest -and (-not $StreetLevel -or -not $AutoRoom -or $SupplyTest -or $GangTest)) {
+    throw 'LeaveTest requires the standard loopback AutoRoom street route.'
 }
 if ($SkillTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'SkillTest requires StreetLevel and AutoRoom.' }
 if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $TunnelTest)) {
@@ -128,6 +132,7 @@ $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SKILL_TEST'] = [string][int]$SkillTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
 $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent

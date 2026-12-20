@@ -412,3 +412,8 @@ call,MP16 provider constructor,,8245B9F8,,3D60820B,,96,TU6 action capture and in
 call,MP16 state constructor,,8245AB60,,7D8802A6,,104,TU6 action capture and independent network input banks
 call,MP16 state binding,,8245B5F0,,98A30005,,12,TU6 action capture and independent network input banks
 call,MP16 apply pad,,82461318,,7D8802A6,,332,TU6 action capture and independent network input banks
+call,MP16 save manager,,827167A8,,7D8802A6,,260,TU6 save coordinator with busy byte at +4
+fn,MP16 request save,,826EEFA8,,7D8802A6,,380,TU6 mode 2 campaign autosave
+call,MP16 save reason,,827120A8,,7D8802A6,,196,TU6 pending save action
+call,MP16 skip save,,826EF378,,7D8802A6,,72,TU6 no-write continuation for retired campaigns
+fn,MP16 save completed,,826EF498,,7D8802A6,,532,TU6 success callback after asynchronous close

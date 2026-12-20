@@ -351,7 +351,7 @@ agents kept their distinct levels and XP across the 60-second route.
 All 12 remote paths passed. After the docks encounter triggered a
 save, `--skill-saves` checked each sandbox's type 3 record against
 its own expected 51 bytes. The title still controls when saves occur.
-Graceful-leave commits and weapon persistence remain open.
+Weapon persistence remains open. See the graceful-leave tests below.
 
 Use `-FromRun <run-id>` with the corresponding seat and a loopback
 AutoRoom route to copy an isolated test save into a new sandbox.
@@ -531,3 +531,40 @@ agreed on levels and XP, 151 NPC hits, 14 vehicle arrivals and the
 respawn at 1128. Each guest autosave matched its entire original file.
 The route earned no XP. The headless save test exercises a changed
 skill record and rejects a bad skill checksum.
+
+### Saving before leaving a room
+
+The in-game MP16 Leave room button keeps pumping inputs while the
+guest thread requests a TU6 mode 2 autosave. The coordinator at
+827167A8 must be idle. The current agent's skill writer and the
+success continuation from 826EFBD8 must both run before the online
+service leaves. If the save is still unconfirmed after 20 seconds,
+the player can retry or explicitly leave without saving.
+
+Logs 590–593 caught a later overwrite. Slot 4 wrote its own skills at
+420, finished at 507 and left. All three remaining games released it
+at 515. The disconnected game stayed in the world and opened save0
+again five seconds later with slot 2's skills. Once the party ends,
+the old campaign now uses TU6's no-write continuation for subsequent
+save requests. The next campaign load restores normal saving.
+
+Use `-StreetLevel -AutoRoom -SkillTest -LeaveTest` in four fresh
+sandboxes. Seat 4 requests a save and leaves at the first opportunity
+after tick 420. Run the parity checker with `--seconds 14 --drop 4
+--leave-save`. It requires an actual post-departure autosave attempt,
+checks the final file in the isolated profile and compares the three
+survivors' checksums for at least ten more seconds.
+
+Logs 594–597 passed with `--survivor-seconds 60`. Slot 4 kept level
+4 and 1.0 XP even after the extra save request. Logs 598–601 used
+`-FromRun` with these same four saves and no skill override. Every
+agent's levels and XP matched on all four machines at 30 and 300.
+Both runs completed the write at 507 and removed seat 4 at 515.
+All three remaining games matched through frame 2340 in both runs.
+The later write attempt came 16 seconds after the second departure.
+All three returning guest files matched their inputs byte for byte.
+
+This covers an explicit guest departure through the same request
+as the room button. It does not test disk faults, quitting to the
+frontend, closing the process or coordinated saves when a host ends
+the room. The disconnected world remains visible with saving disabled.

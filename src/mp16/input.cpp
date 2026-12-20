@@ -354,7 +354,9 @@ void SetInputSession(uint32_t next, int seat) {
     planned.reset();
   }
   if (epoch == next) return;
+  if (!next && applied) retired_campaign = true;
   fixed_step = false;
+  leave_save = LeaveSave::Idle;
   PublishRegions(nullptr, {});
   awaiting_respawn = false;
   respawn_ticks = 0;
@@ -955,6 +957,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
   }
   // Guest calls must run outside the locks protecting the network feed.
+  if (fixed_step && wanted == epoch && leave_save == LeaveSave::Requested) {
+    const auto coordinator = invoke(calls.save_manager);
+    auto expected = LeaveSave::Requested;
+    if (guest::Plausible(coordinator) && guest::CheckedMemory::ForGuestThread().Readable(coordinator + 4, 1) &&
+        !guest::Load8(base, coordinator + 4) &&
+        leave_save.compare_exchange_strong(expected, LeaveSave::Writing)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "leave save requested slot={} frame={}", current_slot, applied.load());
+      invoke(calls.request_save, coordinator, 2);
+    }
+  }
   for (int i = 0; i < kSeats; ++i) {
     if ((!corrections[i] && !vitality[i]) || wanted != epoch || remotes[i].session != wanted) continue;
     const auto link = guest::Load32(base, remotes[i].controller + 292);
@@ -1728,6 +1740,7 @@ void crackdown::hooks::Mp16UnlockSupply(PPCContext& ctx, uint8_t* base, GuestFun
 }
 
 void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  mp16::retired_campaign = false;
   if (!mp16::launching) return original(ctx, base);
   std::optional<mp16::CampaignWorld> world;
   {
@@ -1850,6 +1863,31 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
   original(ctx, base);
 }
 
+void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::retired_campaign) return original(ctx, base);
+  // The party has gone away but TU6 can keep the campaign loaded.
+  // Its second controller no longer represents the departing agent.
+  // Keep the title's no-write continuation for menu actions like Quit.
+  const auto manager = ctx.r3.u32, action = ctx.r4.u32;
+  if (guest::Load8(base, manager + 4)) return;
+  const auto& calls = *SelectedGuest().calls;
+  const auto reason = mp16::Call(ctx, base, calls.save_reason);
+  if (!guest::Plausible(reason)) return;
+  guest::Store32(base, reason + 4, action);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping retired campaign save action={}", action);
+  calls.skip_save(ctx, base);
+}
+
+void crackdown::hooks::Mp16SaveCompleted(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // The other caller also runs when TU6 skips persistence entirely.
+  const bool closed = uint32_t(ctx.lr) == 0x826EFCEC;
+  original(ctx, base);
+  auto expected = mp16::LeaveSave::Serialized;
+  if (closed && mp16::leave_save.compare_exchange_strong(expected, mp16::LeaveSave::Complete))
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "leave save closed slot={} frame={}", mp16::local_slot.load(),
+                           mp16::AppliedTicks());
+}
+
 void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();
@@ -1867,7 +1905,10 @@ void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunct
   if (Mp16StreamingTest())
     CRACKDOWN_ONLINE_EVENT("[MP16]", "save skills local={} source={} selected={} caller={:08X}",
         slot, source, roster.Slot(ctx.r3.u32 - 2724), uint32_t(ctx.lr));
+  const bool owned = local && ctx.r3.u32 == local + 2724;
   original(ctx, base);
+  auto expected = mp16::LeaveSave::Writing;
+  if (owned) mp16::leave_save.compare_exchange_strong(expected, mp16::LeaveSave::Serialized);
 }
 
 void crackdown::hooks::Mp16ControllerUpdate(PPCContext& ctx, uint8_t* base, GuestFunction original) {

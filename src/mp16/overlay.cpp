@@ -35,6 +35,18 @@ struct Session {
   double confirm_at = 0;
   int launch_attempts = 0;
   bool unreadable_campaign = false;
+  double leave_started = 0;
+  bool leaving = false;
+  void SaveAndLeave() {
+    leave_started = OnlineNowSeconds();
+    leave_save = LeaveSave::Requested;
+  }
+  void Leave() {
+    if (leaving) return;
+    leaving = true;
+    Online().CancelPlayerMatch();
+    Online().LeaveParty();
+  }
   uint16_t requested = 0;
   uint8_t respawn_choice = 0;
   PoseFeed feed;
@@ -301,6 +313,10 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     return;
   }
   if (!party) {
+    if (retired_campaign && !main_menu_quit::InMainMenu()) {
+      ImGui::TextWrapped("Session ended. Saving is disabled in this world. Return to the main menu to play again.");
+      return;
+    }
     ImGui::SliderInt("Seats", &capacity, 2, kSeats);
     if (capacity > 4) ImGui::TextColored({1, .75f, .25f, 1}, "Experimental above four players");
     if (ImGui::Button("Host")) {
@@ -413,9 +429,17 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     if (!campaign_controller && state.launch_time && OnlineNowSeconds() - state.launch_time > 8)
       ImGui::TextUnformatted("Select Solo Campaign on the main menu to finish loading.");
   }
-  if (ImGui::Button("Leave room")) {
-    online_service.CancelPlayerMatch();
-    online_service.LeaveParty();
+  if (state.leaving) return;
+  if (leave_save == LeaveSave::Failed) {
+    ImGui::TextUnformatted("Save not confirmed. Your latest progress may be lost.");
+    if (ImGui::Button("Retry save")) state.SaveAndLeave();
+    ImGui::SameLine();
+    if (ImGui::Button("Leave without saving")) state.Leave();
+  } else if (leave_save != LeaveSave::Idle) {
+    ImGui::TextUnformatted("Saving before leaving...");
+  } else if (ImGui::Button("Leave room")) {
+    if (state.engine && fixed_step && AppliedTicks()) state.SaveAndLeave();
+    else state.Leave();
   }
 }
 }  // namespace
@@ -433,6 +457,7 @@ void DrawLobby() {
   }
   auto party = Online().party();
   if (!party) {
+    if (state.engine) visible = true;
     SetInputSession(0);
     state = {};
   }
@@ -467,6 +492,16 @@ void DrawLobby() {
       ImGui::End();
     } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
+    if (state.engine && !state.leaving) {
+      if (Mp16LeaveTest() && slot == 4 && AppliedTicks() >= 420 && !state.leave_started)
+        state.SaveAndLeave();
+      auto status = leave_save.load();
+      if (status == LeaveSave::Complete) state.Leave();
+      else if (status != LeaveSave::Idle && status != LeaveSave::Failed &&
+               OnlineNowSeconds() - state.leave_started > 20) {
+        if (leave_save.compare_exchange_strong(status, LeaveSave::Failed)) visible = true;
+      }
+    }
     if (state.engine && !visible && !orb_map::PauseMapVisible()) DrawPeers(*party, slot);
   }
   if (const auto label = Mp16AutoRoom()) AutoRoom(state, party, label);

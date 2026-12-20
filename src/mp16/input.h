@@ -23,6 +23,9 @@ inline std::atomic<uint16_t> physical_mask{0};
 inline thread_local uint32_t routed_provider = 0;
 uint32_t ControllerProvider(uint32_t controller);
 inline std::atomic<bool> fixed_step{false};
+enum class LeaveSave { Idle, Requested, Writing, Serialized, Complete, Failed };
+inline std::atomic<LeaveSave> leave_save{LeaveSave::Idle};
+inline std::atomic<bool> retired_campaign{false};
 // The solo Regenerate action opens a local supply map and suspends the world.
 inline std::atomic<bool> awaiting_respawn{false};
 inline std::atomic<unsigned> respawn_ticks{0};
