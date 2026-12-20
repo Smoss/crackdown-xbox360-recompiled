@@ -72,11 +72,18 @@ void Mp16CityVehicleState(PPCContext& ctx, uint8_t* base, GuestFunction original
       });
 }
 
+void Mp16GangEvent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  mp16::GangEvent event(ctx.lr, ctx.r5.u32, ctx.r6.u32, ctx.r25.u32);
+  original(ctx, base);
+}
+
 void Mp16IndexedAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();
   if (!roster.HasExternalTracker()) return original(ctx, base);
-  const auto controller = mp16::IndexedController(roster, ctx.r3.u32,
+  const auto actor = mp16::GangEvent::Controller(roster, ctx.lr, ctx.r3.u32);
+  const auto controller = actor ? actor : mp16::IndexedController(roster, ctx.r3.u32,
       ctx.lr == kTu6DistrictOwnerReturn, mp16::AppliedTicks());
   ctx.r3.u64 = controller;
 }

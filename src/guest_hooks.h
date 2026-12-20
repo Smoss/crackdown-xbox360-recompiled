@@ -72,6 +72,7 @@ void Mp16StreamFade(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16NearestAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16IndexedAgent(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CrowdCandidate(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CityVehicleFlag(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CityVehicleState(PPCContext&, uint8_t*, GuestFunction original);

@@ -183,6 +183,9 @@ void TestRecordMatchesTheLayout() {
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_district_owner_return", crackdown::kTu6DistrictOwnerReturn},
+      {"mp16_enforcer_event_return", crackdown::kTu6EnforcerEventReturn},
+      {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
+      {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn},
       {"mp16_city_characters", crackdown::kTu6CityCharacters},
       {"mp16_remote", crackdown::kTu6RemoteController}};
   for (const Row& row : LoadMap()) {

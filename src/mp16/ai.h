@@ -2,6 +2,7 @@
 
 #include "mp16/presence.h"
 #include "mp16/combat.h"
+#include "guest_layout.h"
 #include <limits>
 #include <bit>
 
@@ -25,6 +26,28 @@ struct AiObservations {
 };
 inline AiObservations observations;
 inline thread_local bool probing_ai = false;
+
+// TU6 copies controller+8044 into r6. That bank must stay 0 or 1 because
+// gang+92 immediately follows the two ratings. Preserve the controller
+// across the guest call for its two eligibility queries only.
+class GangEvent {
+  static inline thread_local uint32_t actor = 0;
+  uint32_t previous = actor;
+ public:
+  GangEvent(uint32_t caller, uint32_t type, uint32_t bank, uint32_t controller) {
+    actor = caller == kTu6EnforcerEventReturn && type == 0 && bank == 1 ? controller : 0;
+  }
+  ~GangEvent() { actor = previous; }
+  GangEvent(const GangEvent&) = delete;
+  GangEvent& operator=(const GangEvent&) = delete;
+
+  static uint32_t Controller(const CombatRoster& roster, uint32_t caller, uint32_t index) {
+    if (!actor || index != 1 ||
+        (caller != kTu6EnforcerActorReturn && caller != kTu6EnforcerAllyReturn)) return 0;
+    const int seat = roster.Slot(actor);
+    return seat > 2 && roster.controllers[seat - 1] == actor ? actor : 0;
+  }
+};
 
 // Keep the host in bank zero. Rotate the second bank on applied ticks
 // so both district passes see the same tracker despite render timing.

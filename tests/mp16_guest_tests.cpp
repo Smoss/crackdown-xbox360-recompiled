@@ -58,6 +58,63 @@ void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
   record.u64 = TrackerGridRecord(grid_remotes, tracker.u32, record.u32);
 }
 
+static CombatRoster gang_roster;
+static unsigned gang_lookups;
+REX_EXTERN(gang_controller) {
+  CHECK(ctx.r3.u32 == 1);
+  CHECK(ctx.lr == (gang_lookups ? kTu6EnforcerAllyReturn : kTu6EnforcerActorReturn));
+  ++gang_lookups;
+  const auto actor = GangEvent::Controller(gang_roster, ctx.lr, ctx.r3.u32);
+  ctx.r3.u64 = actor ? actor : gang_roster.controllers[1];
+}
+
+static void TestGangEvent(uint8_t* base) {
+  constexpr uint32_t gangs = kHeap + 0x700000, gang = gangs + 4096, ally = gang + 4096;
+  const auto old_network = LoadBE32(base + kNetwork, 0);
+  StoreBE32(base + kNetwork, 0, gangs + 0x4000);
+  StoreBE32(base + kGangs, 0, gangs);
+  StoreBE32(base + gangs, 144, gang);
+  StoreBE32(base + gangs, 148, ally);
+  StoreBE32(base + 0x82070F68, 0, std::bit_cast<uint32_t>(1.f));
+  StoreBE32(base + 0x820F7EB0, 0, 0x4e6e6b28);
+  gang_roster.session = 1;
+  gang_roster.controllers[1] = gangs + 0x8000;
+  for (int seat = 3; seat <= kSeats; ++seat) {
+    const auto actor = gangs + 0x10000 + seat * 8192;
+    gang_roster.controllers[seat - 1] = actor;
+    for (bool blocked : {true, false}) {
+      base[gang_roster.controllers[1] + 7504] = !blocked;
+      base[actor + 7504] = blocked;
+      for (auto p : {gang, ally}) {
+        StoreBE32(base + p, 56, 5);
+        StoreBE32(base + p, 84, std::bit_cast<uint32_t>(3.f));
+        StoreBE32(base + p, 88, 0);
+        StoreBE32(base + p, 92, 0x0000abcd);
+      }
+      gang_lookups = 0;
+      auto ctx = Registers(gangs, 0, 0, 1, 0);
+      {
+        GangEvent event(kTu6EnforcerEventReturn, 0, 1, actor);
+        CHECK(!GangEvent::Controller(gang_roster, kTu6DistrictOwnerReturn, 1));
+        {
+          GangEvent nested(0, 1, 1, actor);
+          CHECK(!GangEvent::Controller(gang_roster, kTu6EnforcerActorReturn, 1));
+        }
+        gang_event(ctx, base);
+      }
+      CHECK(!GangEvent::Controller(gang_roster, kTu6EnforcerActorReturn, 1));
+      CHECK(gang_lookups == (blocked ? 1 : 2));
+      for (auto p : {gang, ally}) {
+        CHECK(LoadBE32(base + p, 84) == std::bit_cast<uint32_t>(3.f));
+        CHECK(LoadBE32(base + p, 88) == std::bit_cast<uint32_t>(blocked ? 0.f : 1.f));
+        CHECK(LoadBE32(base + p, 92) == 0x0000abcd);
+      }
+    }
+  }
+  StoreBE32(base + kNetwork, 0, old_network);
+  StoreBE32(base + kGangs, 0, 0);
+}
+
 static void TestGrid(uint8_t* base) {
   constexpr uint32_t grid = kHeap + 0x600000, manager = grid + 0x11000;
   StoreBE32(base + kStreamingManager, 0, manager);
@@ -125,6 +182,7 @@ int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
   TestGrid(base);
+  TestGangEvent(base);
   StoreBE32(base + kActionCount, 0, 80);
   // Compare the external tracker curve with the actual TU6 routine.
   // The synthetic guest heap doesn't include the image constants.

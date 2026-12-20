@@ -13,6 +13,10 @@ run rotate_b sub_824A9548
 host shared_listener sub_825976F0
 value kEventManager 0x82E7B46C
 value kNetwork 0x82E79C44
+run gang_event sub_8240D520
+run set_rating sub_824110E0
+host gang_controller sub_82215298
+value kGangs 0x82E79C54
 run city_vehicle_flag sub_82222518
 run city_vehicle_state sub_822225A0
 value kCityVehicleType 0x830C51EC

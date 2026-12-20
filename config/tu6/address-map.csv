@@ -343,6 +343,10 @@ fn,MP16 stream priority,,821456E8,,3D408207,,300,TU6 nearest player object prior
 fn,MP16 nearest agent,,82567A18,,7D8802A6,,292,TU6 nearest controller by squared distance from aligned r3 vector
 fn,MP16 indexed agent,,82215298,,2B030001,,76,TU6 zero-based controller lookup via network members
 return,mp16_district_owner_return,,82577144,,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number
+fn,MP16 gang event,,8240D520,,7D8802A6,,736,TU6 enforcer event bank in r6
+return,mp16_enforcer_event_return,,82554A9C,,7F23CB78,,,TU6 controller r25 reports event type zero
+return,mp16_enforcer_actor_return,,8240D5AC,,2B030000,,,TU6 enforcer initial controller check
+return,mp16_enforcer_ally_return,,8240D64C,,2B030000,,,TU6 enforcer second controller check
 data,mp16_city_characters,,82E797A8,,,,,TU6 8236BD5C walks character controller list at manager+276
 fn,MP16 city vehicle flag,,82222518,,3D6082E8,,132,TU6 city update 8221EF28 writes controller+7804 for agents in vehicles
 fn,MP16 city vehicle state,,822225A0,,7D8802A6,,444,TU6 city update and reset query the vehicle type before writing state+109

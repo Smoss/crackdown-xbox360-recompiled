@@ -45,6 +45,7 @@ loopback port with no other rooms. Run these commands from PowerShell 7.
 ```powershell
 foreach ($profile in 'a','b','c','d') {
     .\tools\mp16-instance.ps1 -Name $profile -AutoRoom -StreetLevel -Port 18791
+    Start-Sleep -Seconds 2
 }
 ```
 
@@ -53,9 +54,15 @@ assigned slot. Wait for tick 1830 or later. Set `$logs` to the paths of
 the four game logs for the same session.
 
 ```powershell
-python tools/mp16-check-parity.py --street-level --water-entry --ai-probes --regions --seconds 60 @logs
+python tools/mp16-check-parity.py --street-level --npc-hits --water-entry --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
 python tools/mp16-check-agents.py --presets @logs
 ```
+
+For the slot 3 or 4 comparison add `-DocksSlot 3` or `-DocksSlot 4` to
+all four launches. Replace `--street-level --npc-hits --water-entry`
+with `--streaming --docks-slot 3` or `--streaming --docks-slot 4` in
+the checker. These comparisons require traffic and population agreement
+without assuming an explosion, NPC damage or a respawn.
 
 The probe calls the bound nearest-controller function at each living
 agent's position once per second. A separate two-entry fixture alternates
@@ -228,3 +235,18 @@ before the bank lookup. The bank also indexes two floats at gang
 offsets 84 and 88, immediately followed by active flags at 92 and 93.
 8240D800 updates those banks and 82410F20 posts event 130. Passing
 a higher player index directly would overwrite the flags.
+
+During event type zero from 82554A98, MP16 preserves the initiating
+controller for both eligibility checks. The override applies only to
+the remote bank and only to a registered controller in slots 3–16.
+The TU6 guest test executes 8240D520 and 824110E0 with the initiator
+and slot 2 set to opposite eligibility states. For each external seat
+it checks both outcomes, nested events, the original host rating and
+the flags immediately after the remote rating. The two native ratings
+are still shared. Per-agent decay and squad dispatch remain open.
+
+Logs 413–416 repeated the slot 2 control on the Release build with
+the gang hook enabled. All four games matched through 1800, including
+all 12 directed paths, 11 to 17 NPCs, 12 vehicle arrivals, four NPC
+hits, water entry, explosive damage and respawn at 781. This route
+does not establish that a player triggered a gang event.
