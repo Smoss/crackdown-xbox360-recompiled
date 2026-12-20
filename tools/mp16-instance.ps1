@@ -15,6 +15,7 @@ param(
     [switch]$StreetLevel,
     [switch]$TunnelTest,
     [switch]$DriverTest,
+    [switch]$AutoRoom,
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,10 @@ if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $Tu
 $root = Split-Path $PSScriptRoot -Parent
 $build = Join-Path $root 'build'
 $label = $Name.ToLowerInvariant()
+if ($AutoRoom -and ($Worker -or $label -notmatch '^[a-d]$' -or
+    -not ($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest))) {
+    throw 'AutoRoom requires a loopback scripted route and profiles a through d.'
+}
 $profiles = Join-Path $build 'online-instances\mp16'
 # Each launch uses a fresh sandbox by default. The campaign save changes
 # the starting vehicles even at the same supply point. Keep prior saves.
@@ -91,6 +96,7 @@ $start.WorkingDirectory = $build
 $start.UseShellExecute = $false
 $start.Environment['CRACKDOWN_LOBBY'] = $service
 $start.Environment['CRACKDOWN_MP16'] = '1'
+$start.Environment['CRACKDOWN_MP16_AUTO_ROOM'] = $(if ($AutoRoom) { $label } else { '' })
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent

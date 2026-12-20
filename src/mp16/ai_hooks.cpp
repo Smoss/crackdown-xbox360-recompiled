@@ -5,6 +5,7 @@
 #include "guest_hooks.h"
 #include "guest_layout.h"
 #include "guest_memory.h"
+#include "online_runtime.h"
 
 namespace crackdown::hooks {
 namespace {
@@ -36,6 +37,10 @@ void Mp16NearestAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!roster.HasExternalTracker() || !mem.Readable(origin, 12)) return original(ctx, base);
   const auto best = Positions(mem, base, roster).Nearest(Point(base, origin));
   ctx.r3.u64 = best.slot ? roster.controllers[best.slot-1] : 0;
+  if (!mp16::probing_ai && Mp16StreamingTest()) {
+    mp16::observations.targets.fetch_or(mp16::Bit(best.slot));
+    ++mp16::observations.queries;
+  }
 }
 
 void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
@@ -68,5 +73,6 @@ void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
     }
   }
   ctx.r3.u64 = candidate;
+  if (candidate && !mp16::probing_ai && Mp16StreamingTest()) ++mp16::observations.recycled;
 }
 }  // namespace crackdown::hooks

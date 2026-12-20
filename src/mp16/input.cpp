@@ -1,4 +1,5 @@
 #include "mp16/input.h"
+#include "mp16/ai.h"
 #include "mp16/combat.h"
 
 #include <atomic>
@@ -70,6 +71,48 @@ uint32_t Call(PPCContext& ctx, uint8_t* base, hooks::GuestFunction fn,
   call.r6.u64 = d;
   fn(call, base);
   return call.r3.u32;
+}
+
+// Two test controllers with independent inline character positions. The
+// fixture never enters TU6's lists and cannot despawn an actual pedestrian.
+constexpr uint32_t kProbeBytes = 64 + 2 * 3200;
+void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
+             uint32_t list, uint32_t frame) {
+  const auto& calls = *SelectedGuest().calls;
+  if (!calls.nearest_agent || !calls.crowd_candidate || !roster.HasExternalTracker()) return;
+  probing_ai = true;
+  uint16_t alive = 0, matched = 0;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  for (int i = 0; i < kSeats; ++i) {
+    const auto body = roster.characters[i];
+    if (!body || !mem.Readable(body, 404) || !(guest::LoadFloat(base, body + 400) > 0)) continue;
+    alive |= Bit(i + 1);
+    const auto nearest = Call(ctx, base, calls.nearest_agent, body + kCharacterPositionOffset);
+    if (nearest == roster.controllers[i]) matched |= Bit(i + 1);
+  }
+  bool protected_agent = false;
+  if (alive & Bit(3)) {
+    // One candidate at slot 3, one 30 m away. Reverse order every second
+    // to distinguish distance selection from the first-entry fallback.
+    const auto near_agent = list + 64, away = near_agent + 3200;
+    const bool reverse = (frame / 30) % 2;
+    guest::Store32(base, list + 16, list + 40);
+    guest::Store32(base, list + 32, reverse ? away : near_agent);
+    guest::Store32(base, list + 36, reverse ? near_agent : away);
+    const auto xyz = roster.characters[2] + kCharacterPositionOffset;
+    for (auto controller : {near_agent, away}) {
+      const auto body = controller + 2720;
+      guest::Store32(base, controller + 292, body + 32);
+      guest::Store8(base, controller + 2689, 1);
+      std::memcpy(base + body + kCharacterPositionOffset, base + xyz, 12);
+      if (controller == away)
+        guest::StoreFloat(base, body + kCharacterPositionOffset, guest::LoadFloat(base, xyz) + 30);
+    }
+    protected_agent = Call(ctx, base, calls.crowd_candidate, list) == away;
+  }
+  probing_ai = false;
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "ai probe frame={} alive={} matched={} protected={}",
+      frame, alive, matched, protected_agent);
 }
 
 Remote* FindRemote(uint32_t controller) {
@@ -303,6 +346,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   if (!runtime) return;
   if (current != wanted && block) {
     combat.store(CombatRoster{});
+    observations.Clear();
     ResetWorld();
     queued = 0;
     physical_mask = 0;
@@ -334,7 +378,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     return Call(ctx, base, fn, args...);
   };
   if (!block) {
-    const uint32_t addr = runtime->GetGuestHeap().SystemHeapAlloc(InputPool::kBytes + 320);
+    const uint32_t addr = runtime->GetGuestHeap().SystemHeapAlloc(
+        InputPool::kBytes + 320 + (Mp16StreamingTest() ? kProbeBytes : 0));
     if (!pool.Bind(addr)) {
       if (addr) runtime->GetGuestHeap().SystemHeapFree(addr);
       return;
@@ -1022,6 +1067,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
         CRACKDOWN_ONLINE_EVENT("[MP16]", "stream check frame={} leaders={} enabled={} updated={}",
             f.tick, leaders, streaming, updated);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "ai check frame={} queries={} targets={} recycled={}",
+            f.tick, observations.queries.exchange(0), observations.targets.exchange(0),
+            observations.recycled.exchange(0));
       }
     }
     // TU6 only cycles the two embedded trackers. Advance one external
@@ -1071,6 +1119,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 && f.mask == 15)
+        ProbeAi(ctx, base, roster, scratch + 320, f.tick);
       // A held LT can retain an existing lock without a new lock request.
       // Use the native unlock path on the same PvP transition on every peer
       // so TU6 clears the reference and posts TargetUnLocked to listeners.

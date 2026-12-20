@@ -227,6 +227,8 @@ struct GuestCalls {
   GuestFunction tracker_contains = nullptr;
   GuestFunction target_lock = nullptr;
   GuestFunction forget_tracked_entity = nullptr;
+  GuestFunction nearest_agent = nullptr;
+  GuestFunction crowd_candidate = nullptr;
 };
 
 }  // namespace crackdown::hooks

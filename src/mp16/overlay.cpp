@@ -219,6 +219,55 @@ void DrawPeers(const online::Party& party, int slot) {
   }
 }
 
+void Launch(Session& state, int slots) {
+  const auto tag = SessionTag(state.match);
+  if (state.lobby.Launch(tag, tag ^ 0x167ac45u)) {
+    online::SessionOptions locked;
+    locked.privacy = online::kPrivacyPrivate;
+    Online().HostPlayerMatch({}, slots, locked);
+  }
+}
+
+// One isolated four-window route per local Worker. Use the same directory,
+// ready exchange and campaign launch as the interactive panel.
+void AutoRoom(Session& state, const std::optional<online::Party>& party, char label) {
+  static bool finished = false;
+  static double next = 0;
+  if (finished || !Online().SignedIn()) return;
+  if (state.lobby.locked() || campaign_controller) {
+    finished = true;
+    return;
+  }
+  const double now = OnlineNowSeconds();
+  if (now < next) return;
+  next = now + 1;
+  if (!main_menu_quit::InMainMenu()) {
+    menu_pad.Press(0x5814, 16);
+    return;
+  }
+  if (!party) {
+    if (label == 'a') {
+      online::SessionOptions options;
+      options.privacy = online::kPrivacyPublic;
+      Online().HostPlayerMatch({}, 4, options);
+      next = now + 4;
+    } else {
+      for (const auto& ad : Online().PlayerMatchResults()) {
+        if (ad.name != "Roam-a" || ad.slots != 4) continue;
+        Online().JoinPlayerMatch(ad.session);
+        next = now + 4;
+        return;
+      }
+      Online().AskPlayerMatchSearch();
+    }
+    return;
+  }
+  if (party->slots != 4 || state.slot < 1 || state.slot > 4) return;
+  state.lobby.Select(uint8_t(state.slot - 1), true);
+  if (label == 'a' && state.slot == 1 && state.lobby.settings.mask == 15 &&
+      state.lobby.ready == 15) Launch(state, party->slots);
+}
+
 void Panel(Session& state, const std::optional<online::Party>& party) {
   static int capacity = 6;
   auto& online_service = Online();
@@ -295,14 +344,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
       int cap = settings.bubbles;
       if (ImGui::SliderInt("Streaming points", &cap, 1, kSeats)) settings.bubbles = uint8_t(cap);
       ImGui::BeginDisabled(lobby.ready != settings.mask || std::popcount(settings.mask) < 2);
-      if (ImGui::Button("Start match")) {
-        auto tag = SessionTag(state.match);
-        if (lobby.Launch(tag, tag ^ 0x167ac45u)) {
-          online::SessionOptions locked;
-          locked.privacy = online::kPrivacyPrivate;
-          online_service.HostPlayerMatch({}, party->slots, locked);
-        }
-      }
+      if (ImGui::Button("Start match")) Launch(state, party->slots);
       ImGui::EndDisabled();
     }
   } else if (state.engine) {
@@ -378,6 +420,7 @@ void DrawLobby() {
     state.Pump(*party, OnlineNowSeconds());
     if (state.engine && !visible && !orb_map::PauseMapVisible()) DrawPeers(*party, slot);
   }
+  if (const auto label = Mp16AutoRoom()) AutoRoom(state, party, label);
   if (!visible) {
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false)) menu_pad.Press(0x5814, 16);
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) menu_pad.Press(0x5800, 4096);

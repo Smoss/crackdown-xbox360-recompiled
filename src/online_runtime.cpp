@@ -241,6 +241,12 @@ bool Mp16StreetTest() {
   return street && Mp16StreamingTest();
 }
 
+char Mp16AutoRoom() {
+  static const auto label = EnvironmentValue("CRACKDOWN_MP16_AUTO_ROOM");
+  return label.size() == 1 && label[0] >= 'a' && label[0] <= 'd' && Mp16StreamingTest()
+      ? label[0] : 0;
+}
+
 bool Mp16StreamingTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_STREAM_TEST") == "1" &&
       mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) == mp16::Endpoint::Local;

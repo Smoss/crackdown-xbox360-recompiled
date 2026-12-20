@@ -4,6 +4,18 @@
 #include <limits>
 
 namespace crackdown::mp16 {
+// Streaming diagnostics count only calls made by the game.
+struct AiObservations {
+  std::atomic<uint16_t> targets{0};
+  std::atomic<unsigned> queries{0}, recycled{0};
+  void Clear() {
+    targets = 0;
+    queries = recycled = 0;
+  }
+};
+inline AiObservations observations;
+inline thread_local bool probing_ai = false;
+
 struct AgentDistances {
   std::array<Pose, kSeats> agents{};
   uint16_t leaders = 0;

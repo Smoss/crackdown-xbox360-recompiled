@@ -329,6 +329,41 @@ def check_streaming(paths, end, street=False, tunnel=False):
         print("All four games enabled 1, 2, 3, 4 and then 1 streaming trackers.")
 
 
+def check_ai(paths, end, street):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        probes = {}
+        for tick, alive, matched, protected in re.findall(
+                r"ai probe frame=(\d+) alive=(\d+) matched=(\d+) protected=(\w+)", log):
+            frame = int(tick)
+            if not 30 <= frame <= end:
+                continue
+            if frame in probes or int(alive) not in (13, 15) or matched != alive or protected != "true":
+                raise ValueError(f"{path}: AI probe failed at {frame}: {alive}/{matched}/{protected}")
+            probes[frame] = int(alive)
+        if set(probes) != set(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: incomplete AI probe timeline")
+        if probes[30] != 15 or probes[end] != 15 or (13 in probes.values()) != street:
+            raise ValueError(f"{path}: unexpected active agents on AI route")
+        if reference is not None and probes != reference:
+            raise ValueError(f"{path}: AI probe health timeline differs from first game")
+        reference = probes
+        calls = [(int(f), int(q), int(t), int(r)) for f, q, t, r in re.findall(
+            r"ai check frame=(\d+) queries=(\d+) targets=(\d+) recycled=(\d+)", log)
+                 if 30 <= int(f) <= end]
+        targets = 0
+        if [f for f, *_ in calls] != list(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: incomplete AI gameplay counters")
+        for _, queries, mask, _ in calls:
+            if mask > 15 or mask.bit_count() > queries:
+                raise ValueError(f"{path}: invalid target mask {mask} for {queries} calls")
+            targets |= mask
+        print(f"{path.name}: gameplay queries {sum(q for _, q, _, _ in calls)}, "
+              f"target mask {targets}, crowd selections {sum(r for _, _, _, r in calls)}")
+    print("All four games passed the nearest-controller and synthetic crowd probes.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
@@ -341,6 +376,7 @@ def main():
     route.add_argument("--tunnel", action="store_true", help="check the Door 1 road samples and return")
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
     parser.add_argument("--water-entry", action="store_true", help="check the docks vehicle across sea level")
+    parser.add_argument("--ai-probes", action="store_true", help="verify bound AI queries on the four-agent route")
     parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
     parser.add_argument("--survivor-seconds", type=int, default=10,
                         help="minimum time to verify after the final departure (at least 10 seconds)")
@@ -388,6 +424,10 @@ def main():
         if not args.street_level:
             parser.error("water entry requires --street-level")
         check_water_entry(args.logs)
+    if args.ai_probes:
+        if not (args.street_level or args.streaming):
+            parser.error("AI probes require --street-level or --streaming")
+        check_ai(args.logs, end, args.street_level)
     if args.drop is not None:
         check_departures(args.logs, runs, args.drop, end, args.survivor_seconds)
     if args.stage_a:
