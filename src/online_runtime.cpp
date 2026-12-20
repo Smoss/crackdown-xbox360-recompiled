@@ -288,9 +288,14 @@ bool Mp16RoadTest() {
   return enabled && Mp16DriverTest() && Mp16AutoRoom();
 }
 
+bool Mp16RaceTie() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "3";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
 bool Mp16RaceTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "1";
-  return Mp16RoadTest() || (enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom());
+  return Mp16RoadTest() || Mp16RaceTie() || (enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom());
 }
 
 bool Mp16TagTest() {

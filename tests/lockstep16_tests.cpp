@@ -206,6 +206,24 @@ void TestRace() {
   CHECK(race.finish[3] == 105 && race.board.progress[3] == 2);
   race.Advance(0, route, 106, 65535, players);
   CHECK(race.board == RaceBoard{});
+  for (bool roof : {true, false}) {
+    route.rooftop = roof;
+    const uint8_t id = roof ? 16 : 14;
+    players.fill({10,20,30,100});
+    for (auto& p : players) p.driving = !roof;
+    race.Advance(id, route, 110, 65535, players);
+    for (auto& p : players) p.x = 60;
+    race.Advance(id, route, 111, 65535, players);
+    for (int i = 0; i < kSeats; ++i) {
+      CHECK(race.finish[i] == 111 && race.board.progress[i] == 2);
+      CHECK(race.board.order[i] == i + 1);
+    }
+    f.race = race.board;
+    CHECK(Frame::Decode(4, f.Bundle(4)) == f);
+    race.Advance(id, route, 112, 65535 ^ Bit(2), players);
+    CHECK(!race.finish[1] && !race.board.progress[1] && race.board.order[1] == 3);
+    CHECK(race.board.order[14] == 16 && !race.board.order[15]);
+  }
 }
 
 void TestWaveDistance() {

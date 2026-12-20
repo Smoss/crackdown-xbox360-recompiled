@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns and stat toggles | Multiple simultaneous race finishers and Keys damage and XP effects |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns and stat toggles | Simultaneous road finishes in live vehicles and Keys damage and XP effects |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2187,3 +2187,26 @@ The headless 16-seat tests cover both modes through profile exchange
 and final confirmation. They also reject wrong-mode ready votes,
 campaign records in a Keys launch, missing DLC, retail Keys and
 a Keys launch with late joins enabled.
+
+### 2D-2 · Four finishes on the same tick
+
+Use `-RaceTie -StreetLevel -AutoRoom` for a staged Rooftop 16 tie.
+The first 16 placements use the staggered route. Four physical
+agents enter the last gate together at tick 648. The host records
+all four finish times. Each client must advance the four scores
+from 16 to 17 together, rank equal times by seat number, and
+reset the board on Road 14.
+
+Logs 1310 to 1313 matched all 35 starts, 67 standings changes and
+30 seconds of world checks. The host recorded four finishes at
+648, every game showed order 1, 2, 3, 4 on tick 649, and both
+the host and slot 4 HUDs showed all four finished. Road 14 reset
+at 721. The earlier staggered logs 914 to 917 still pass the
+ordinary race test and fail the simultaneous-finish requirement.
+Headless tests also cover 16 simultaneous finishes on foot and in
+vehicles, board serialization and removal of a tied racer.
+
+```powershell
+$logs = 1310..1313 | ForEach-Object { "build/mp16-evidence/1310/crackdown_$_.log" }
+python tools/mp16-check-parity.py --race-tie --seconds 30 @logs
+```

@@ -46,6 +46,7 @@ bool Mp16StreetTest();
 bool Mp16AudioProbe();
 bool Mp16TagAvailable();
 bool Mp16RaceTest();
+bool Mp16RaceTie();
 bool Mp16RoadTest();
 bool Mp16KeysTest();
 bool Mp16KeysSmoke();

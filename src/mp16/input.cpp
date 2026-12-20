@@ -1589,7 +1589,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // Loopback only. Stagger four physical Agents along the registered rooftop course.
     if (fixed_step && placed && f.mask == 15 && Mp16RaceTest() && !driver && f.tick >= 150 && f.tick < 720) {
       for (int s = 1; s <= 4; ++s) {
-        const auto elapsed = f.tick - 150 + (s - 1) * 6;
+        // Keep the staggered approach through checkpoint 16. In the tie
+        // test all four bodies cross the last gate on the same guest tick.
+        const bool together = Mp16RaceTie() && f.tick >= 630;
+        const auto elapsed = f.tick - 150 + (together ? 0 : (s - 1) * 6);
         if (elapsed < 18 || (elapsed - 18) % 30) continue;
         const auto gate = (elapsed - 18) / 30;
         Point point;
@@ -2006,6 +2009,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (id) for (int i = 0; i < kSeats; ++i)
             if (auto c = roster.controllers[i]) racers[i] = SamplePose(base, c).value_or(Pose{});
           races.host.Advance(id, route, f.tick, f.mask, racers);
+          if (Mp16RaceTie() && id == 16 && f.tick == 690) {
+            const auto& times = races.host.finish;
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "rooftop finish ticks={},{},{},{}",
+                                   times[0], times[1], times[2], times[3]);
+          }
         }
       }
       if (f.launchers && !launcher_profile && Mp16TagAvailable()) {

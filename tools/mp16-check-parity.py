@@ -1371,7 +1371,8 @@ def check_road(paths, runs, end):
     print(f"All games matched the {len(gates)} road gates through finish at {finish}.")
 
 
-def check_race(paths, driver=False):
+def check_race(paths, driver=False, tie=False):
+    finishes = []
     reference = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
@@ -1412,7 +1413,15 @@ def check_race(paths, driver=False):
                 raise ValueError(f"{path}: road gate sequence {progress}")
             continue
         rooftop = [row for row in boards if row[1] == "16"]
-        if not rooftop or rooftop[-1][2:] != ("4,3,2,1", "17,17,17,17"):
+        if tie:
+            finishes.extend(re.findall(r"rooftop finish ticks=([\d,]+)", log))
+            first = next((i for i, row in enumerate(rooftop) if "17" in row[3].split(",")), None)
+            if not first or rooftop[first - 1][3] != "16,16,16,16" or rooftop[first][3] != "17,17,17,17":
+                raise ValueError(f"{path}: expected all four finishes in a single update")
+            if not 648 <= int(rooftop[first][0]) < 690:
+                raise ValueError(f"{path}: finish outside the final gate window")
+        order = "1,2,3,4" if tie else "4,3,2,1"
+        if not rooftop or rooftop[-1][2:] != (order, "17,17,17,17"):
             raise ValueError(f"{path}: incomplete or incorrect rooftop finish")
         for seat in range(4):
             progress = [int(row[3].split(",")[seat]) for row in rooftop]
@@ -1421,6 +1430,8 @@ def check_race(paths, driver=False):
                 raise ValueError(f"{path}: skipped or repeated gate for seat {seat+1}")
         if boards[-1][1:] != ("14", "1,2,3,4", "0,0,0,0"):
             raise ValueError(f"{path}: road race did not reset the on-foot roster")
+    if tie and finishes != ["648,648,648,648"]:
+        raise ValueError(f"expected four host finish ticks at 648, got {finishes}")
     print(f"All games matched 35 course starts and {len(boards)} leaderboard changes.", flush=True)
 
 
@@ -1519,6 +1530,7 @@ def main():
                         help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
+    parser.add_argument("--race-tie", action="store_true", help="require four simultaneous rooftop finishes")
     parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
@@ -1602,10 +1614,14 @@ def main():
     if len(versions) != 1:
         parser.error("base and TU6 logs must belong to separate sessions")
     end = args.seconds * 30
+    if args.race_tie:
+        if args.driver:
+            parser.error("--race-tie requires the on-foot route")
+        args.race_test = True
     if args.race_test:
         if len(args.logs) != 4 or end < 900:
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
-        check_race(args.logs, args.driver)
+        check_race(args.logs, args.driver, args.race_tie)
     returning = None
     if args.reconnect_from:
         if args.late_seat or args.reconnect_from in args.logs:
