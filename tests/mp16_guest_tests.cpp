@@ -13,6 +13,7 @@
 #include "guest/mp16_actions.h"
 #include "guest/mp16_grid.h"
 #include "guest/mp16_crowd.h"
+#include "guest/mp16_save.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -58,39 +59,6 @@ constexpr uint32_t kPhysicsMove = 0x82200004;
 static uint32_t moved_body = 0;
 constexpr uint32_t kTestCars = kHeap + 0x360000;
 static unsigned type_checks = 0;
-static Bytes serialized_skills;
-static size_t skill_cursor;
-REX_EXTERN(write_skill_bytes) {
-  const auto p = base + ctx.r4.u32;
-  serialized_skills.insert(serialized_skills.end(), p, p + ctx.r5.u32);
-}
-REX_EXTERN(read_skill_bytes) {
-  CHECK(skill_cursor + ctx.r5.u32 <= serialized_skills.size());
-  std::copy_n(serialized_skills.data() + skill_cursor, ctx.r5.u32, base + ctx.r4.u32);
-  skill_cursor += ctx.r5.u32;
-  ctx.r3.u64 = 1;
-}
-
-static void TestSkillSerialization(uint8_t* base) {
-  constexpr auto skills = kHeap + 0x790000, stream = skills + 512, copy = stream + 512;
-  for (int i = 0; i < 5; ++i) {
-    base[skills + 12 + i] = 1 + i;
-    base[skills + 17 + i] = 5 - i;
-    StoreBE32(base + skills, 28 + 4*i, std::bit_cast<uint32_t>(3.5f + i));
-    StoreBE32(base + skills, 48 + 4*i, std::bit_cast<uint32_t>(.25f + i));
-  }
-  base[skills + 341] = 1;
-  base[stream + 84] = 1;
-  auto ctx = Registers(skills, stream);
-  write_skills(ctx, base);
-  auto profile = AgentSkills::Read(base + skills);
-  CHECK(profile.Valid());
-  CHECK(serialized_skills == Bytes(profile.data.begin(), profile.data.end()));
-  ctx = Registers(copy, stream);
-  read_skills(ctx, base);
-  CHECK(skill_cursor == AgentSkills::bytes && AgentSkills::Read(base + copy) == profile);
-}
-
 static CombatRoster gang_roster;
 static unsigned gang_lookups;
 REX_EXTERN(gang_controller) {
@@ -259,6 +227,7 @@ static void TestGangDecay(uint8_t* base) {
 }
 
 void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
+  if (SkillVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
   if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
@@ -296,13 +265,13 @@ void GuestUnexpected(const char* name) {
 int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckPersonalRecords(base, kLayoutTitleUpdate6);
   CheckWorld(base, kLayoutTitleUpdate6);
   CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
   CheckTrackerOwner(base, kLayoutTitleUpdate6);
   CheckCrowd(base, kLayoutTitleUpdate6);
-  TestSkillSerialization(base);
   TestGangEvent(base);
   TestGangDecay(base);
   StoreBE32(base + kActionCount, 0, 80);

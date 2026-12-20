@@ -53,6 +53,12 @@ struct GuestLayout {
   uint32_t controller_member;
   uint32_t member_controller;
   uint32_t controller_bank;
+  uint32_t supply_unlock_return;
+  uint32_t campaign_read_return;
+  uint32_t campaign_finish_return;
+  uint32_t writer_data;
+  uint32_t writer_size;
+  uint32_t writer_valid;
   uint32_t controller_skills;
   uint32_t controller_event16;
   uint32_t controller_tracker;
@@ -196,6 +202,12 @@ inline constexpr GuestLayout kLayoutBase = {
     .controller_member = 4896,
     .member_controller = 476,
     .controller_bank = 5904,
+    .supply_unlock_return = 0x82533490,
+    .campaign_read_return = 0x8254E420,
+    .campaign_finish_return = 0x8254E65C,
+    .writer_data = 60,
+    .writer_size = 68,
+    .writer_valid = 76,
     .controller_skills = 2740,
     .controller_event16 = 2852,
     .controller_tracker = 5388,
@@ -331,6 +343,12 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .controller_member = 5264,
     .member_controller = 484,
     .controller_bank = 8044,
+    .supply_unlock_return = 0x8259CEE8,
+    .campaign_read_return = 0x825B90D8,
+    .campaign_finish_return = 0x825B94A8,
+    .writer_data = 64,
+    .writer_size = 72,
+    .writer_valid = 84,
     .controller_skills = 2724,
     .controller_event16 = 2836,
     .controller_tracker = 5280,

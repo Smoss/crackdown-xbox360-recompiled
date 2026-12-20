@@ -212,8 +212,17 @@ def check_world(image, column, records):
         site = address(name) + index * 4
         return image.word(site) == (0x48000001 | ((address(target) - site) & 0x03fffffc))
 
+    def returns_to(key, target):
+        site = int(records['mp16_' + key][column], 16) - 4
+        return image.word(site) == (0x48000001 | ((address(target) - site) & 0x03fffffc))
+
     motion = [int(records['mp16_motion_' + k][column], 16) for k in ('transform', 'linear', 'angular')]
     checks = {
+        'writer_data': word('write_campaign_bytes', 16) & 65535,
+        'writer_size': word('write_campaign_bytes', 8) & 65535,
+        'writer_valid': word('write_campaign_bytes', 13) & 65535,
+        'skill_virtual': word('save agent skills', 11) & 65535,
+        'controller_skills': 292 - struct.unpack('>h', struct.pack('>H', word('save agent skills', 4) & 65535))[0],
         'city_characters': global_ref('city loop', 7, 624 if column == 'tu0' else 627),
         'character_owner': word('character owner', 4) & 65535,
         'owner_bias': 32 if word('character owner', 7) == 0x396BFFE0 else 0,
@@ -226,6 +235,12 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'supply unlock': returns_to('supply_unlock_return', 'unlock supply point'),
+        'supply owner': image.word(int(records['mp16_supply_unlock_return'][column], 16) - 84) == 0x7C9C2378,
+        'supply table': global_ref('unlock supply point', 6, 10) == int(records['orb_supply_points'][column], 16),
+        'prior campaign': returns_to('campaign_read_return', 'read prior guest campaign'),
+        'campaign terminator': returns_to('campaign_finish_return', 'preserve guest campaign') and
+                               image.word(int(records['mp16_campaign_finish_return'][column], 16) - 12) == 0x38800001,
         'crowd filter query': calls('crowd nodes', 19, 'spatial query'),
         'crowd descriptor': all(word('spatial query', i) == op for i, op in
                                 [(7, 0x817D0008), (75, 0x817D0014), (82, 0x817D0014)]),

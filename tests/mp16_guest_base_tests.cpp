@@ -16,6 +16,7 @@
 #include "guest/mp16_actions.h"
 #include "guest/mp16_grid.h"
 #include "guest/mp16_crowd.h"
+#include "guest/mp16_save.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -95,6 +96,7 @@ REX_EXTERN(refresh_streaming) { CHECK(ctx.r3.u32 == manager); }
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
+  if (SkillVirtual(ctx, base, target, kLayoutBase)) return;
   if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
   if (WorldVirtual(ctx, base, target, kLayoutBase)) return;
@@ -196,6 +198,7 @@ static void TestGangBanks(uint8_t* base) {
 int main() {
   auto* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckPersonalRecords(base, kLayoutBase);
   CheckWorld(base, kLayoutBase);
   CheckActions(base, kLayoutBase);
   TestGrid(base);

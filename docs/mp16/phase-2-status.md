@@ -1564,3 +1564,24 @@ matched through 38 seconds of split and regroup. All 30 observer paths
 passed. No visibility clamps were recorded. With six active trackers
 the combined virtual and physical peak was 537.71 MiB. The five
 survivors released seat 4 at frame 1375 and agreed through frame 1680.
+
+### Base game supply and personal save routines
+
+Both executable fixtures now run the native controller and skill
+serializers with preallocated buffers. They round-trip the 51-byte
+skill payload and verify the record checksum, the 0x19000 writer limit
+and rejection of repeated unlocks across both 40-point supply banks.
+The base game writes version 4 and TU6 writes version 6. Live base
+game entry remains disabled while the campaign formats are ported.
+
+In one four-player TU6 room (1048 to 1051), seats 3 and 4 unlocked
+different supply points and respawned at frame 389. All games agreed
+on their levels and XP through frame 1800. The docks run (1052 to
+1055) matched four NPC hits, vehicle movement, water entry and respawn
+at frame 781. Each of the four saves contained its own skill payload.
+
+Reloading copies of those four profiles without skill overrides (1056
+to 1059) added the host's 682 world bytes to each 5506-byte guest save
+in memory. All four agreed on both supply unlocks, independent respawns
+and distinct skill levels and XP through 60 seconds. All 12 observer
+paths passed. These runs used one local Worker and one room per run.

@@ -461,7 +461,7 @@ Bytes starting_supplies;
 bool new_agent = false;
 uint32_t SupplyTable(uint8_t* base, unsigned& count) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto table = guest::Load32(base, kLayoutTitleUpdate6.orb_supply_points);
+  const auto table = guest::Load32(base, Layout().orb_supply_points);
   if (!guest::Plausible(table) || !mem.Writable(table, 2696)) return 0;
   count = guest::Load32(base, table + 8);
   return count && count <= SupplyPoints::capacity ? table : 0;
@@ -708,12 +708,12 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
     }
     Call(ctx, base, calls.open_save_record, writer, type);
     Call(ctx, base, write, object, writer);
-    if (!guest::Load8(base, writer + 84) || !guest::Plausible(get(writer + 64)) ||
-        get(writer + 72) > CampaignWorld::max_bytes) return false;
+    if (!guest::Load8(base, writer + Layout().writer_valid) || !guest::Plausible(get(writer + Layout().writer_data)) ||
+        get(writer + Layout().writer_size) > CampaignWorld::max_bytes) return false;
     Call(ctx, base, calls.close_save_record, writer);
   }
-  const auto data = get(writer + 64);
-  if (get(writer + 72) != CampaignWorld::max_bytes || !mem.Readable(data, CampaignWorld::max_bytes)) return false;
+  const auto data = get(writer + Layout().writer_data);
+  if (get(writer + Layout().writer_size) != CampaignWorld::max_bytes || !mem.Readable(data, CampaignWorld::max_bytes)) return false;
   campaign.records.assign(base + data, base + data + CampaignWorld::max_bytes);
   return campaign.Valid();
 }
@@ -798,7 +798,7 @@ std::optional<jip::Checkpoint> jip::TakeCheckpoint(uint32_t session, uint32_t th
 // All processes execute the same moves on the input timeline.
 std::optional<Pose> StreamingDestination(uint8_t* base, Pose origin, int seat) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto table = guest::Load32(base, kLayoutTitleUpdate6.orb_supply_points);
+  const auto table = guest::Load32(base, Layout().orb_supply_points);
   if (!guest::Plausible(table)) return {};
   const auto count = mem.Load32(table + 8).value_or(0);
   if (!count || count > 64 || !mem.Readable(table, count * 64 + 12)) return {};
@@ -1511,7 +1511,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         const auto owner = roster.controllers[2 + index];
         if (!owner) continue;
         auto call = ctx;
-        call.lr = 0x8259CEE8;
+        call.lr = Layout().supply_unlock_return;
         call.r28.u64 = owner;
         Call(call, base, calls.unlock_supply, table, guest::Load32(base, owner + Layout().controller_bank), index);
       }
@@ -2391,7 +2391,7 @@ void crackdown::hooks::Mp16UnlockSupply(PPCContext& ctx, uint8_t* base, GuestFun
     ctx.r3.u64 = 0;
     return;
   }
-  const auto slot = uint32_t(ctx.lr) == 0x8259CEE8 ? mp16::combat.load().Slot(ctx.r28.u32) : 0;
+  const auto slot = uint32_t(ctx.lr) == Layout().supply_unlock_return ? mp16::combat.load().Slot(ctx.r28.u32) : 0;
   original(ctx, base);
   if (!mp16::supply_flags) return;
   auto points = mp16::AvailableSupplies();
@@ -2456,7 +2456,7 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
   if ((!ready && world->records.empty()) || std::ranges::equal(local, *campaign))
     return original(ctx, base);
 
-  // 823C99A4 and 823C9A44 read the same member. Borrow the buffer only
+  // Both load passes read the same member. Borrow the buffer only
   // for those two synchronous passes, leaving the saved copy untouched.
   auto* runtime = REX_RUNTIME();
   if (!runtime) return fail();
@@ -2475,9 +2475,9 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
 }
 
 void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  // During a guest save, TU6 opens the existing local container and
+  // During a guest save, the game opens the existing local container and
   // copies only the first group of world records into the new writer.
-  if (uint32_t(ctx.lr) == 0x825B90D8 && mp16::fixed_step && mp16::local_slot > 1) {
+  if (uint32_t(ctx.lr) == Layout().campaign_read_return && mp16::fixed_step && mp16::local_slot > 1) {
     mp16::guest_save = {};
     const auto address = ctx.r4.u32, size = ctx.r5.u32;
     if (size && size <= mp16::kCampaignLimit &&
@@ -2490,22 +2490,22 @@ void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFun
 }
 
 void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  // 825B8E28 opens type 1 after serializing all personal records. The
+  // The campaign writer opens type 1 after serializing all personal records. The
   // reader and writer belong to the same synchronous invocation.
-  const bool finishing = uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::fixed_step;
-  if (finishing && mp16::local_slot == 1 && guest::Load8(base, ctx.r3.u32 + 84)) {
-    const auto data = guest::Load32(base, ctx.r3.u32 + 64);
-    const auto size = guest::Load32(base, ctx.r3.u32 + 72);
+  const bool finishing = uint32_t(ctx.lr) == Layout().campaign_finish_return && ctx.r4.u32 == 1 && mp16::fixed_step;
+  if (finishing && mp16::local_slot == 1 && guest::Load8(base, ctx.r3.u32 + Layout().writer_valid)) {
+    const auto data = guest::Load32(base, ctx.r3.u32 + Layout().writer_data);
+    const auto size = guest::Load32(base, ctx.r3.u32 + Layout().writer_size);
     if (size && size <= mp16::kCampaignLimit && guest::CheckedMemory::ForGuestThread().Writable(data, size))
       mp16::WriteOrbs({base + data, size}, 1);
   }
   if (finishing && mp16::local_slot > 1) {
     auto save = std::exchange(mp16::guest_save, {});
     const auto writer = ctx.r3.u32;
-    const auto data = guest::Load32(base, writer + 64);
-    const auto size = guest::Load32(base, writer + 72);
+    const auto data = guest::Load32(base, writer + Layout().writer_data);
+    const auto size = guest::Load32(base, writer + Layout().writer_size);
     auto* runtime = REX_RUNTIME();
-    if (runtime && (!save.writer || save.writer == writer) && guest::Load8(base, writer + 84) &&
+    if (runtime && (!save.writer || save.writer == writer) && guest::Load8(base, writer + Layout().writer_valid) &&
         size && size <= mp16::kCampaignLimit && guest::CheckedMemory::ForGuestThread().Readable(data, size)) {
       const auto prior_size = save.prior.size();
       mp16::Bytes pending;
@@ -2522,14 +2522,14 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
         const auto w = armory->Unlocks();
         CRACKDOWN_ONLINE_EVENT("[MP16]", "guest weapon save mask={}", w[0] | w[1]<<8 | w[2]<<16);
       }
-      // TU6 appends the end marker and commits through normal save I/O.
+      // The game appends the end marker and commits through normal save I/O.
       if (!pending.empty()) {
         mp16::WriteOrbs(pending, mp16::local_slot);
         const uint32_t bytes = uint32_t(pending.size());
         const auto scratch = runtime->GetGuestHeap().SystemHeapAlloc(bytes);
         if (scratch) {
           std::memcpy(base + scratch, pending.data(), bytes);
-          guest::Store32(base, writer + 72, 0);
+          guest::Store32(base, writer + Layout().writer_size, 0);
           mp16::Call(ctx, base, SelectedGuest().calls->write_campaign_bytes, writer, scratch, bytes);
           runtime->GetGuestHeap().SystemHeapFree(scratch);
           if (prior_size > mp16::kRecordHeader)
@@ -2575,7 +2575,7 @@ void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunct
   const auto local = roster.controllers[slot - 1];
   const auto source = roster.Slot(ctx.r3.u32 - Layout().controller_skills);
   // Extra agents share the second native save interface. Select the
-  // owning agent while leaving serialization and file I/O with TU6.
+  // owning agent while leaving serialization and file I/O with the game.
   if (source && local && local == guest::Load32(base, Layout().player_controller) &&
       mp16::SkillsOf(local)) {
     ctx.r3.u64 = local + Layout().controller_skills;
