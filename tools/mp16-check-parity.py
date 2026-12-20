@@ -235,13 +235,38 @@ def check_driver(paths, end):
     print("All games wrecked slot 3's car at 900 and respawned the driver at 990.")
 
 
-def check_streaming(paths, end, street=False, tunnel=False):
+def check_npc_hits(paths, docks):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        hits = [(int(frame), int(kind), float(amount)) for amount, kind, frame in re.findall(
+            rf"damage from=0 to={docks} amount=(\S+) blocked=false type=(\d+) npc=true frame=(\d+)", log)
+                if 300 <= int(frame) < 1200]
+        if not hits or any(not math.isfinite(amount) or amount <= 0 for _, _, amount in hits):
+            raise ValueError(f"{path}: missing or invalid NPC hits on slot {docks}")
+        if reference is not None and hits != reference:
+            raise ValueError(f"{path}: NPC damage timeline differs for slot {docks}")
+        reference = hits
+    print(f"All games observed {len(reference)} NPC hits on slot {docks} starting at frame {reference[0][0]}.")
+
+
+def route_slots(docks):
+    return [docks if s == 2 else 2 if s == docks else s for s in (2, 3, 4)]
+
+
+def route_masks(docks):
+    order = route_slots(docks)
+    return (1, 1 | (1 << (docks - 1)), 15 ^ (1 << (order[2] - 1)), 15, 1)
+
+
+def check_streaming(paths, end, street=False, tunnel=False, docks=2):
     """Require the guest's enabled tracker mask, not just the host's requested cap."""
     reference = combat = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
         moves = re.findall(r"stream move slot=(\d+) frame=(\d+) xyz=(\S+)", log)
-        expected = [(2, 300), (3, 600), (4, 900), (2, 1200), (3, 1200), (4, 1200)]
+        order = route_slots(docks)
+        expected = list(zip(order, (300, 600, 900))) + [(s, 1200) for s in (2, 3, 4)]
         if tunnel:
             expected = [(3, t) for t in (*range(300, 901, 60), 1200)]
             if "clock slot=3 " in log:
@@ -270,8 +295,8 @@ def check_streaming(paths, end, street=False, tunnel=False):
                 raise ValueError(f"{path}: invisible character in slot {seat} at frame 1050")
         respawn = None
         if street:
-            hits = re.findall(r"damage from=0 to=2 amount=(\S+) blocked=false type=(\d+)", log)
-            returns = re.findall(r"ring respawn slot=2 frame=(\d+)", log)
+            hits = re.findall(rf"damage from=0 to={docks} amount=(\S+) blocked=false type=(\d+)", log)
+            returns = re.findall(rf"ring respawn slot={docks} frame=(\d+)", log)
             if not hits or len(returns) != 1 or not 300 < int(returns[0]) < 1200:
                 raise ValueError(f"{path}: missing docks damage or respawn")
             respawn = int(returns[0])
@@ -285,11 +310,11 @@ def check_streaming(paths, end, street=False, tunnel=False):
             for frame, isolated in ((450, 2), (750, 3), (1050, 4), (1350, 1)):
                 if street and abs(frame - respawn) < 90:
                     continue  # The respawn transition may still be loading.
-                away = set(range(2, isolated + 1))
+                away = set(order[:isolated - 1])
                 if tunnel:
                     away = {3} if frame < 1200 else set()
                 if street and frame > respawn:
-                    away.discard(2)
+                    away.discard(docks)
                 active = set()
                 observed = set()
                 for seat, tick, flags, display, members in sectors:
@@ -312,10 +337,10 @@ def check_streaming(paths, end, street=False, tunnel=False):
             frame = int(tick)
             if frame < 30 or frame > end:
                 continue
-            masks = (1, 5, 5, 5, 1) if tunnel else (1, 3, 7, 15, 1)
+            masks = (1, 5, 5, 5, 1) if tunnel else route_masks(docks)
             mask = masks[min(frame // 300, 4)]
             if street and frame > respawn:
-                mask &= ~2
+                mask &= ~(1 << (docks - 1))
             if frame in seen or int(leaders) != mask or int(enabled) != mask or updated != "true":
                 raise ValueError(f"{path}: unexpected trackers at {frame}: {leaders}/{enabled}/{updated}")
             seen.add(frame)
@@ -329,7 +354,44 @@ def check_streaming(paths, end, street=False, tunnel=False):
         print("All four games enabled 1, 2, 3, 4 and then 1 streaming trackers.")
 
 
-def check_regions(paths, end, street):
+def check_districts(paths, end, docks):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = [tuple(map(int, row)) for row in re.findall(
+            r"district frame=(\d+) prepare=(\d+) traffic=(\d+) population=(\d+)", log)
+                if 30 <= int(row[0]) <= end]
+        if [row[0] for row in rows] != list(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: missing or duplicate district counters")
+        visited = [0, 0, 0]
+        split = [0, 0, 0]
+        leaders = dict((int(t), int(mask)) for t, mask in re.findall(
+            r"stream check frame=(\d+) leaders=(\d+)", log))
+        for i, row in enumerate(rows):
+            frame, prepare, traffic, population = row
+            if reference is not None and reference[i] != row:
+                raise ValueError(f"{path}: district masks differ at {frame}")
+            # Both passes prepare candidates, but they run at different
+            # intervals and can straddle the 31-tick rotation differently.
+            if prepare != (traffic | population) or not (traffic & population & 1) or prepare > 15:
+                raise ValueError(f"{path}: inconsistent district passes at {frame}: {row}")
+            if 360 <= frame <= 540 and prepare != route_masks(docks)[1]:
+                raise ValueError(f"{path}: district did not follow slot {docks} at {frame}")
+            if 360 <= frame <= 1170:
+                for j, mask in enumerate(row[1:]):
+                    visited[j] |= mask
+                    if frame >= 960:
+                        split[j] |= mask
+        if visited != [15, 15, 15]:
+            raise ValueError(f"{path}: district passes missed players during split, mask={visited}")
+        # A player respawning at the garage rejoins the host's region.
+        if split != [leaders[1050]] * 3:
+            raise ValueError(f"{path}: district coverage {split} differs from active leaders at 1050")
+        reference = rows
+    print("All district passes visited all four players during the split.")
+
+
+def check_regions(paths, end, street, docks):
     reference = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
@@ -347,7 +409,9 @@ def check_regions(paths, end, street):
                 raise ValueError(f"{path}: inactive city distance checks at {frame}")
             # The counters cover the previous 30 steps. Check settled
             # intervals away from respawn and streaming transitions.
-            expected = {270: 1, 540: 3, 660: 7, 1050: 13 if street else 15, 1350: 1}
+            expected = dict(zip((270, 540, 660, 1050, 1350), route_masks(docks)))
+            if street:
+                expected[1050] &= ~(1 << (docks - 1))
             if frame in expected and selected != expected[frame]:
                 raise ValueError(f"{path}: selected regions {selected} at {frame}, expected {expected[frame]}")
         reference = rows
@@ -356,8 +420,9 @@ def check_regions(paths, end, street):
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
 
 
-def check_ai(paths, end, street):
+def check_ai(paths, end, street, docks):
     reference = None
+    down = 15 ^ (1 << (docks - 1))
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
         probes = {}
@@ -366,12 +431,14 @@ def check_ai(paths, end, street):
             frame = int(tick)
             if not 30 <= frame <= end:
                 continue
-            if frame in probes or int(alive) not in (13, 15) or matched != alive or protected != "true":
+            expected_protection = "true" if int(alive) & 4 else "false"
+            if (frame in probes or int(alive) not in (down, 15) or matched != alive
+                    or protected != expected_protection):
                 raise ValueError(f"{path}: AI probe failed at {frame}: {alive}/{matched}/{protected}")
             probes[frame] = int(alive)
         if set(probes) != set(range(30, end + 1, 30)):
             raise ValueError(f"{path}: incomplete AI probe timeline")
-        if probes[30] != 15 or probes[end] != 15 or (13 in probes.values()) != street:
+        if probes[30] != 15 or probes[end] != 15 or (down in probes.values()) != street:
             raise ValueError(f"{path}: unexpected active agents on AI route")
         if reference is not None and probes != reference:
             raise ValueError(f"{path}: AI probe health timeline differs from first game")
@@ -399,18 +466,25 @@ def main():
                         help="also verify two distinct Agents, combat, respawn, explosives and driving")
     route = parser.add_mutually_exclusive_group()
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
+    parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
     route.add_argument("--driver", action="store_true", help="require a seated death and synchronized recovery")
     route.add_argument("--tunnel", action="store_true", help="check the Door 1 road samples and return")
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
     parser.add_argument("--water-entry", action="store_true", help="check the docks vehicle across sea level")
     parser.add_argument("--ai-probes", action="store_true", help="verify bound AI queries on the four-agent route")
     parser.add_argument("--regions", action="store_true", help="compare live city distance checks and region selection")
+    parser.add_argument("--districts", action="store_true", help="verify all three district passes on the split route")
     parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
     parser.add_argument("--survivor-seconds", type=int, default=10,
                         help="minimum time to verify after the final departure (at least 10 seconds)")
     parser.add_argument("--targeting", action="store_true", help="require a held player lock across PvP disable")
     parser.add_argument("--mixed-routes", action="store_true", help="require both relay and direct links at launch")
     args = parser.parse_args()
+    if args.docks_slot != 2 and not (args.streaming or args.street_level):
+        parser.error("--docks-slot requires --streaming or --street-level")
+    if args.npc_hits and not args.street_level:
+        parser.error("--npc-hits requires --street-level")
     if args.survivor_seconds < 10 or (not args.drop and args.survivor_seconds != 10):
         parser.error("survivor checks require --drop and at least ten seconds")
     if args.drop and (min(args.drop) < 2 or len(args.logs) < 3):
@@ -447,19 +521,25 @@ def main():
     if args.streaming or args.street_level or args.tunnel:
         if slots != {1, 2, 3, 4} or end < 1350:
             parser.error("streaming requires slots 1 to 4 and at least 45 seconds")
-        check_streaming(args.logs, end, args.street_level, args.tunnel)
+        check_streaming(args.logs, end, args.street_level, args.tunnel, args.docks_slot)
     if args.water_entry:
         if not args.street_level:
             parser.error("water entry requires --street-level")
         check_water_entry(args.logs)
+    if args.npc_hits:
+        check_npc_hits(args.logs, args.docks_slot)
     if args.ai_probes:
         if not (args.street_level or args.streaming):
             parser.error("AI probes require --street-level or --streaming")
-        check_ai(args.logs, end, args.street_level)
+        check_ai(args.logs, end, args.street_level, args.docks_slot)
+    if args.districts:
+        if not (args.street_level or args.streaming):
+            parser.error("district checks require --street-level or --streaming")
+        check_districts(args.logs, end, args.docks_slot)
     if args.regions:
         if not (args.street_level or args.streaming):
             parser.error("region checks require --street-level or --streaming")
-        check_regions(args.logs, end, args.street_level)
+        check_regions(args.logs, end, args.street_level, args.docks_slot)
     if args.drop is not None:
         check_departures(args.logs, runs, args.drop, end, args.survivor_seconds)
     if args.stage_a:

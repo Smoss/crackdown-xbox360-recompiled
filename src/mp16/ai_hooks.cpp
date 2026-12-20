@@ -122,6 +122,37 @@ void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
 
 namespace crackdown::mp16 {
 namespace {
+void DistrictTracker(unsigned site, PPCRegister& tracker) {
+  if (!fixed_step) return;
+  const auto roster = combat.load();
+  if (!roster.HasExternalTracker()) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto index = mem.Load32(tracker.u32 + 20).value_or(kSeats);
+  if (index > 1) return;
+  int seat = index + 1;
+  const auto next = DistrictSeat(roster.leaders, AppliedTicks());
+  if (index == 1 && next > 2) {
+    const auto controller = roster.controllers[next - 1];
+    const auto p = mem.Load32(controller + 5280).value_or(0);
+    auto* base = guest::Membase();
+    if (base && controller && guest::Plausible(p) && mem.Readable(p, 160)) {
+      const auto id = guest::Load32(base, p + 20);
+      if (id >= 2 && id < kSeats && (guest::Load8(base, p + 136) & 14) == 14 &&
+          guest::Load8(base, p + 144) == 1) {
+        tracker.u64 = p;
+        seat = next;
+      }
+    }
+  }
+  if (Mp16StreamingTest()) observations.districts[site].fetch_or(Bit(seat));
+}
+
+// The native arrays of counters and density records have only two banks.
+// Remap the loaded register, preserving the tracker's real streaming ID.
+void DistrictIndex(PPCRegister& index) {
+  if (fixed_step && index.u32 >= 2 && index.u32 < kSeats) index.u64 = 1;
+}
+
 std::mutex region_mutex;
 AgentDistances regions;
 bool measure_regions = false;
@@ -149,6 +180,34 @@ void PublishRegions(uint8_t* base, const CombatRoster& roster) {
   measure_regions = base && Mp16StreamingTest();
 }
 }  // namespace crackdown::mp16
+
+void crackdown_mp16_district_prepare(PPCRegister& value) {
+  crackdown::mp16::DistrictTracker(0, value);
+}
+void crackdown_mp16_district_traffic(PPCRegister& value) {
+  crackdown::mp16::DistrictTracker(1, value);
+}
+void crackdown_mp16_district_population(PPCRegister& value) {
+  crackdown::mp16::DistrictTracker(2, value);
+}
+void crackdown_mp16_district_candidate_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
+void crackdown_mp16_district_count_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
+void crackdown_mp16_district_density_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
+void crackdown_mp16_district_population_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
+void crackdown_mp16_district_traffic_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
+void crackdown_mp16_district_location_index(PPCRegister& value) {
+  crackdown::mp16::DistrictIndex(value);
+}
 
 void crackdown_mp16_pedestrian_region(PPCContext& ctx) {
   crackdown::mp16::SupplyRegion(0, ctx.v13, ctx.v124, ctx.v123);

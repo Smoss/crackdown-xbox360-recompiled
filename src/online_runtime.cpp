@@ -236,6 +236,12 @@ bool Mp16TunnelTest() {
   return tunnel && Mp16StreamingTest();
 }
 
+int Mp16DocksSlot() {
+  static const auto seat = EnvironmentValue("CRACKDOWN_MP16_DOCKS_SLOT");
+  if (!Mp16StreetTest()) return 2;
+  return seat == "4" ? 4 : seat == "3" ? 3 : 2;
+}
+
 bool Mp16StreetTest() {
   static const bool street = EnvironmentValue("CRACKDOWN_MP16_STREET") == "1";
   return street && Mp16StreamingTest();

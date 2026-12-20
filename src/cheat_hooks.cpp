@@ -516,8 +516,18 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
     const auto source = Load32(base, info + 104);
     const bool blocked = roster.Friendly(source, character);
     if (roster.Slot(character)) {
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "damage from={} to={} amount={} blocked={} type={}",
-          roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128));
+      // A zero source slot alone cannot distinguish an NPC from fall
+      // damage. Verify both directions of the controller/character link.
+      bool npc = false;
+      if (!roster.Slot(source) && guest::Plausible(source)) {
+        const auto mem = guest::CheckedMemory::ForGuestThread();
+        const auto link = mem.Load32(source + 292).value_or(0);
+        npc = guest::Plausible(link) && !roster.Slot(link - 32) &&
+              mem.Load32(link - 32 + 3184) == source;
+      }
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "damage from={} to={} amount={} blocked={} type={} npc={} frame={}",
+          roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128),
+          npc, mp16::AppliedTicks());
     }
     if (blocked) return;
   }

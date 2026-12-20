@@ -84,3 +84,42 @@ The headless lockstep runs include region selection in each peer's
 simulation hash for 1,800 ticks with two, four, six and sixteen peers.
 They vary controller insertion order and include loss, timeouts and
 departures. These are input-driven synthetic positions.
+
+## 2A · District traffic and population
+
+TU6 prepares spawn candidates at 8257B9B0 and visits two embedded
+trackers in 82578968 and 8257A0B8. The district counters and density
+records have room for two entries. MP16 keeps the host in the first
+entry and rotates the second among the other active region leaders
+every 31 applied ticks, in slot order. Six index loads map external
+trackers to the second district entry without changing streaming IDs.
+The passes retain their native frequencies. Each client records the
+union of the trackers each pass visited over the last 30 ticks.
+
+Use `-StreetLevel -DocksSlot 3` on all four instances to swap the
+docks and rooftop assignments for slots 2 and 3. Slot 4 can also take
+the docks. The default is 2. In the parity checker, `--districts`
+compares the three sets of tracker visits and requires coverage of
+every active region. `--streaming` checks a split without a death.
+`--street-level --npc-hits` requires both the death and return and
+at least one hit with a reciprocal non-player controller and character
+link. Supply the same `--docks-slot` as the launcher.
+
+Logs 335–338 passed the slot 3 streaming, district, region and AI probe
+checks through frame 1800. Both natural nearest-controller queries
+selected slot 2 at the other location. Slot 3 took no damage, so the
+street combat check failed. Visiting the tracker alone does not prove
+that enemies can acquire the player.
+
+Logs 339–342 passed the slot 2 street combat, district, region, AI probe
+and vehicle water-entry checks through frame 1800. All peers recorded
+three NPC hits at frames 670, 674 and 676, an explosion at 678 and
+respawn at 767. No natural calls to 82567A18 were recorded during
+that run. The attackers can hit an agent without using that query.
+
+Logs 343–346 passed the same checks as the slot 3 run with slot 4 at
+the docks. No damage or respawn occurred. All three runs passed the
+12 directed position checks. Between ticks 300 and 1200 the world
+logs recorded 11 vehicle IDs within 200 metres of the docks destination
+in the slot 2 run and none for slots 3 or 4. District coverage is
+verified, but local vehicle population and combat remain open.

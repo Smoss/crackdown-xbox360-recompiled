@@ -24,6 +24,12 @@ Pad Sample(int slot, uint32_t tick) {
 struct Packet { int source, dest; Bytes data; };
 
 void TestAgentDistances() {
+  CHECK(DistrictSeat(1, 310) == 0);
+  CHECK(DistrictSeat(15, 30) == 2);
+  CHECK(DistrictSeat(15, 31) == 3);
+  CHECK(DistrictSeat(15, 62) == 4);
+  CHECK(DistrictSeat(15, 93) == 2);
+  CHECK(DistrictSeat(Bit(1) | Bit(16), 310) == 16);
   AgentDistances scene;
   CHECK(scene.Nearest({}).slot == 0);
   scene.agents[0] = {-300, 0, 0, 100};

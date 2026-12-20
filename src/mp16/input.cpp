@@ -884,11 +884,15 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                                            : f.tick % 300 == 0;
     if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() &&
         f.tick >= 300 && f.tick <= 1200 && move_agent) {
+      const int docks = Mp16DocksSlot();
       for (int s = 2; s <= 4; ++s) {
-        if ((driver || tunnel) ? s != 3 : (!returning && s != 1 + int(f.tick / 300))) continue;
+        // Keep the physical destinations and frame schedule fixed while
+        // swapping which controller faces the defenders at the docks.
+        const int route = s == docks ? 2 : s == 2 ? docks : s;
+        if ((driver || tunnel) ? s != 3 : (!returning && route != 1 + int(f.tick / 300))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
-        auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, s);
+        auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
         if (driver) {
           target->x = 1928.f;
           target->y = 10.92f;
@@ -1076,6 +1080,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             observations.regions[2].exchange(0), observations.regions[3].exchange(0),
             observations.regions[4].exchange(0), observations.regions[5].exchange(0),
             observations.selected.exchange(0));
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "district frame={} prepare={} traffic={} population={}",
+            f.tick, observations.districts[0].exchange(0), observations.districts[1].exchange(0),
+            observations.districts[2].exchange(0));
       }
     }
     // TU6 only cycles the two embedded trackers. Advance one external

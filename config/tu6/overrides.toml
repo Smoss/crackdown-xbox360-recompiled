@@ -158,6 +158,61 @@ name = "crackdown_mp16_entity_region"
 registers = ["ctx"]
 after_instruction = false
 
+# Project the rotating remote district onto TU6's second spawn bank.
+[[midasm_hook]]
+address = 0x8257B9EC
+name = "crackdown_mp16_district_prepare"
+registers = ["r3"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578AB4
+name = "crackdown_mp16_district_traffic"
+registers = ["r4"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A138
+name = "crackdown_mp16_district_population"
+registers = ["r30"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257B9F8
+name = "crackdown_mp16_district_candidate_index"
+registers = ["r9"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578ECC
+name = "crackdown_mp16_district_count_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578FD8
+name = "crackdown_mp16_district_density_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A56C
+name = "crackdown_mp16_district_population_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82579540
+name = "crackdown_mp16_district_traffic_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A894
+name = "crackdown_mp16_district_location_index"
+registers = ["r11"]
+after_instruction = true
+
 [[midasm_hook]]
 address = 0x82365AA4
 name = "crackdown_crowd_anim_step"

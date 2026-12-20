@@ -13,12 +13,14 @@ param(
     [switch]$RelayOnly,
     [switch]$StreamingTest,
     [switch]$StreetLevel,
+    [ValidateRange(2,4)][int]$DocksSlot = 2,
     [switch]$TunnelTest,
     [switch]$DriverTest,
     [switch]$AutoRoom,
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
 if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $TunnelTest)) {
     throw 'Choose only one scripted route.'
 }
@@ -101,6 +103,7 @@ $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest 
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
+$start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
 $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
 $start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"
 foreach ($arg in @("--game_data_root=$game", "--user_data_root=$folder", '--crackdown_skip_launcher=true', '--crackdown_skip_intro=true')) {

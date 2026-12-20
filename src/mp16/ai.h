@@ -3,6 +3,7 @@
 #include "mp16/presence.h"
 #include "mp16/combat.h"
 #include <limits>
+#include <bit>
 
 namespace crackdown::mp16 {
 // Streaming diagnostics count only calls made by the game.
@@ -11,15 +12,27 @@ struct AiObservations {
   std::atomic<unsigned> queries{0}, recycled{0};
   std::array<std::atomic<unsigned>, 6> regions{};
   std::atomic<uint16_t> selected{0};
+  std::array<std::atomic<uint16_t>, 3> districts{};
   void Clear() {
     targets = 0;
     queries = recycled = 0;
     for (auto& count : regions) count = 0;
     selected = 0;
+    for (auto& mask : districts) mask = 0;
   }
 };
 inline AiObservations observations;
 inline thread_local bool probing_ai = false;
+
+// Keep the host in bank zero. Rotate the second bank on applied ticks
+// so both district passes see the same tracker despite render timing.
+inline int DistrictSeat(uint16_t leaders, uint32_t tick) {
+  leaders &= ~Bit(1);
+  if (!leaders) return 0;
+  auto skip = (tick / 31) % std::popcount(leaders);
+  while (skip--) leaders &= leaders - 1;
+  return std::countr_zero(leaders) + 1;
+}
 
 // TU6 8221EF28 broadcasts a byte to occupied controllers before updating
 // the vehicles themselves. On-foot controllers keep their existing byte.
