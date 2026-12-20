@@ -902,3 +902,28 @@ not an instantaneous maximum on traffic already in flight.
 ```powershell
 python tools/mp16-check-parity.py --street-level --spawn-quota 8 --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
 ```
+
+### 2D-1 · Local spatial wave cutoff
+
+TU6 checks queued one-shot effects against the local X3DAudio listener.
+At 0x822754BC, before the bank reference is taken, a valid spatial wave
+over 250 m away takes the guest completion path at 0x822755A4. That path
+updates the completion byte and recycles the entry. Playing voices, loops,
+nonspatial sounds and unknown positions keep their original handling.
+
+For a repeatable four-client test, launch the street route with
+`-StreetLevel -AutoRoom -DocksSlot 2` on all four and add `-AudioProbe`
+only on a. This offsets a copy of the listener by 600 m for one eligible
+effect on the loopback test. It leaves the camera and audio device alone.
+Use `--audio` instead of `--audio-probe` to require an unforced skip.
+
+```powershell
+python tools/mp16-check-parity.py --audio-probe --street-level --npc-hits --water-entry --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
+```
+
+Logs 742–745 matched through frame 1,800, including 12 vehicle arrivals,
+four NPC hits and a respawn at frame 781. All listeners retained nearby
+waves. The host skipped the controlled 655.89 m effect and then retained
+effects at 38.49 and 68.49 m. No unforced distant skip was observed.
+The test verifies queue decisions and simulation parity. It does not
+establish audible dialogue quality or voice-pool savings under load.

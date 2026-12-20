@@ -411,6 +411,13 @@ registers = ["r4"]
 after_instruction = false
 
 [[midasm_hook]]
+address = 0x822754BC
+name = "crackdown_mp16_wave_distance"
+registers = ["ctx"]
+after_instruction = true
+jump_address_on_true = 0x822755A4
+
+[[midasm_hook]]
 address = 0x8227FFC4
 name = "crackdown_audio_wave_timeout_tick"
 registers = ["r11", "r30"]

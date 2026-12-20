@@ -1093,6 +1093,30 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_audio(paths, probe):
+    skipped = probes = 0
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        samples = re.findall(r"audio wave distance=(\S+) skip=(true|false) probe=(true|false)", log)
+        if not any(flag == "false" for _, flag, _ in samples):
+            raise ValueError(f"{path}: missing nearby spatial waves")
+        for distance, flag, forced in samples:
+            meters = float(distance)
+            if not math.isfinite(meters) or (meters > 250) != (flag == "true"):
+                raise ValueError(f"{path}: invalid audio decision at {distance} m, skip={flag}")
+            if forced == "true":
+                if flag != "true":
+                    raise ValueError(f"{path}: distant wave probe failed")
+                probes += 1
+            else:
+                skipped += flag == "true"
+    if probe and probes != 1:
+        raise ValueError(f"Expected one controlled wave skip, got {probes}")
+    if not probe and not skipped:
+        raise ValueError("No distant spatial waves skipped in this session")
+    print(f"Every listener kept nearby effects. Distant skips: {skipped} natural, {probes} controlled.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
@@ -1104,6 +1128,8 @@ def main():
     route.add_argument("--supply", action="store_true", help="check two simultaneous supply respawns")
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
+    parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
     parser.add_argument("--docks-vehicles", action="store_true", help="compare vehicle arrivals near the docks")
     route.add_argument("--driver", action="store_true", help="require a seated death and synchronized recovery")
@@ -1224,6 +1250,8 @@ def main():
         if not args.street_level:
             parser.error("water entry requires --street-level")
         check_water_entry(args.logs)
+    if args.audio or args.audio_probe:
+        check_audio(args.logs, args.audio_probe)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
     if args.supply:

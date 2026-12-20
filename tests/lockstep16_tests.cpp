@@ -3,6 +3,7 @@
 #include "mp16/campaign.h"
 #include "mp16/combat.h"
 #include "mp16/ai.h"
+#include "mp16/audio.h"
 #include "mp16/players.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
@@ -25,6 +26,23 @@ Pad Sample(int slot, uint32_t tick) {
 }
 
 struct Packet { int source, dest; Bytes data; };
+
+void TestWaveDistance() {
+  const Point listener{-500, 50, 10};
+  CHECK(WaveDistance({500, 50, 10}, listener) == 0.f);
+  CHECK(WaveDistance({650, 250, 10}, listener) == 250.f);
+  CHECK(WaveDistance({650, 250, 11}, listener) > 250.f);
+  CHECK(WaveDistance({-500, 50, 10}, listener) == 1000.f);
+  CHECK(!WaveDistance({}, listener));
+  CHECK(!WaveDistance(listener, {}));
+  CHECK(!WaveDistance({NAN, 0, 0}, listener));
+  CHECK(!WaveDistance(listener, {0, INFINITY, 0}));
+  CHECK(DisposableWave(1, 0, 0));
+  CHECK(DisposableWave(3, 0, 0));
+  CHECK(!DisposableWave(2, 0, 0));
+  CHECK(!DisposableWave(1, 255, 0));
+  CHECK(!DisposableWave(1, 0, 2));
+}
 
 void TestAgentDistances() {
   CHECK(DistrictSeat(1, 310) == 0);
@@ -1033,6 +1051,7 @@ void Corruption() {
 
 int main() {
   TestCombat();
+  TestWaveDistance();
   TestAgentDistances();
   TestTraffic();
   TestWorld();

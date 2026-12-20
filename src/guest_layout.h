@@ -188,6 +188,7 @@ inline constexpr uint32_t kTu6ExplosionManager = 0x82E79A9C;
 inline constexpr uint32_t kTu6MotionTransform = 0x82A11A00;
 inline constexpr uint32_t kTu6MotionLinear = 0x82A11A20;
 inline constexpr uint32_t kTu6MotionAngular = 0x82A11A30;
+inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
 inline constexpr uint32_t kTu6ActionCount = 0x82E79D98;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {

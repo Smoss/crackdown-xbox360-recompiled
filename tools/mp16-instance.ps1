@@ -18,6 +18,7 @@ param(
     [switch]$RelayOnly,
     [switch]$StreamingTest,
     [switch]$StreetLevel,
+    [switch]$AudioProbe,
     [switch]$GangTest,
     [switch]$TrafficTest,
     [switch]$BubbleTest,
@@ -43,6 +44,7 @@ if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
 }
 if ($DocksSlot -eq 6 -and -not $BubbleTest) { throw 'DocksSlot 6 requires BubbleTest.' }
+if ($AudioProbe -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'AudioProbe requires StreetLevel and AutoRoom.' }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
 if ($TrafficTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4 -or $RecordTicks -or
@@ -186,6 +188,7 @@ $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent

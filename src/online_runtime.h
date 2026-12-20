@@ -42,6 +42,7 @@ bool Mp16StreamingTest();
 char Mp16AutoRoom();
 int Mp16AutoSeats();
 bool Mp16StreetTest();
+bool Mp16AudioProbe();
 bool Mp16GangTest();
 bool Mp16TrafficTest();
 bool Mp16BubbleTest();
