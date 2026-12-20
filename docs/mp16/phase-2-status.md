@@ -1,6 +1,27 @@
 # Phase 2 validation
 
-## 2A Â· Nearest agents and crowd recycling
+## Current scope
+
+The [Phase 2 plan](phase-2.html) is in progress on `codex/mp16-phase-2`.
+The primary test uses one four-player room. Six-player runs are short
+smoke tests. The 16-seat limit has guest and headless coverage only.
+The sections below record experiments chronologically, including
+failed attempts that later runs superseded.
+
+| Area | Verified in live games | Still to verify or implement |
+| --- | --- | --- |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts and NPC retaliation against extra players | Guards acquiring extra players without provocation and natural hit-squad dispatch |
+| 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
+| 2C · Joining in progress | One late join or reconnect by replaying from launch in a short session | Repeated admissions and bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, race standings at controlled gates and driving | A road race driven between all gates and native Keys to the City menu actions |
+| 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
+
+Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
+Use matching builds on all machines. The scripted tests use disposable
+profiles and a dedicated loopback service. The production service is
+excluded.
+
+## 2A · Nearest agents and crowd recycling
 
 TU6 82567A18 takes a vector and returns a controller. The calls from
 821B5F30, 821B88D0 and 821C45D8 can now select a living controller in
@@ -72,14 +93,14 @@ It checks that the closer one is retained during the split and regroup.
 The gameplay counters exclude these calls. Zero gameplay calls mean the
 route did not exercise that behavior naturally.
 
-Logs 314â€“316 and 318 passed 60 seconds through frame 1800, including
+Logs 314–316 and 318 passed 60 seconds through frame 1800, including
 all 12 directed position checks, 60 probe samples per process, the
 water-entry trajectory and slot 2's respawn at frame 761. The probe
 found three living agents at 690, 720 and 750 and four again at 780.
 Both gameplay counters stayed at zero. The failed title-update launch
 in log 317 was replaced with a fresh profile before match start.
 
-Logs 323â€“326 passed the same route with the city hooks enabled. The
+Logs 323–326 passed the same route with the city hooks enabled. The
 four games reported identical per-second counts and selected-region
 masks through frame 1800. Each processed 141,085 character checks,
 83,149 vehicle checks and 18,150 other entity checks. At frame 660
@@ -93,7 +114,7 @@ simulation hash for 1,800 ticks with two, four, six and sixteen peers.
 They vary controller insertion order and include loss, timeouts and
 departures. These are input-driven synthetic positions.
 
-## 2A Â· District traffic and population
+## 2A · District traffic and population
 
 TU6 prepares spawn candidates at 8257B9B0 and visits two embedded
 trackers in 82578968 and 8257A0B8. The district counters and density
@@ -113,19 +134,19 @@ every active region. `--streaming` checks a split without a death.
 at least one hit with a reciprocal non-player controller and character
 link. Supply the same `--docks-slot` as the launcher.
 
-Logs 335â€“338 passed the slot 3 streaming, district, region and AI probe
+Logs 335–338 passed the slot 3 streaming, district, region and AI probe
 checks through frame 1800. Both natural nearest-controller queries
 selected slot 2 at the other location. Slot 3 took no damage, so the
 street combat check failed. Visiting the tracker alone does not prove
 that enemies can acquire the player.
 
-Logs 339â€“342 passed the slot 2 street combat, district, region, AI probe
+Logs 339–342 passed the slot 2 street combat, district, region, AI probe
 and vehicle water-entry checks through frame 1800. All peers recorded
 three NPC hits at frames 670, 674 and 676, an explosion at 678 and
 respawn at 767. No natural calls to 82567A18 were recorded during
 that run. The attackers can hit an agent without using that query.
 
-Logs 343â€“346 passed the same checks as the slot 3 run with slot 4 at
+Logs 343–346 passed the same checks as the slot 3 run with slot 4 at
 the docks. No damage or respawn occurred. All three runs passed the
 12 directed position checks. Between ticks 300 and 1200 the world
 logs recorded 11 vehicle IDs within 200 metres of the docks destination
@@ -139,36 +160,36 @@ registers. The network roster and camera globals stay unchanged.
 The district check also compares these controller masks on builds
 that log them. Use `--docks-vehicles` to require a nonempty set of
 matching vehicle IDs and first observation ticks within 200 metres
-of the street destination. This check passes on logs 339â€“342 and
-rejects the empty vehicle set on 335â€“338.
+of the street destination. This check passes on logs 339–342 and
+rejects the empty vehicle set on 335–338.
 
-Logs 347â€“350 repeated the slot 3 route with the crowd change. All
+Logs 347–350 repeated the slot 3 route with the crowd change. All
 four clients selected slot 3 during the first split, covered slots
-2â€“4 during the full split and cleared the remote source on regroup.
+2–4 during the full split and cleared the remote source on regroup.
 Checksums and all 12 agent paths passed through frame 1800. The city
-query totals were identical to 335â€“338. The docks vehicle and combat
+query totals were identical to 335–338. The docks vehicle and combat
 checks still failed.
 
-## 2A Â· Streaming grid and vehicle activation
+## 2A · Streaming grid and vehicle activation
 
 TU6 initializes 18 bytes at grid offset 61952 for records of six
 bytes each. The radius at 61970 and coordinate scales at 61972 and
 61976 immediately follow them. Using tracker ID 3 as an array index
 overlaps the radius. MP16 supplies a private record per external
 tracker at 8214818C. The tracker ID still selects the membership bit.
-The guest test runs 82148090 on an empty grid for IDs 0â€“15 with
+The guest test runs 82148090 on an empty grid for IDs 0–15 with
 synthetic coordinates. It checks each cell and its four bounds, then
 verifies the radius and both scale factors.
 
 Temporary diagnostics showed that slot 3 had eight road candidates
 and a persistent request for traffic. In log 363, 39 attempts returned
-a car from 8257D2C8 over ticks 299â€“360. Vehicle updates ran without
+a car from 8257D2C8 over ticks 299–360. Vehicle updates ran without
 a physics body. During the slot 2 comparison (355), three cars
 entered the tracker and became active on frame 308.
 
-Logs 367â€“370 tested only the grid change. Slot 3 still had no active
+Logs 367–370 tested only the grid change. Slot 3 still had no active
 cars at the docks. Moving the external updates to the native streaming
-pass in 371â€“374 produced three active cars. At frame 330 a new car
+pass in 371–374 produced three active cars. At frame 330 a new car
 was already present locally but had no host ID when the guests
 computed their checksums. MP16 now pairs vehicles in packet order
 before hashing. Corrections still run after the checksum.
@@ -177,27 +198,27 @@ The final hook at 82141C9C runs each enabled external tracker through
 its remaining entity classes before the manager processes activation
 requests. It stops at the list sentinel, on a stalled iterator or at
 16 steps. An inactive tracker advances once. Processing a single class
-per turn in 375â€“378 and 379â€“382 left slot 4 without traffic.
+per turn in 375–378 and 379–382 left slot 4 without traffic.
 
-Logs 383 and 385â€“387 passed the slot 4 streaming and vehicle checks,
+Logs 383 and 385–387 passed the slot 4 streaming and vehicle checks,
 all 12 directed position checks and 60 checksum comparisons through
 frame 1800. All four processes observed seven vehicles at the docks.
 The first arrived on tick 307. The failed profile launch in log 384
 was replaced before play. Slot 4 took no damage.
 
-Logs 388â€“391 repeated those checks for slot 3. All peers matched
+Logs 388–391 repeated those checks for slot 3. All peers matched
 eight arrivals, all 12 directed paths and all checksums through 1800.
 Frame 330 had 16 objects and none missing on every peer. Slot 3
 also took no damage. These runs establish vehicle activation for both
 external trackers. Enemy acquisition remains unverified.
 
-Logs 392â€“395 passed the slot 2 control run through frame 1800,
+Logs 392–395 passed the slot 2 control run through frame 1800,
 including all 12 directed paths, 12 vehicle arrivals, the water
-entry at 685â€“697, four linked NPC hits, explosive damage and the
+entry at 685–697, four linked NPC hits, explosive damage and the
 respawn at frame 781. The nearest-controller probes excluded slot 2
 at 720, 750 and 780 and included it again at 810.
 
-## 2A Â· Controller lookup and live population
+## 2A · Controller lookup and live population
 
 The TU6 controller getter at 82215298 now resolves zero-based indices
 from the MP16 roster during fixed steps with external agents. Only the
@@ -212,18 +233,18 @@ living non-player characters within 120 m with reciprocal body links.
 the control agent dies. A complete list traversal and matching positive
 counts are required on all four peers. This measures proximity only.
 
-Logs 401â€“404 passed 60 seconds of checksums, all 12 physical paths,
+Logs 401–404 passed 60 seconds of checksums, all 12 physical paths,
 indexed lookups, 12 vehicle arrivals, water entry and respawn at 781.
 All games counted 11 to 17 nearby NPCs in the sample window. A temporary
 probe of the lock and candidate fields still read zero at 690, between
 linked NPC hits at 682, 688 and 692. Those fields were removed from the
 probe. This run used the earlier log label `city targets`.
 
-Logs 405â€“408 passed the same checksum, path and lookup checks with
+Logs 405–408 passed the same checksum, path and lookup checks with
 slot 3 at the docks. All four games agreed on 9 to 11 nearby NPCs
 and eight vehicle arrivals. Slot 3 took no damage.
 
-Logs 409â€“412 passed the same checks for slot 4 with 9 to 11 nearby
+Logs 409–412 passed the same checks for slot 4 with 9 to 11 nearby
 NPCs and seven vehicle arrivals. Slot 4 also took no damage. Neither
 run establishes hostile target selection.
 
@@ -239,14 +260,14 @@ a higher player index directly would overwrite the flags.
 
 During event type zero from 82554A98, MP16 preserves the initiating
 controller for both eligibility checks. The override applies only to
-the remote bank and only to a registered controller in slots 3â€“16.
+the remote bank and only to a registered controller in slots 3–16.
 The TU6 guest test executes 8240D520 and 824110E0 with the initiator
 and slot 2 set to opposite eligibility states. For each external seat
 it checks both outcomes, nested events, the original host rating and
 the flags immediately after the remote rating. The two native ratings
 are still shared. Per-agent decay and squad dispatch remain open.
 
-Logs 413â€“416 repeated the slot 2 control on the Release build with
+Logs 413–416 repeated the slot 2 control on the Release build with
 the gang hook enabled. All four games matched through 1800, including
 all 12 directed paths, 11 to 17 NPCs, 12 vehicle arrivals, four NPC
 hits, water entry, explosive damage and respawn at 781. This route
@@ -272,7 +293,7 @@ It uses a stub for the event and HUD callback. A separate sequence
 activates the same gang for slots 16 and 3 while slot 2 cools down,
 then disconnects slot 3. The other player's alert must continue.
 
-Logs 417â€“420 passed the slot 2 control through frame 1800 and all 12
+Logs 417–420 passed the slot 2 control through frame 1800 and all 12
 directed paths. The `--gang-timers` check compared the update interval
 and gang count (nine) at every 30th frame on all four clients.
 
@@ -291,11 +312,11 @@ reports type-zero events through the bound TU6 routine for seats
 rating changes and game event path. It does not prove that a naturally
 spawned squad attacks the intended agent.
 
-Logs 421â€“424 recorded three simultaneous activations at 1830.
+Logs 421–424 recorded three simultaneous activations at 1830.
 The shared log budget dropped some reports at 2100. The complete
 interval check failed. Each gang now has its own diagnostic budget.
 
-Logs 425â€“428 passed the complete 70-second test. All four games
+Logs 425–428 passed the complete 70-second test. All four games
 agreed on the three activations at 1830, ratings of 30, timers and
 district owners through 2100. All three alerts used the shared home
 region after regrouping. This run did not exercise live dispatch
@@ -305,7 +326,7 @@ Once a session has external controllers, the gang table stays active
 until session teardown. Otherwise the aggregate remote rating could
 be assigned to slot 2 when the final external player leaves.
 
-Logs 429â€“432 repeated the 70-second check and all 12 directed paths.
+Logs 429–432 repeated the 70-second check and all 12 directed paths.
 The three survivors released slot 4 at 2306, cleared its gang alert
 at 2307 and matched through 2610. The two survivors released slot 3
 at 2724, cleared its alert at 2725 and matched through 3030. Slot 2
@@ -313,7 +334,7 @@ kept its alert. To repeat, close slot 4 after tick 2130, wait at least
 12 seconds of simulation, close slot 3, then wait another 12 seconds.
 Append `--drop 4 --drop 3` to the 70-second gang check.
 
-## 2B Â· Agent skill exchange
+## 2B · Agent skill exchange
 
 TU6 reads and writes five skill records in 825AD778 and 825AD858.
 The 51 bytes include one mode byte and five pairs of levels and two
@@ -340,14 +361,14 @@ number in XP. Use `--distinct-skills` to compare the four creation
 records and each peer's reads at frames 30, 300 and 1800. Use
 `--skills` alone for ordinary campaign profiles.
 
-Logs 433â€“436 passed all 12 physical paths and checksums through
+Logs 433–436 passed all 12 physical paths and checksums through
 1800. The agents retained the distinct values across slot 2's death
 and regeneration. The separate on-disk check failed. TU6 wrote the
 second controller's skills to both slot 3 and slot 4 saves. Logs
-437â€“440 passed the same route with unmodified fresh profiles.
+437–440 passed the same route with unmodified fresh profiles.
 
 TU6's skill serializer callback at 825679B8 now selects the local
-controller's save interface during MP16 play. In logs 441â€“444 all four
+controller's save interface during MP16 play. In logs 441–444 all four
 agents kept their distinct levels and XP across the 60-second route.
 All 12 remote paths passed. After the docks encounter triggered a
 save, `--skill-saves` checked each sandbox's type 3 record against
@@ -356,7 +377,7 @@ See the graceful-leave and Agency weapon tests below.
 
 Use `-FromRun <run-id>` with the corresponding seat and a loopback
 AutoRoom route to copy an isolated test save into a new sandbox.
-Logs 445â€“448 reloaded levels 1 through 4 without overrides. The guests
+Logs 445–448 reloaded levels 1 through 4 without overrides. The guests
 agreed with one another but diverged from the host by frame 30.
 The host save included world records absent from the guest saves.
 
@@ -364,11 +385,11 @@ Closing the host while the agents were spread out exposed a separate
 crash in 82579870. Lockstep had ended but TU6 still queried an unloaded
 district through a registered tracker. Keep the district check active
 until the last MP16 controller is released. Repeating the host exit
-after frame 1080 in logs 449â€“452 left all three guests running.
+after frame 1080 in logs 449–452 left all three guests running.
 
 ### Reloading a campaign
 
-Logs 453â€“456 used four temporary copies of the same host campaign,
+Logs 453–456 used four temporary copies of the same host campaign,
 each with the complete type 3 record from that seat's prior save.
 All nine starting vehicles matched. Only the first agent differed.
 TU6 applies the loaded skills to the campaign agent before the HUD
@@ -376,7 +397,7 @@ appears. The initial hook at 825AD778 staged those values for the lobby and
 restored the initial skills before TU6 derived the character stats.
 Fresh games without a record use the original agent at the HUD.
 
-Logs 457â€“460 passed all 60 checksums and 12 paths with that change.
+Logs 457–460 passed all 60 checksums and 12 paths with that change.
 The normal damage log suppressed different hits on each machine.
 Scripted runs now use a separate budget for the exact hit comparison.
 These tests supplied matching world data locally. The next tests
@@ -390,18 +411,18 @@ title's serialized result before the end marker at 825B94A8. TU6
 still writes the file. Use `--guest-baselines B C D` with the three
 guest `-FromRun` IDs to verify their autosaves against the originals.
 
-Logs 461â€“464 passed the shared-campaign reload through frame 1800.
+Logs 461–464 passed the shared-campaign reload through frame 1800.
 All 12 remote paths, 60 checksums, 148 NPC hits and 13 vehicle
 arrivals agreed. The three autosaves matched the 11,629-byte guest
 baselines exactly. The scripted agents earned no new XP on this
 route. A separate test substitutes a changed skill record and checks
 that every other byte survives. The region check uses the previous
 health sample and respawn tick to cover both the early respawn at
-781 in logs 441â€“444 and the later one at 1128 here.
+781 in logs 441–444 and the later one at 1128 here.
 
 ### Host campaign transfer
 
-In logs 465â€“468 the host loaded its original campaign. Guest 2 had
+In logs 465–468 the host loaded its original campaign. Guest 2 had
 all six world records, guest 3 had only the first three and guest 4
 only the last three. Guests 2 and 3 matched all 60 host checksums.
 Guest 4 matched none. These were diagnostic copies in separate test
@@ -420,7 +441,7 @@ by the local personal records. It restores the original member buffer
 before returning. The shared copy never becomes the source file for
 the guest's next autosave. Unsupported layouts reject launch.
 
-Logs 469â€“472 repeated the failed reload in 445â€“448 from the same
+Logs 469–472 repeated the failed reload in 445–448 from the same
 independent saves. Each guest combined 682 bytes from the host with
 its own 5,450 bytes. All 60 checksums, 12 physical paths, 13 docks
 vehicles, 148 NPC hits and the respawn at 1128 matched. All four
@@ -429,25 +450,25 @@ autosaves retained their original non-skill bytes. Add `--campaign`
 to the parity checker to require distinct local and loaded sizes
 on at least one guest, alongside the usual world checksum checks.
 
-Logs 473â€“476 mixed new and returning players. The two returning
+Logs 473–476 mixed new and returning players. The two returning
 players agreed with each other but differed from both new players
-on the campaign agent. Logs 478â€“481 split the guest records into
+on the campaign agent. Logs 478–481 split the guest records into
 three groups. Only the game loading type 3 differed. TU6 refreshes
 character stats at 82567928 even if the level values are reset.
 The load hook at 823C97D0 now validates and removes the skill record
 from the temporary buffer, stages it for the lobby and leaves the
 original member and save intact. The earlier 825AD778 hook is gone.
 
-Logs 482â€“485 passed 60 seconds with a fresh host, two returning
+Logs 482–485 passed 60 seconds with a fresh host, two returning
 guests and one new guest. All checksums and 12 paths matched, with
 12 docks vehicles, four hits and respawn at 781. The two existing
-guest saves were byte-identical after autosave. Logs 486â€“489 on
+guest saves were byte-identical after autosave. Logs 486–489 on
 the same build repeated the saved host test, including the three
 guest baseline comparisons, 148 hits and respawn at 1128. These
 campaigns cover initial progression. Late-game boss flags, weapon
 unlocks and supply point changes still need dedicated live tests.
 
-## 2B Â· Shared supply points and individual respawns
+## 2B · Shared supply points and individual respawns
 
 TU6 initializes room for 40 transforms at 823D1298. The tested campaign
 uses 16. The launch packet carries the host's unlock bits from record
@@ -468,11 +489,11 @@ point manually are separate checks.
 
 ### Traffic at supply point 1
 
-In 490â€“493 and 494â€“497, both cars arrived in all games, yet the first
-comparison after respawn failed on slot 3. Logs 514â€“517 showed opposite
-steering requests. Logs 530â€“533 showed that an extra pedestrian on
+In 490–493 and 494–497, both cars arrived in all games, yet the first
+comparison after respawn failed on slot 3. Logs 514–517 showed opposite
+steering requests. Logs 530–533 showed that an extra pedestrian on
 slot 3 had consumed three IDs before traffic spawned. A later comparison
-in 558â€“561 showed why the population diverged. Slots 1 and 2 used the
+in 558–561 showed why the population diverged. Slots 1 and 2 used the
 gameplay projection for the rotating district, while slots 3 and 4 used
 a 4:3 placeholder with different clipping distances.
 
@@ -482,20 +503,20 @@ At 8237AA40 only the two scratch views owned by the crowd manager get
 the actors' simulation transforms and TU6's standard 16:9 projection.
 The player's actual viewport and camera remain independent.
 
-Logs 562â€“565 passed 60 seconds with additional traffic interventions.
-The comparison run in 566â€“569 removed the experimental ID assignment,
+Logs 562–565 passed 60 seconds with additional traffic interventions.
+The comparison run in 566–569 removed the experimental ID assignment,
 AI control exchange, road heading and random stream changes. Traffic
 uses the original vehicle packets and the same pre-correction checksum.
 
-Logs 566â€“569 passed 60 seconds of fresh supply testing with both
+Logs 566–569 passed 60 seconds of fresh supply testing with both
 independent respawns at frame 389. All 12 directed paths, traffic
 arrivals, population samples and 60 world comparisons matched.
-Logs 570â€“573 repeated the saved street route through frame 1800.
+Logs 570–573 repeated the saved street route through frame 1800.
 All four games saw 14 docks vehicle arrivals, 151 NPC hits, the same
 water entry and a respawn at 1128. All three guest autosaves matched
 their prior files outside the skill record.
 
-Logs 574â€“577 repeated the supply route with the saved host and
+Logs 574–577 repeated the supply route with the saved host and
 three returning guests. The starting mask was 32768 and became
 32771 on every machine. All 12 paths and 60 comparisons matched,
 including population samples after the split. Levels and XP matched
@@ -504,7 +525,7 @@ at frames 30, 300 and 1800. Use `--supply --campaign --distinct-skills
 
 ### First guest save and multiple starting destinations
 
-Logs 578â€“581 used an isolated copy of the host from 441 with point 1
+Logs 578–581 used an isolated copy of the host from 441 with point 1
 also unlocked. The host stayed on a black screen before the HUD
 barrier while all three new guests reached it. A new guest loaded a
 20-byte end marker. Treat this as an empty campaign.
@@ -520,14 +541,14 @@ skill record must also pass its XOR check.
 To repeat the first-save test, use a sandbox host with only points 1
 and 16 unlocked and three fresh guests on the four-player street route.
 Add `--first-supplies --skills --seconds 60` to the parity check.
-Logs 582â€“585 matched through frame 1800 on all 12 directed paths.
+Logs 582–585 matched through frame 1800 on all 12 directed paths.
 All games started with mask 32769, observed 14 vehicle arrivals and
 143 NPC hits and respawned seat 2 at 1121. The host saved both points.
 All three 5,450-byte guest files had only point 16 unlocked, one visit
 and a valid checksum.
 
-Logs 586â€“589 repeated the same host with the returning guest profiles
-from 442â€“444. All 60 comparisons and 12 paths passed. The four games
+Logs 586–589 repeated the same host with the returning guest profiles
+from 442–444. All 60 comparisons and 12 paths passed. The four games
 agreed on levels and XP, 151 NPC hits, 14 vehicle arrivals and the
 respawn at 1128. Each guest autosave matched its entire original file.
 The route earned no XP. The headless save test exercises a changed
@@ -542,7 +563,7 @@ success continuation from 826EFBD8 must both run before the online
 service leaves. If the save is still unconfirmed after 20 seconds,
 the player can retry or explicitly leave without saving.
 
-Logs 590â€“593 caught a later overwrite. Slot 4 wrote its own skills at
+Logs 590–593 caught a later overwrite. Slot 4 wrote its own skills at
 420, finished at 507 and left. All three remaining games released it
 at 515. The disconnected game stayed in the world and opened save0
 again five seconds later with slot 2's skills. Once the party ends,
@@ -556,8 +577,8 @@ after tick 420. Run the parity checker with `--seconds 14 --drop 4
 checks the final file in the isolated profile and compares the three
 survivors' checksums for at least ten more seconds.
 
-Logs 594â€“597 passed with `--survivor-seconds 60`. Slot 4 kept level
-4 and 1.0 XP even after the extra save request. Logs 598â€“601 used
+Logs 594–597 passed with `--survivor-seconds 60`. Slot 4 kept level
+4 and 1.0 XP even after the extra save request. Logs 598–601 used
 `-FromRun` with these same four saves and no skill override. Every
 agent's levels and XP matched on all four machines at 30 and 300.
 Both runs completed the write at 507 and removed seat 4 at 515.
@@ -587,13 +608,13 @@ An abrupt loss of the host cannot use this handshake.
 
 Run four isolated clients with `-StreetLevel -AutoRoom -SkillTest
 -EndRoomTest`. Use `--seconds 17 --room-save --skills` with the parity
-checker. Logs 602â€“605 matched through frame 510. All four games
+checker. Logs 602–605 matched through frame 510. All four games
 observed the shutdown request at tick 424 and completed their saves
 at frame 511. The host received all three replies at tick 514 before
 closing the party. All four files held the expected personal skills.
 Every client later suppressed another autosave in the old world.
 
-Logs 606â€“609 repeated the shutdown with the four previous saves via
+Logs 606–609 repeated the shutdown with the four previous saves via
 `-FromRun` and no skill override. The same request, completion and
 confirmation frames passed with `--campaign`. All three guest files
 remained byte-identical. The host updated records 6, 7 and 14. All
@@ -614,22 +635,22 @@ the entire manifest. The native menu and selected equipment IDs stay
 local. The guest save merge updates or appends type 17 before the
 terminator. TU6 still writes the host's record.
 
-Logs 610â€“613 used `-AutoRoom -StreetLevel -EndRoomTest -SkillTest
+Logs 610–613 used `-AutoRoom -StreetLevel -EndRoomTest -SkillTest
 -WeaponTest`. This sets one distinct unlock per agent directly in
-the catalog. Logs 614â€“617 used those saves with `-FromRun`, without
+the catalog. Logs 614–617 used those saves with `-FromRun`, without
 either profile override. Both passed `--room-save --skills --weapons
 --seconds 17`. Every peer saw the same four distinct masks. Each file
 contained its own mask and the original selections. All three returning
 guest files matched byte for byte after shutdown. Natural delivery of a
 weapon to a supply point and switching weapons in the menu remain untested.
 
-Logs 618â€“621 repeated the 60-second street route with older saves from
-441â€“444. The three guests each gained exactly one 56-byte record with
+Logs 618–621 repeated the 60-second street route with older saves from
+441–444. The three guests each gained exactly one 56-byte record with
 the stock unlocks and selections. The prior records survived. All 60
 world comparisons and 12 paths passed, including the 14 vehicle arrivals,
 151 NPC hits and seat 2's respawn at frame 1128.
 
-### 2B Â· Personal orb collection (TU6)
+### 2B · Personal orb collection (TU6)
 
 The lobby exchanges one 100-byte collection per agent. Opening version
 10 requires the host's orb pages before the final acknowledgement.
@@ -643,17 +664,17 @@ Rendering and the orb map use the local agent's collection. The effect
 hook restores the native availability byte before XP and autosave.
 End-of-room saves write the local collection back to type 12.
 
-Logs 622â€“625 used four fresh profiles with `-AutoRoom -StreetLevel
+Logs 622–625 used four fresh profiles with `-AutoRoom -StreetLevel
 -EndRoomTest -OrbTest`. The test positions agents at the pickup and
 lets TU6 handle collision and rewards. Seats 3 and 4 collected agility
 orb 496 at frames 182 and 272. Seat 3 returned at frame 360 without
 another award. Only those two saves had the collected flag and 20 XP.
-Logs 626â€“629 replayed the route with copies of those saves. No new
+Logs 626–629 replayed the route with copies of those saves. No new
 awards occurred. Both runs matched all 17 world samples through frame
 510. Verify with `--skills --seconds 17` and either `--orbs` or
 `--orb-reload`.
 
-Logs 630â€“633 and 634â€“637 repeated the fresh and returning tests with
+Logs 630–633 and 634–637 repeated the fresh and returning tests with
 `-HiddenOrbTest` and the verifier's `--hidden` flag. Both matched for
 17 seconds. Only seats 3 and 4 collected hidden orb 793, with one
 10-point award in each skill. All four files retained their expected
@@ -663,7 +684,7 @@ These routes exercise on-foot collection. Vehicle pickup, visible
 effects, lifetime statistics and the achievement UI remain unverified.
 The session uses per-player collection with no shared-mode toggle.
 
-### 2B Â· Boss discovery, credit and presentation (TU6)
+### 2B · Boss discovery, credit and presentation (TU6)
 
 The TU6 script registration for `cBossInfo.OnKilled` leads to 824129E8.
 Its native path updates two controllers, changes gang state, marks the
@@ -676,20 +697,20 @@ With an extra tracker active, 826C8618 skips boss presentation types
 2 and 4 for known bosses. Discovery still calls 824126A8 for the
 campaign flag and autosave. Gang and finale presentation stay native.
 
-Logs 642â€“645 used `-AutoRoom -StreetLevel -EndRoomTest -BossTest` on
+Logs 642–645 used `-AutoRoom -StreetLevel -EndRoomTest -BossTest` on
 four fresh profiles. The probe invokes the boss introduction dispatcher
 at frame 180 and the native defeat handler at 300. Every peer credited
 all four controllers and unlocked First Blood once. Seat 4 displayed
 the toast while gameplay continued. Only the host saved discovery and
 defeat in type 15. All 17 world samples through frame 510 matched
 with `--skills --boss --seconds 17`. The verifier also rejected logs
-638â€“641, where the probe failed to locate a boss.
+638–641, where the probe failed to locate a boss.
 
-The first reload (646â€“649) rejected a legitimate type 19 record.
+The first reload (646–649) rejected a legitimate type 19 record.
 82688338 registers the reader 826883D0 and writer 82688468 for this
 record. It contains a defeated-boss count and a finale flag. The old
 validator treated those bytes as a string length. With the corrected
-validator, logs 650â€“653 loaded the same saves from 642â€“645. Each peer
+validator, logs 650–653 loaded the same saves from 642–645. Each peer
 saw boss zero revealed and dead at both frames 180 and 300. No encounter
 replayed. The host kept the two flags and a count of one. The guests
 retained their personal saves without records 15 or 19. All 17 samples
@@ -699,7 +720,7 @@ Natural encounter triggers and simultaneous defeats remain untested.
 WASAPI failed to initialize on the test machine, so the Agency Director
 voiceover is unverified.
 
-### 2C Â· Catch-up replay diagnostic (TU6, loopback)
+### 2C · Catch-up replay diagnostic (TU6, loopback)
 
 Use `-AutoRoom -StreetLevel` on four fresh sandboxes. Add
 `-RecordTicks 1800` on Roam-a only. Wait for `record finished valid=true`.
@@ -718,7 +739,7 @@ history and missing one-second samples. Replay uses the same street
 route settings as the recorder. It runs every TU6 update, removing
 the integer frame sleep and swap interval during accelerated playback.
 
-Logs 654â€“657 matched through frame 1800, including the district split,
+Logs 654–657 matched through frame 1800, including the district split,
 12 vehicle arrivals, four NPC hits and respawn at frame 781. This first
 recording contained neutral pads. Log 658 reproduced the 60 samples in
 57.68 seconds. Batching simulation updates diverged on all four agents
@@ -730,12 +751,12 @@ These are TU6 object checksum sums with the native manager disabled.
 
 The recorder now holds forward for 1.5 seconds at tick 90 through
 the local controller path. Playback only gets the captured actions.
-Logs 662â€“665 contained 44 nonzero host frames. Replay 666 matched all
+Logs 662–665 contained 44 nonzero host frames. Replay 666 matched all
 ten samples, the host position at tick 150 and the final input hash
 in 2.35 seconds.
 
-For a six-seat smoke run use `-AutoSeats 6` on profiles aâ€“f and
-`-RecordTicks 300` on a. This tests a clustered start. Logs 667â€“672
+For a six-seat smoke run use `-AutoSeats 6` on profiles a–f and
+`-RecordTicks 300` on a. This tests a clustered start. Logs 667–672
 contained 45 nonzero host frames. Seat 6 closed after recording and
 all five survivors released it at frame 395, matching through frame
 720. Replay 673 reproduced all ten samples, the approximately 11.9 m
@@ -760,18 +781,18 @@ library in addition to the Xenos modules.
 Add `--fast-output` to a parity check with `--replay`, `--late-seat`
 or `--reconnect-from` to require nonzero skipped draw and muted mixer
 counts, and restoration at the exact end of the replay. Log 961
-replayed the recording from 654â€“657 in 8.59 seconds, matching all 60
+replayed the recording from 654–657 in 8.59 seconds, matching all 60
 samples, spawn ticks and the final input hash. It skipped 8,395,952
 draws and muted 1,610 mixer frames. Timing excludes campaign load.
 
-Four live games (962â€“965) agreed on admission at 1,636. The fourth
+Four live games (962–965) agreed on admission at 1,636. The fourth
 client spent 8.15 seconds catching up, skipped 8,837,370 draws and
 muted 1,179 mixer frames. The overlay continued updating and the
 game view returned at admission. All four matched through 2,250 and
 observed movement. Seat 4 left at 2,507 and the three remaining
 clients matched through 2,820.
 
-In the six-seat smoke run (966â€“971), slot 6 caught up in 6.44 seconds
+In the six-seat smoke run (966–971), slot 6 caught up in 6.44 seconds
 after loading, skipped 4,807,161 draws and muted 1,201 mixer frames.
 All six agreed on tick 822 and hash 56C335120DE3A11C and observed
 the late Agent move. The logs matched through tick 1,500. The five
@@ -792,7 +813,7 @@ used by 825B8E28. It calls the registered TU6 writers for types 4,
 5, 6, 15, 19 and 8 with a separate memory stream. The two boss
 writers get copies of their receivers to keep their temporary
 bookkeeping private. The type 8 script callback needs the script
-interface installed by 825B7D88. Omitting it crashed logs 973â€“974.
+interface installed by 825B7D88. Omitting it crashed logs 973–974.
 825B7E20 releases the buffer and script references. No checkpoint
 calls the disk save coordinator.
 
@@ -806,19 +827,19 @@ and checks the roster and input hash against a recorded world sample
 before replacing the previous capture. Use `--checkpoints` with
 `--replay` or `--late-seat` on the standard on-foot diagnostic route.
 
-Log 976 reproduced the 654â€“657 recording through frame 1,800 with
+Log 976 reproduced the 654–657 recording through frame 1,800 with
 valid captures at 150, 900 and 1,800. The shared prefix does not
 include all dynamic traffic, combat, random state or physics objects.
 Restoring and proving the tail against a running host is still open.
 No live join discards the launch history based on this capture.
 
-Logs 977â€“980 retained both scheduled pre-admission captures and
+Logs 977–980 retained both scheduled pre-admission captures and
 matched through tick 2,400. The fourth player joined at 1,657 and
 left at 2,629. The three remaining games matched through 2,940.
 Recreating the original three-player roster also triggered an
 unneeded capture at 2,700. Scheduling admission now disarms the
 capture and clears any pending sample. The checker rejects further
-captures after handoff. Logs 981â€“984 repeated the test with captures
+captures after handoff. Logs 981–984 repeated the test with captures
 retained at 150 and 900. Seat 4 joined at 1,628, moved on all four
 machines and left at 2,371. All three survivors matched through
 2,700 without taking another checkpoint.
@@ -848,7 +869,7 @@ and every second thereafter. It does not restore agent yaw, animation
 state, or the complete traffic simulation. Any mismatch blocks
 success. This diagnostic is isolated from network admission.
 
-Logs 992 and 993 exported ticks 150 and 900 from recording 654â€“657.
+Logs 992 and 993 exported ticks 150 and 900 from recording 654–657.
 Each export matched all 60 samples. Log 996 resumed at 150 with
 56 exact comparisons through tick 1,800 and final input hash
 768F11502DD77E9F. This exercises the file boundary without saving
@@ -865,7 +886,7 @@ With that queue limit, log 1000 matched all 56 samples and log
 Recreating traffic after the agents have split up remains open.
 Live admission still uses launch history.
 
-### 2C â€” one late seat from launch history (experimental)
+### 2C — one late seat from launch history (experimental)
 
 In F8, host a room with one spare seat. With all seats except the final
 one occupied, select **Allow one late join** before starting. Leave this
@@ -921,16 +942,16 @@ as a separate argument and include the replacement in the live logs.
 python tools/mp16-check-parity.py --reconnect-from $original --seconds 120 @live
 ```
 
-Logs 926â€“930 matched all 120 seconds. Slot 3 detached at 411 and
-returned at 2,221. Logs 931â€“935 exposed a failure for slot 2.
+Logs 926–930 matched all 120 seconds. Slot 3 detached at 411 and
+returned at 2,221. Logs 931–935 exposed a failure for slot 2.
 Guests controlling slots 3 and 4 mistook their host camera pointer
 for an occupied second tracker. They now restore TU6's slot 2
 factory conditions during that spawn and keep their selected cameras.
-Logs 936â€“940 matched all 120 seconds with slot 2 detached at 409 and
-returning at 2,113. Logs 941â€“944 also passed a two-minute late join
+Logs 936–940 matched all 120 seconds with slot 2 detached at 409 and
+returning at 2,113. Logs 941–944 also passed a two-minute late join
 with seat 4 entering at 2,076.
 
-A longer run (945â€“949) exposed a delay in remote position reports.
+A longer run (945–949) exposed a delay in remote position reports.
 After seat 2 left at 1,250 and returned at 3,266, the host ignored
 the new process's packets until 4,573 because its sequence counter
 had restarted. World checksums and tracker positions agreed during
@@ -938,7 +959,7 @@ that gap. The returning guest now uses the upper half of the packet
 sequence range. The host rejects old packets and the parity check
 requires the first frame-matched report within 30 ticks of admission.
 
-In logs 950â€“954 seat 2 detached at 1,324. All four games agreed on
+In logs 950–954 seat 2 detached at 1,324. All four games agreed on
 tick 3,333 and input hash 318A067DA57B5570 at admission. The host
 and both other guests measured 0.00 m error on that very tick.
 All four matched through frame 3,900 (130 seconds), including the
@@ -948,47 +969,47 @@ A connection loss with a long directory grace period may take longer.
 
 #### Joining a room with a spare seat
 
-For a repeatable loopback run start profiles aâ€“c with
+For a repeatable loopback run start profiles a–c with
 `-AutoRoom -StreetLevel -JoinTest`, then start d with the same flags
 after the host has moved. For six, add `-AutoSeats 6` to every launch,
-start aâ€“e and launch f after movement. Wait at least 15 seconds after
+start a–e and launch f after movement. Wait at least 15 seconds after
 the late agent spawns, close that instance and keep survivors running
 another 12 seconds. Pass the logs to `tools/mp16-check-parity.py` with
 `--late-seat 4 --drop 4 --seconds N` (use 6 for both seat arguments in
 the larger test). N counts from host launch, must include at least ten
 seconds after admission and must end before the departure.
 
-After the position sequence fix, logs 955â€“960 matched through tick
+After the position sequence fix, logs 955–960 matched through tick
 2,460. Seat 6 entered at 1,811 (hash 2806B8D1F1969056). All five
 peers measured 0.00 m error for that tick and observed the Agent
 move. They removed seat 6 at 2,473 and matched through 2,790.
 This was a late join into a spare seat, not a six-seat reconnect.
 
-Six-seat diagnostic logs 678â€“683 matched through frame 4,140. Slot 6
+Six-seat diagnostic logs 678–683 matched through frame 4,140. Slot 6
 entered at 3,699 with input hash 75AA139BCE56B996, moved about 11.9 m
 and departed at 4,242. All five survivors matched through frame 4,560.
 Catch-up took about 78 seconds with six instances sharing this machine.
 This run preceded the interactive host option and automatic privacy
 change on admission.
 
-Four-seat logs 684â€“687 used the updated launch flag and room closure.
+Four-seat logs 684–687 used the updated launch flag and room closure.
 The host moved before the last game started. All four recorded the
 same spawn at 2,463, hash 6BD61311BE028D06, and about 11.6 m of new
 agent movement. All 98 object comparisons through 2,940 matched.
 Slot 4 left at 3,116 and the three survivors matched through 3,420.
 The first pose datagram still described the replay host at handoff.
-The send now waits for the first live tick. In logs 700â€“703,
+The send now waits for the first live tick. In logs 700–703,
 all three peers measured 0.00 m error at 1,918, one tick after
 admission at 1,917. Their subsequent frame-matched observations also
 agreed during movement. Compare tracker positions with other trackers
 since they can lag the character by a step. All four games matched
 through frame 2,400, released seat 4 at 2,585 and the three remaining
-games matched through 2,910. The revised checker rejects logs 684â€“687
+games matched through 2,910. The revised checker rejects logs 684–687
 for the original 14.33 m handoff error.
 
-### 2D â€” six streaming regions and guest memory
+### 2D — six streaming regions and guest memory
 
-Run profiles aâ€“f on the loopback Worker with
+Run profiles a–f on the loopback Worker with
 `-AutoRoom -AutoSeats 6 -StreetLevel -BubbleTest`. This raises the
 cap for the test only. The ordinary setting remains four. Starting
 at tick 150, one agent moves to a new supply point every 150 ticks.
@@ -1001,8 +1022,8 @@ The game samples committed pages every ten ticks. The title counter
 overlaps the heap measurements and the physical views alias the
 same backing memory, so neither is added to the combined number.
 
-Logs 688â€“693 matched through tick 1,140 but rate limiting dropped
-memory readings. With a separate log budget, logs 694â€“699 matched
+Logs 688–693 matched through tick 1,140 but rate limiting dropped
+memory readings. With a separate log budget, logs 694–699 matched
 all 38 checks with complete sampling. Sampled peak MiB across six
 instances (maximum per process, measured at the same tick for
 virtual plus physical) were as follows.
@@ -1025,19 +1046,19 @@ distance within that group. Unused places remain available to
 other regions. Audio culling remains open.
 
 Use `--crowd-quota` in place of `--bubbles` to include a full-list
-test. Logs 704â€“709 matched through frame 1,140. With six leaders the
+test. Logs 704–709 matched through frame 1,140. With six leaders the
 guest hook saw an isolated test list with one member 60 m from seat
 one and 17 close to seat three. The most distant of those 17 was
 ineligible. All six games selected the next furthest member of that
 group on all ten checks. The test never inserts test controllers into
 the city. It verifies selection but does not demonstrate a natural
 recycle under load. District preparation, traffic and population
-visited every leader and the rotating crowd source covered seats 2â€“6.
+visited every leader and the rotating crowd source covered seats 2–6.
 The sampled six-region peak was 537.52 MiB in this run.
 
-### 2D â€” traffic requests and physical vehicle updates
+### 2D — traffic requests and physical vehicle updates
 
-The call to 82579350 handles three ambient vehicle counts in r5â€“r7.
+The call to 82579350 handles three ambient vehicle counts in r5–r7.
 82579114 subtracts existing vehicles from 32. MP16 divides that
 allowance between active streaming leaders in slot order, assigning
 one extra place to each of the first leaders until the remainder
@@ -1054,27 +1075,27 @@ Above twelve occupied cars the host cycles through sorted vehicle
 IDs. Headless tests cover uneven districts, occupied cars and
 sixteen-way contention.
 
-Use `--traffic-budget` with the on-foot split tests. In logs 710â€“713,
+Use `--traffic-budget` with the on-foot split tests. In logs 710–713,
 four games matched through tick 1,800 with 16 samples under packet
 pressure and 12 shared vehicle arrivals near the docks. At tick 330
 the Agency received six of nine available records and the docks six
 of seven. This run preceded the ambient request cap. Six-seat logs
-714â€“719 included the cap and matched through tick 1,140. Six samples
+714–719 included the cap and matched through tick 1,140. Six samples
 had packet contention but no ambient request reached its limit.
 
 Adding `-DocksSlot 6` to BubbleTest sends the second player to the
-sixth destination and the last player to the docks. Logs 720â€“725
+sixth destination and the last player to the docks. Logs 720–725
 matched through tick 1,140 with 12 samples under packet pressure.
 No native request exceeded its regional allowance on this route.
 
-To force the native admission limit, launch profiles aâ€“d with
+To force the native admission limit, launch profiles a–d with
 `-AutoRoom -StreetLevel -TrafficTest`. This uses an eight-car request
 budget on the local Worker. Existing vehicles are left alone. All
 four processes must use the same flag. Use `--spawn-quota 8` in the
 parity checker to compare each reduced request across the four games.
 Use `--spawn-quota 32` to require natural pressure in a standard run.
 
-Logs 726â€“729 on the reduced budget matched all 121 suppressed requests,
+Logs 726–729 on the reduced budget matched all 121 suppressed requests,
 14 samples under packet pressure, nine vehicle arrivals at the docks
 and the respawn on frame 791. All 60 comparisons matched through 1,800.
 The first suppressed request was at 310 with four active cars.
@@ -1085,7 +1106,7 @@ not an instantaneous maximum on traffic already in flight.
 python tools/mp16-check-parity.py --street-level --spawn-quota 8 --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
 ```
 
-### 2D-1 Â· Local spatial wave cutoff
+### 2D-1 · Local spatial wave cutoff
 
 TU6 checks queued one-shot effects against the local X3DAudio listener.
 At 0x822754BC, before the bank reference is taken, a valid spatial wave
@@ -1103,14 +1124,14 @@ Use `--audio` instead of `--audio-probe` to require an unforced skip.
 python tools/mp16-check-parity.py --audio-probe --street-level --npc-hits --water-entry --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
 ```
 
-Logs 742â€“745 matched through frame 1,800, including 12 vehicle arrivals,
+Logs 742–745 matched through frame 1,800, including 12 vehicle arrivals,
 four NPC hits and a respawn at frame 781. All listeners retained nearby
 waves. The host skipped the controlled 655.89 m effect and then retained
 effects at 38.49 and 68.49 m. No unforced distant skip was observed.
 The test verifies queue decisions and simulation parity. It does not
 establish audible dialogue quality or voice-pool savings under load.
 
-### 2D-2 Â· Rocket Tag ownership
+### 2D-2 · Rocket Tag ownership
 
 In a running TU6 room with verified Free-For-All and Getting Busy enabled,
 the host can toggle **Rocket Tag** in F8. The HUD names the current owner.
@@ -1122,7 +1143,7 @@ simultaneous hits and allows one second of immunity after a transfer.
 Ending the round restores the room's PvP setting. A departing owner gives
 the tag to the first remaining seat.
 
-Frame byte 11 uses bit zero for PvP and bits 1â€“5 for the one-based owner
+Frame byte 11 uses bit zero for PvP and bits 1–5 for the one-based owner
 (zero means inactive). That keeps ordinary sessions byte-compatible and
 includes tag changes in repairs, history, input hashes and recordings.
 Use the same build on every client. Older clients reject tagged frames.
@@ -1142,23 +1163,23 @@ controller links, including one during immunity. In the second round
 Agent 4 aims down and fires the starting pistol through the normal pad
 path. The DLC route regroups at 1,260 to allow a longer docks firefight.
 Its traffic differed from the route without DLC, including no observed
-vehicle water entry in logs 754â€“757.
+vehicle water entry in logs 754–757.
 
 ```powershell
 python tools/mp16-check-parity.py --tag-test --street-level --npc-hits --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
 ```
 
-Logs 770â€“773 matched Agent 4's 2.5 damage to Agent 1 at frame 1,570
+Logs 770–773 matched Agent 4's 2.5 damage to Agent 1 at frame 1,570
 and transfer at tick 1,571. The fourth log lacked the first two checksum
 samples, so this run only verifies the tag events.
 
-Logs 774â€“777 repeated the live hit at 1,570 and transfer at 1,571,
+Logs 774–777 repeated the live hit at 1,570 and transfer at 1,571,
 with all 60 comparisons matching through 1,800. All four games matched
-the 1 â†’ 4 â†’ 3 â†’ 2 controlled round, the live 1 â†’ 4 round, both PvP
+the 1 → 4 → 3 → 2 controlled round, the live 1 → 4 round, both PvP
 restores, 13 vehicle arrivals, 152 NPC hits and the respawn at 1,208.
 
 The third round starts at tick 1,800 and returns the weapons at 2,100.
-Logs 786â€“789 matched all 75 comparisons through frame 2,250. Agent 4's
+Logs 786–789 matched all 75 comparisons through frame 2,250. Agent 4's
 rocket exploded at 1,939. All four games credited the same blast damage
 to Agent 4 at 1,940, including 98.23588 to Agent 1. The tag passed to
 Agent 4 at 1,941. All four copies of each agent equipped the launcher,
@@ -1168,7 +1189,7 @@ emptied the temporary inventory and recovered their original primary.
 python tools/mp16-check-parity.py --tag-test --launchers --street-level --npc-hits --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 75 @logs
 ```
 
-### 2D-2 Â· TU6 rooftop and road standings
+### 2D-2 · TU6 rooftop and road standings
 
 In the host's F8 room panel choose a race, then travel to its start.
 Select Off to end the race or clear results before restarting the same
@@ -1200,7 +1221,7 @@ python tools/mp16-check-parity.py --race-test --seconds 120 @logs
 
 The earlier runs below used inverted course labels and eligibility.
 They tested world synchronization and standings only.
-Logs 810â€“813 matched all 35 start positions and 66 board changes.
+Logs 810–813 matched all 35 start positions and 66 board changes.
 All four Agents finished in order 4, 3, 2, 1 by tick 619. Course 33
 cleared the standings at tick 721. The four games stayed up through
 frame 1,290. The run found three failure paths during development.
@@ -1209,45 +1230,45 @@ for exhaustion. The legacy XL leaderboard reader tolerates an empty
 result. The facing check at 821C19B0 resolves the chosen tracker
 against the entire roster and skips detached trackers.
 
-**Original failure (810â€“813).** The strict command above reported
+**Original failure (810–813).** The strict command above reported
 matching standings and then failed on the traffic checksum at frame
 510. Agent hashes matched through the finish, then differed at 780.
-Logs 814â€“817 tested delaying ambient requests for 12 frames after
+Logs 814–817 tested delaying ambient requests for 12 frames after
 a jump over 180 m. The first traffic difference moved to frame 570
 and Agent differences still appeared at 780, so that change was
 removed. Keep the world checks enabled when investigating this route.
 
 The build before the traffic fixes also passed the four-seat Rocket Tag and city regression
-in logs 818â€“821. All 75 world comparisons matched through frame 2,250,
+in logs 818–821. All 75 world comparisons matched through frame 2,250,
 including the split and regroup, 13 vehicle arrivals, 152 NPC hits,
 respawn, live tag transfers at ticks 1,571 and 1,941 and weapon restore.
 
 ### Race traffic and pedestrian searches
 
-Logs 854â€“857 matched 1,838 spatial queries by center, radius and
-result count. Logging the node IDs in 858â€“861 showed different lists
+Logs 854–857 matched 1,838 spatial queries by center, radius and
+result count. Logging the node IDs in 858–861 showed different lists
 at tick 172 for identical inputs. TU6 writes search results into the
 index's shared array. In MP16 the crowd filter at 82375450 now owns
 a private result buffer until it finishes reading the IDs returned by
 82AADA80. The index and the node data remain shared.
 
-Logs 862â€“865 and 866â€“869 then matched through the course switch.
+Logs 862–865 and 866–869 then matched through the course switch.
 In both runs all guests paired host car 88 with local car 89 at the
 same spawn point. The first correction moved the wrong car 21.6 m
 at tick 1,120 and the world checksum differed at frame 1,140.
 For equal spawn distances the matcher now prefers the nearest live
 position, then matching creation ID, then the lowest local ID.
 
-With both fixes, logs 870â€“873 passed the strict 120-second run through
+With both fixes, logs 870–873 passed the strict 120-second run through
 frame 3,600. All guests paired cars 88 and 89 correctly. All 35 course
 starts, 66 leaderboard changes and 120 world samples matched.
 
 ### TU6 course types and seated driving
 
 Course 6's second gate is 358 m above sea level. The first driving
-fixture (874â€“877) exposed that the selector had the types reversed.
+fixture (874–877) exposed that the selector had the types reversed.
 TU6 function 8222F9B8 resolves bit 0 at race +504 to string 2165
-when set and 2166 when clear. Logs 882â€“885 confirmed the localized
+when set and 2166 when clear. Logs 882–885 confirmed the localized
 strings Road Race and Rooftop Race respectively. The selector, HUD
 and host now use that mapping.
 
@@ -1262,50 +1283,50 @@ Agent 3 enters a garage vehicle using the regular Y input. The test
 moves its chassis to the first three registered gates at ticks 540,
 600 and 660, then accelerates with normal input. It covers scoring,
 movement and recovery. Driving the entire course remains untested.
-Logs 882â€“885 matched all five board changes and 40 world samples.
+Logs 882–885 matched all five board changes and 40 world samples.
 Only the driver earned credit. The car reached 13.77 m/s at tick 750,
 wrecked at 900 and the driver respawned on foot at 990.
 
-**Rooftop 16 before the district merge fix.** Logs 886â€“889 matched all 70
+**Rooftop 16 before the district merge fix.** Logs 886–889 matched all 70
 standings changes through the 17-gate finish and the Road 14 reset.
 All recorded Agent hashes matched through frame 1,200. The strict test
 failed on car 66 at frame 690 for slots 3 and 4. Its first logged
 position difference was 0.001 m at tick 679. Car 74 later spawned
 with different health. Keep the full world comparison enabled.
 
-Logs 890â€“893 showed car 66 spawned identically but steered differently
-at tick 678. In 894â€“897 the first divergence was the last update of
+Logs 890–893 showed car 66 spawned identically but steered differently
+at tick 678. In 894–897 the first divergence was the last update of
 the secondary crowd view at tick 171. Once the two districts merged,
 the remote district selector returned zero and two machines kept a
 local camera in the secondary view. The hook now anchors that view to
 the host for the final pass. Unknown views are still left alone.
 
-With the host fallback alone logs 898â€“901 matched all 545 traced grid passes,
+With the host fallback alone logs 898–901 matched all 545 traced grid passes,
 27,019 cell updates and 467 vehicle motion samples. All four games
 agreed through the 17-gate finish, the Road 14 reset, 70 board changes
 and 75 seconds of strict world checks.
 
-The Road 14 release repeat (902â€“905) passed. Rooftop 16 failed again
-at 690 without tracing (906â€“909), then passed with lighter tracing
-(910â€“913). Reading the roster a second time during projection still
+The Road 14 release repeat (902–905) passed. Rooftop 16 failed again
+at 690 without tracing (906–909), then passed with lighter tracing
+(910–913). Reading the roster a second time during projection still
 allowed the job to see a different transform. The crowd hook now
 captures the two actor transforms when TU6 prepares the trackers at
 82379BA0 and uses the copies during projection at 8237A5D0. Each
 pass resets the copies. Session checks prevent reuse across rooms.
 
 Two fresh four-player rooms on the release build without tracing
-(logs 914â€“917 and 918â€“921) passed 120 seconds each through frame
+(logs 914–917 and 918–921) passed 120 seconds each through frame
 3,600. Both runs matched all 35 starts and 70 standings changes.
 Agents finished Rooftop 16 in order 4, 3, 2, 1 by tick 649 and
 reset on Road 14 at 721. All 120 host checksums were identical
 between launches. The checks cover the tracked Agents and selected
 traffic, not the entire city.
 
-The same release build passed the Road 14 repeat (922â€“925) through
+The same release build passed the Road 14 repeat (922–925) through
 frame 1,200, including all three driver credits, movement, wreck and
 on-foot recovery. The nine focused headless tests also passed.
 
-### 2E Â· Base game streaming trackers
+### 2E · Base game streaming trackers
 
 The base registration routine at 825034C8 loads the streaming manager
 at 82DE2338. Like TU6 it iterates two 160-byte records from manager
@@ -1355,11 +1376,11 @@ clients to launch MP16. The executable still gates live play to TU6.
 
 Four live games in one local Worker room matched all 60 one-second
 samples through frame 1800 on the scripted district route both before
-(logs 1002â€“1005) and after (1006â€“1009) the skill address correction.
+(logs 1002–1005) and after (1006–1009) the skill address correction.
 All 12 observer directions passed. The games agreed on 12 vehicle
 arrivals, four NPC hits on seat 2 and its respawn at frame 781.
 
-A separate four-game driving run (1010â€“1013) also matched through
+A separate four-game driving run (1010–1013) also matched through
 frame 1800, including 35 course starts, five leaderboard changes,
 seat 3's wreck at frame 900 and its return on foot at 990. This run
 uses staged gate crossings and ordinary driving input. A full road
@@ -1402,7 +1423,7 @@ asset loading or controller teardown in a live base campaign.
 
 The display test covers both an unowned character and the indirect
 controller link at +5148. The Release build, all 12 focused tests and
-461 image checks passed. Four live TU6 games (1014â€“1017) in one room
+461 image checks passed. Four live TU6 games (1014–1017) in one room
 matched through frame 1800, including all 12 observer paths, presets,
 12 vehicle arrivals, four NPC hits and the frame 781 respawn. The
 scripted district route exercised synthetic targeting probes and
@@ -1427,7 +1448,7 @@ Allocation, camera effects, observer registration and follow targets
 are supplied by the fixture. Live base play was gated at this stage.
 
 Release built successfully. All 12 focused tests and 475 image checks
-passed. In the four-game TU6 driving run (1018â€“1021), all three guest
+passed. In the four-game TU6 driving run (1018–1021), all three guest
 views matched their intended camera. All 12 observer paths passed
 through frame 1800 and the other three games observed seat 3 driving
 and exiting. All games agreed on the staged race results, wreck at
@@ -1458,7 +1479,7 @@ candidates. Virtual controller positions and alert notifications
 are supplied by the fixture.
 
 Release, 12 focused tests and 504 image checks passed. Four live TU6
-games (1022â€“1025) in one room matched through frame 2100 on all 12
+games (1022–1025) in one room matched through frame 2100 on all 12
 observer paths. They agreed on nine gang timers, three scripted alert
 owners, 12 vehicle arrivals, four hits on seat 2 and respawn at frame
 781. Seat 3 left on frame 3029. All three survivors cleared its alert
@@ -1488,7 +1509,7 @@ for open water in both builds.
 
 The Release build, 12 focused tests and 532 image checks passed.
 Four TU6 games in one local room with the eight-car request limit
-(logs 1026â€“1029) matched all 121 reduced requests, nine arrivals,
+(logs 1026–1029) matched all 121 reduced requests, nine arrivals,
 three NPC hits, two explosions at frames 700 and 701 and seat 2's
 respawn at 791. All 12 observer paths and the 60-second world
 comparison passed.
@@ -1874,3 +1895,20 @@ TU6 logs 1172 to 1175 passed with slot 3. All four copies recorded
 tracker, world, skill and observer checks passed. These tests establish
 retaliation after firing. They do not establish independent target
 acquisition.
+
+For a matched TU6 control, omit `-ProvokeTest` on all four launches.
+Logs 1176 to 1179 had 11 nearby NPCs at 450, the same landing move at
+480 and no hit on slot 3. All 24 per-second world samples through 720
+were identical to the firing run on each peer. The first difference
+between the runs appeared at 750. Within the control room all 60
+samples, skills, tracker transitions and 12 observer paths agreed.
+The `--streaming --docks-slot 3 --skills --seconds 60` check passed
+and adding `--encounter` correctly failed on missing NPC damage.
+
+With the same unprovoked TU6 route on slot 2, logs 1180 to 1183
+passed the full street and encounter checks. All four games observed
+91 NPC hits starting at 688 and respawn at 891. The 60 world samples,
+skills, tracker transitions and 12 observer paths matched. The two
+routes differ before the approach. Slot 2 had 15 nearby NPCs at 450
+while slot 3 had 11. This comparison alone cannot distinguish
+different guards or sight lines from a player selection bug.
