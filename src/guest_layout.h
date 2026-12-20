@@ -150,6 +150,7 @@ struct GuestLayout {
   uint32_t orb_pickup_vtable;
   uint32_t orb_list_vtable;
   uint32_t orbs;
+  uint32_t save_closed_return;
   uint32_t orb_return;
   uint32_t orb_supply_points;
   uint32_t orb_unset_pan;
@@ -291,6 +292,7 @@ inline constexpr GuestLayout kLayoutBase = {
     .orb_pickup_vtable = 0x820B39C8,
     .orb_list_vtable = 0x820A83C8,
     .orbs = 0x82DE3F34,
+    .save_closed_return = 0x82673ACC,
     .orb_return = 0x82313D50,
     .orb_supply_points = 0x82DE2678,
     .orb_unset_pan = 0x820722DC,
@@ -434,6 +436,7 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .orb_pickup_vtable = 0x820BAD38,
     .orb_list_vtable = 0x820AD9D8,
     .orbs = 0x82E7B3D4,
+    .save_closed_return = 0x826EFCEC,
     .orb_return = 0x82346DBC,
     .orb_supply_points = 0x82E79AD4,
     .orb_unset_pan = 0x820725DC,

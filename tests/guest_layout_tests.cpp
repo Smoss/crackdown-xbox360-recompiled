@@ -197,6 +197,7 @@ std::map<std::string, Accessor> Accessors() {
   a["orb_pickup_vtable"] = [](const GuestLayout& l) { return l.orb_pickup_vtable; };
   a["orb_list_vtable"] = [](const GuestLayout& l) { return l.orb_list_vtable; };
   a["mp16_orbs"] = [](const GuestLayout& l) { return l.orbs; };
+  a["mp16_save_closed_return"] = [](const GuestLayout& l) { return l.save_closed_return; };
   a["mp16_orb_return"] = [](const GuestLayout& l) { return l.orb_return; };
   a["orb_supply_points"] = [](const GuestLayout& l) { return l.orb_supply_points; };
   a["orb_unset_pan"] = [](const GuestLayout& l) { return l.orb_unset_pan; };

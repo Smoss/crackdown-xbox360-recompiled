@@ -45,9 +45,31 @@ inline void CheckOrbFilters(uint8_t* base, const crackdown::GuestLayout& layout)
   StoreBE32(base + kNetwork, 0, old_network);
 }
 
+constexpr auto save_coordinator = kHeap + 0xDA0000, save_flags = save_coordinator + 64;
+constexpr auto save_action = save_flags + 64, save_account = save_action + 64;
+inline unsigned save_callbacks;
+inline void CheckSaveRequest(uint8_t* base) {
+  using namespace crackdown;
+  const auto profile_flag = save_account + (kRecordVersion == 4 ? 204 : 216);
+  StoreBE32(base + save_action, 4, 99);
+  base[save_flags + 4] = base[profile_flag] = 1;
+  base[save_coordinator + 4] = 1;
+  save_callbacks = 0;
+  auto ctx = Registers(save_coordinator, 2);
+  request_game_save(ctx, base);
+  CHECK(!save_callbacks && base[save_coordinator + 4]);
+  CHECK(LoadBE32(base + save_action, 4) == 99 && base[save_flags + 4] && base[profile_flag]);
+  base[save_coordinator + 4] = 0;
+  ctx = Registers(save_coordinator, 2);
+  request_game_save(ctx, base);
+  CHECK(save_callbacks == 1 && !base[save_coordinator + 4]);
+  CHECK(LoadBE32(base + save_action, 4) == 2 && !base[save_flags + 4] && !base[profile_flag]);
+}
+
 inline void CheckPersonalRecords(uint8_t* base, const crackdown::GuestLayout& layout) {
   using namespace crackdown;
   using namespace crackdown::mp16;
+  CheckSaveRequest(base);
   CheckOrbFilters(base, layout);
   constexpr auto vt = record_actor + 1024, writer = vt + 2048, buffer = writer + 512;
   constexpr auto reader = buffer + 512, copy = reader + 512;
@@ -190,3 +212,18 @@ void crackdown_mp16_orb_walk(PPCContext& ctx) {
   RejectCollectedOrb(ctx, kRecordVersion == 4 ? ctx.r9.u32 : ctx.r30.u32);
 }
 void crackdown_mp16_orb_drive(PPCContext& ctx) { RejectCollectedOrb(ctx, ctx.r30.u32); }
+
+// Exercise the real busy check and no-write continuation without touching
+// a local account. The latter still calls the completion routine.
+REX_EXTERN(save_flag) { ctx.r3.u64 = guest_test::save_flags; }
+REX_EXTERN(save_reason) { ctx.r3.u64 = guest_test::save_action; }
+REX_EXTERN(save_user) { ctx.r3.u64 = guest_test::save_account; }
+REX_EXTERN(save_allowed) {
+  CHECK(ctx.r3.u32 == guest_test::save_account);
+  ctx.r3.u64 = 0;
+}
+REX_EXTERN(save_profile) { ctx.r3.u64 = guest_test::save_account; }
+REX_EXTERN(save_done) {
+  CHECK(ctx.r3.u32 == guest_test::save_coordinator);
+  ++guest_test::save_callbacks;
+}

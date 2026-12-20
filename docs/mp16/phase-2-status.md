@@ -1624,3 +1624,23 @@ and 272 (1064 to 1067). Seat 3 returned at 360 without a second award.
 Only those two files had the pickup and 20 agility XP. Replaying the
 route with copies of all four saves (1068 to 1071) gave no additional
 awards. All four peers agreed through frame 510 in both sessions.
+
+### Save coordination and shutdown
+
+Both games call their completion handler from the no-write path as
+well as after closing a file. The shutdown barrier accepts only the
+latter call site, with return addresses 82673ACC and 826EFCEC. The
+verifier checks the reason lookup, action store, busy byte and both
+callback paths. The two native fixtures run a busy request and then a
+mode 2 request with account saving disabled. They verify the busy
+request changed nothing and the no-write continuation cleared the
+flags and invoked completion once. These tests do not perform disk I/O.
+
+Position, vehicle, targeting and logical tick reads now select the
+running layout. The retail call table includes the original target
+lock handler. The TU6-only Rocket Tag loadout remains to be ported.
+
+After this change the four-player hidden orb run (1072 to 1075)
+matched through frame 510. Only seats 3 and 4 collected orb 793.
+Their saves recorded 10 XP in each skill and no duplicate award.
+All four file-close callbacks arrived at frame 511 before room exit.

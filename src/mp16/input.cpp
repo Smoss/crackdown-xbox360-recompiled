@@ -110,7 +110,7 @@ struct TagEquipment {
         }
       }
       Call(ctx, base, calls.restore_tag_weapons, participant);
-      const auto restored = guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment);
+      const auto restored = guest::Load32(base, body + Layout().character_primary_equipment);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "tag restore seat={} original={} empty={}", slot,
           restored == original, guest::Load32(base, participant + 20) == guest::Load32(base, participant + 24));
     }
@@ -128,7 +128,7 @@ struct TagEquipment {
     participant = storage;
     controller = owner;
     body = character;
-    original = guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment);
+    original = guest::Load32(base, body + Layout().character_primary_equipment);
     std::memset(base + storage, 0, stride);
     guest::Store32(base, storage + 4, owner);
     guest::Store32(base, storage + 20, storage + 32);
@@ -141,7 +141,7 @@ struct TagEquipment {
     equipped = guest::Plausible(weapon) && mem.Load32(weapon + 152) == profile;
     CRACKDOWN_ONLINE_EVENT("[MP16]", "tag launcher seat={} equipped={} saved={} primary={}", slot, equipped,
         (guest::Load32(base, storage + 24) - storage - 32) / 4,
-        weapon && weapon == guest::Load32(base, body + kLayoutTitleUpdate6.character_primary_equipment));
+        weapon && weapon == guest::Load32(base, body + Layout().character_primary_equipment));
     if (!equipped) {
       Restore(ctx, base, slot);
       return;
@@ -639,7 +639,7 @@ uint32_t AppliedTicks() { return applied.load(); }
 
 std::optional<Pose> SamplePose(uint8_t* base, uint32_t controller = 0) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto& layout = kLayoutTitleUpdate6;
+  const auto& layout = Layout();
   if (!controller) controller = guest::Load32(base, layout.player_controller);
   if (!guest::Plausible(controller)) return {};
   const auto link = mem.Load32(controller + 292).value_or(0);
@@ -1472,7 +1472,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
       if (cp && !preload) {
         const auto timing = guest::Load32(base, Layout().timing_object);
-        const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
+        const auto tick = lockstep::LogicalTick(base, Layout());
         guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::setup_ticks);
         applied = f.tick;
         restoring = true;
@@ -1566,7 +1566,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
       if (pose && pose->driving && gate) {
         const auto body = guest::Load32(base, controller + 292) - 32;
-        const auto car = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+        const auto car = guest::Load32(base, body + Layout().character_vehicle);
         const bool moved = StageRaceCar(ctx, base, scratch, car, *gate);
         CRACKDOWN_ONLINE_EVENT("[MP16]", "road driver tick={} slot=3 gate={} moved={} xyz={},{},{}",
             f.tick, index + 1, moved, (*gate)[0], (*gate)[1], (*gate)[2]);
@@ -1699,7 +1699,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (driver && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
           // Local fixture only. Reproduce a dead Agent still seated in a wreck.
           const auto body = guest::Load32(base, controller + 292) - 32;
-          const auto car = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+          const auto car = guest::Load32(base, body + Layout().character_vehicle);
           guest::StoreFloat(base, car + 400, 0.f);
           invoke(calls.wreck_vehicle, car, 0, 0, 0);
           guest::StoreFloat(base, body + 400, 0.f);
@@ -1890,7 +1890,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           const auto pose = SamplePose(base, controller);
           if (!pose || !pose->driving) continue;
           const auto body = guest::Load32(base, controller + 292) - 32;
-          driven = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+          driven = guest::Load32(base, body + Layout().character_vehicle);
           break;
         }
       }
@@ -2005,18 +2005,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (previous.session == wanted && previous.pvp && !roster.pvp) {
         for (auto character : roster.characters) {
           if (!character) continue;
-          const auto targeting = guest::Load32(base, character + kLayoutTitleUpdate6.character_targeting);
+          const auto targeting = guest::Load32(base, character + Layout().character_targeting);
           if (!guest::Plausible(targeting) || guest::Load32(base, targeting + 4) != character) continue;
-          const auto locked = guest::Load32(base, targeting + kLayoutTitleUpdate6.targeting_locked);
+          const auto locked = guest::Load32(base, targeting + Layout().targeting_locked);
           if (!roster.PreventLock(character, locked)) continue;
           invoke(calls.target_lock, targeting, 0);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "unlock tick={} from={} to={} cleared={}", f.tick,
               roster.Slot(character), roster.Slot(locked - 32),
-              guest::Load32(base, targeting + kLayoutTitleUpdate6.targeting_locked) == 0);
+              guest::Load32(base, targeting + Layout().targeting_locked) == 0);
         }
       }
       static uint32_t first_tick = 0;
-      const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
+      const auto tick = lockstep::LogicalTick(base, Layout());
       const auto frame = applied.load();
       if (!frame) first_tick = tick;
       if (restoring || frame == 0 || frame == 30 || frame % 300 == 0)
@@ -2563,8 +2563,8 @@ void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunc
 }
 
 void crackdown::hooks::Mp16SaveCompleted(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  // The other caller also runs when TU6 skips persistence entirely.
-  const bool closed = uint32_t(ctx.lr) == 0x826EFCEC;
+  // Both games also invoke this callback when skipping persistence.
+  const bool closed = uint32_t(ctx.lr) == Layout().save_closed_return;
   original(ctx, base);
   auto expected = mp16::LeaveSave::Serialized;
   if (closed && mp16::leave_save.compare_exchange_strong(expected, mp16::LeaveSave::Complete))

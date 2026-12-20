@@ -369,6 +369,7 @@ layout,mp16_controller_spawn,4912,5296,,,,,82503788 and 82567020 controller spaw
 layout,mp16_member_ready,405,413,,,,,8238982C and 823C99A4 remote data ready
 layout,mp16_member_data,408,416,,,,,remote buffer pointer followed by size
 data,mp16_orbs,82DE3F34,82E7B3D4,,,,,Pickup manager ordered table used by type 12
+return,mp16_save_closed_return,82673ACC,826EFCEC,38210080,38210080,,,Success callback following file close rather than no-write continuation
 return,mp16_orb_return,82313D50,82346DBC,817A0010,817D0010,,,Bank in r28 on retail and r26 on TU6 after native clear
 fn,MP16 boss presentation,,826C8618,,7D8802A6,,656,TU6 event type 2 boss introduction and death or type 4 dossier
 fn,MP16 boss killed,,824129E8,,7D8802A6,,804,TU6 cBossInfo OnKilled updates controller stats and gang state
@@ -509,8 +510,8 @@ call,MP16 provider constructor,8240D128,8245B9F8,3D60820B,3D60820B,96,96,Paired 
 call,MP16 state constructor,8240C300,8245AB60,7D8802A6,7D8802A6,104,104,Paired input instruction skeleton ratio 1.00
 call,MP16 state binding,8240CD00,8245B5F0,98A30005,98A30005,12,12,Paired input instruction skeleton ratio 1.00
 call,MP16 apply pad,82412638,82461318,7D8802A6,7D8802A6,332,332,Paired input instruction skeleton ratio 1.00
-call,MP16 save manager,,827167A8,,7D8802A6,,260,TU6 save coordinator with busy byte at +4
-fn,MP16 request save,,826EEFA8,,7D8802A6,,380,TU6 mode 2 campaign autosave
-call,MP16 save reason,,827120A8,,7D8802A6,,196,TU6 pending save action
-call,MP16 skip save,,826EF378,,7D8802A6,,72,TU6 no-write continuation for retired campaigns
-fn,MP16 save completed,,826EF498,,7D8802A6,,532,TU6 success callback after asynchronous close
+call,MP16 save manager,82691308,827167A8,7D8802A6,7D8802A6,248,260,save coordinator with busy byte at +4; ratio 0.90
+fn,MP16 request save,82672DD8,826EEFA8,7D8802A6,7D8802A6,352,380,mode 2 campaign autosave; ratio 0.94
+call,MP16 save reason,826906E0,827120A8,7D8802A6,7D8802A6,168,196,pending save action; ratio 0.81
+call,MP16 skip save,82673178,826EF378,7D8802A6,7D8802A6,84,76,no-write continuation for retired campaigns; ratio 0.95
+fn,MP16 save completed,826732A0,826EF498,7D8802A6,7D8802A6,516,532,success callback after asynchronous close; ratio 0.92

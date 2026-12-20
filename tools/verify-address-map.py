@@ -235,6 +235,12 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'save close': returns_to('save_closed_return', 'save completed'),
+        'save busy': word('request save', 5) == 0x897F0004,
+        'save reason': calls('request save', 11, 'save reason'),
+        'save action': word('request save', 13) == 0x93C30004,
+        'skip path': calls('request save', 20 if column == 'tu0' else 23, 'skip save'),
+        'skip callback': calls('skip save', 14 if column == 'tu0' else 12, 'save completed'),
         'pickup effect': returns_to('orb_return', 'orb collected'),
         'supply unlock': returns_to('supply_unlock_return', 'unlock supply point'),
         'supply owner': image.word(int(records['mp16_supply_unlock_return'][column], 16) - 84) == 0x7C9C2378,

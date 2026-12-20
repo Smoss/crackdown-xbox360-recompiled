@@ -126,6 +126,14 @@ run make_button sub_8240B0B0
 host allocate_action sub_82381650
 run save_agent_skills sub_82504128
 run get_agent_skills sub_822989B8
+run request_game_save sub_82672DD8
+run skip_game_save sub_82673178
+host save_flag sub_8254F138
+host save_reason sub_826906E0
+host save_user sub_823C65A0
+host save_allowed sub_82418938
+host save_profile sub_8268D880
+host save_done sub_826732A0
 run orb_walk sub_824EF6F8
 run orb_drive sub_824EF588
 host orb_cell sub_824EFA08
