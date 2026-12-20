@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <mutex>
+#include <limits>
 #include <set>
 #include "lockstep16/engine.h"
 
@@ -140,6 +141,96 @@ struct WorldFrame {
   }
 };
 static_assert(23 + WorldFrame::kCars*97 + WorldFrame::kBlasts*28 <= 1400);
+
+using TrafficRequest = std::array<uint8_t, 3>;
+
+// TU6 subtracts existing vehicles from 32 at 82579114. Limit only
+// ambient requests. Never evict a car or grow the native request.
+inline TrafficRequest LimitTraffic(TrafficRequest wanted, uint16_t leaders, int slot, unsigned active, unsigned budget = 32) {
+  const unsigned n = std::popcount(leaders);
+  if (n < 2 || !(leaders & Bit(slot))) return wanted;
+  const unsigned rank = std::popcount(unsigned(leaders & (Bit(slot)-1)));
+  const unsigned share = budget/n + unsigned(rank < budget%n);
+  const unsigned room = share > active ? share-active : 0;
+  unsigned sum = wanted[0]+wanted[1]+wanted[2];
+  while (sum > room) {
+    --*std::max_element(wanted.begin(), wanted.end());
+    --sum;
+  }
+  return wanted;
+}
+
+// The packet has room for 12 cars. Give occupied cars first claim,
+// then distribute remaining places across the least served regions.
+struct TrafficSelection {
+  struct Candidate {
+    Car car;
+    unsigned region;
+    float score;
+    bool occupied;
+  };
+  std::array<Point, kSeats> centers{};
+  uint16_t leaders = 0;
+  std::array<unsigned, kSeats> available{}, selected{};
+  std::vector<Candidate> candidates;
+
+  unsigned Region(const Point& position) const {
+    unsigned region = 0;
+    float nearest = std::numeric_limits<float>::infinity();
+    for (unsigned i = 0; i < kSeats; ++i) {
+      if (!(leaders & Bit(i+1))) continue;
+      const auto distance = Distance(position, centers[i]);
+      if (distance < nearest) {
+        region = i;
+        nearest = distance;
+      }
+    }
+    return region;
+  }
+
+  void Add(const Car& car, bool occupied, uint32_t target) {
+    if (!leaders) return;
+    const auto region = Region(car.position);
+    const auto nearest = Distance(car.position, centers[region]);
+    ++available[region];
+    const float score = nearest - (Distance(car.velocity,{}) > .1f ? 200.f : 0.f)
+                                - (car.id == target ? 100.f : 0.f);
+    candidates.push_back({car, region, score, occupied});
+  }
+
+  void Fill(WorldFrame& packet) {
+    // Rotate the first choice when there are more drivers or districts
+    // than packet slots. Use stable host IDs to break distance ties.
+    const auto drivers = std::count_if(candidates.begin(), candidates.end(),
+                                      [](const Candidate& c) { return c.occupied; });
+    if (drivers > int(WorldFrame::kCars)) {
+      std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.occupied != b.occupied ? a.occupied : a.car.id < b.car.id;
+      });
+      for (size_t i = 0; i < WorldFrame::kCars; ++i) {
+        const auto& c = candidates[(packet.frame + i) % drivers];
+        packet.cars.push_back(c.car);
+        ++selected[c.region];
+      }
+      return;
+    }
+    const bool rotate = std::popcount(leaders) > int(WorldFrame::kCars);
+    auto earlier = [&](const Candidate& a, const Candidate& b) {
+      if (a.occupied != b.occupied) return a.occupied;
+      if (selected[a.region] != selected[b.region]) return selected[a.region] < selected[b.region];
+      if (rotate && a.region != b.region)
+        return (a.region + packet.frame) % kSeats < (b.region + packet.frame) % kSeats;
+      return a.score != b.score ? a.score < b.score : a.car.id < b.car.id;
+    };
+    while (!candidates.empty() && packet.cars.size() < WorldFrame::kCars) {
+      auto it = std::min_element(candidates.begin(), candidates.end(), earlier);
+      ++selected[it->region];
+      packet.cars.push_back(it->car);
+      *it = candidates.back();
+      candidates.pop_back();
+    }
+  }
+};
 
 // Only value snapshots cross threads. The render thread owns transport.
 // Retain future packets while slower clients complete their camera setup.

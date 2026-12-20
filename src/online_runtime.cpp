@@ -240,6 +240,7 @@ bool Mp16TunnelTest() {
 int Mp16DocksSlot() {
   static const auto seat = EnvironmentValue("CRACKDOWN_MP16_DOCKS_SLOT");
   if (!Mp16StreetTest()) return 2;
+  if (seat == "6" && Mp16BubbleTest()) return 6;
   return seat == "4" ? 4 : seat == "3" ? 3 : 2;
 }
 
@@ -261,6 +262,11 @@ bool Mp16LeaveTest() {
 bool Mp16SupplyTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SUPPLY_TEST") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16TrafficTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TRAFFIC_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
 }
 
 bool Mp16BubbleTest() {

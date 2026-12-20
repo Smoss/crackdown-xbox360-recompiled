@@ -132,6 +132,60 @@ void TestCombat() {
   CHECK(!roster.Friendly(100,900));
 }
 
+void TestTraffic() {
+  const TrafficRequest request{4,3,2};
+  CHECK(LimitTraffic(request,1,1,32) == request);
+  CHECK(LimitTraffic(request,5,2,32) == request);
+  CHECK(LimitTraffic(request,5,3,16) == TrafficRequest{});
+  const uint16_t sparse = Bit(1) | Bit(3) | Bit(16);
+  CHECK((LimitTraffic(request,sparse,1,5) == TrafficRequest{2,2,2}));
+  CHECK((LimitTraffic(request,sparse,16,5) == TrafficRequest{1,2,2}));
+  CHECK((LimitTraffic({0,255,0},sparse,3,8) == TrafficRequest{0,3,0}));
+  for (int n = 2; n <= kSeats; ++n) {
+    unsigned total = 0;
+    const uint16_t mask = uint16_t((1u << n)-1);
+    for (int s = 1; s <= n; ++s) {
+      const auto allowed = LimitTraffic({10,10,10},mask,s,1);
+      total += 1 + allowed[0]+allowed[1]+allowed[2];
+    }
+    CHECK(total == 32);
+  }
+  TrafficSelection input;
+  input.leaders = Bit(1) | Bit(6) | Bit(16);
+  input.centers[5] = {500,0,0};
+  input.centers[15] = {1000,0,0};
+  for (unsigned i = 1; i <= 25; ++i) {
+    Car car;
+    car.id = i;
+    car.position = {float(i + (i <= 12 ? 0 : i <= 24 ? 500 : 1000)),0,0};
+    input.Add(car, i == 12, 0);
+  }
+  WorldFrame packet;
+  input.Fill(packet);
+  CHECK(packet.cars.size() == 12 && packet.cars[0].id == 12);
+  CHECK(input.selected[15] == 1 && input.selected[0] == 6 && input.selected[5] == 5);
+  for (bool drivers : {false,true}) {
+    std::set<unsigned> seen;
+    for (uint32_t frame = 23000; frame < 23016; ++frame) {
+      TrafficSelection all;
+      all.leaders = 65535;
+      WorldFrame batch;
+      batch.frame = frame;
+      for (unsigned i = 0; i < 16; ++i) all.centers[i] = {float(i*500),0,0};
+      for (unsigned i = 0; i < 16; ++i) {
+        Car car;
+        car.id = 100 + 37*i;
+        car.position = all.centers[i];
+        all.Add(car,drivers,0);
+      }
+      all.Fill(batch);
+      CHECK(batch.cars.size() == 12);
+      for (const auto& car : batch.cars) seen.insert(car.id);
+    }
+    CHECK(seen.size() == 16);
+  }
+}
+
 void TestWorld() {
   WorldFrame frame;
   frame.frame = 90;
@@ -980,6 +1034,7 @@ void Corruption() {
 int main() {
   TestCombat();
   TestAgentDistances();
+  TestTraffic();
   TestWorld();
   TestLobby();
   TestOrbPages();

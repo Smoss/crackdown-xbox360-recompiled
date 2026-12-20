@@ -23,6 +23,7 @@ struct Simulation {
   uint32_t batch = 0, next_blast = 0;
   int slot = 0;
   bool replay = false;
+  std::array<unsigned, kSeats> active{};
   std::map<uint32_t, Vehicle> vehicles;
   std::deque<Blast> blasts;
 };
@@ -364,7 +365,9 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   }
 }
 
-void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven, const AgentObjects& agents) {
+void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
+             TrafficSelection& traffic, const AgentObjects& agents,
+             const std::array<uint32_t,kSeats>& occupied) {
   const auto controller = Load32(base,Layout().player_controller);
   if (!Plausible(controller)) return;
   const auto link = Load32(base,controller+292);
@@ -374,15 +377,23 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven, 
   if (int request = world.test.exchange(0)) Test(ctx,base,scratch,request,player,driven);
   WorldFrame packet;
   packet.frame = sim.frame;
+  if (!traffic.leaders) {
+    traffic.leaders = 1;
+    traffic.centers[0] = player;
+  }
+  traffic.candidates.reserve(sim.vehicles.size());
   for (auto& [key,v] : sim.vehicles)
-    if (ReadVehicle(base,v)) packet.cars.push_back(v.state);
-  // Moving cars and new wrecks take priority over parked traffic.
-  auto priority = [&](const Car& c) {
-    return Distance(c.position,player) - (Distance(c.velocity,{}) > .1f ? 200.f : 0.f)
-           - (c.id == sim.target ? 100.f : 0.f);
-  };
-  std::sort(packet.cars.begin(),packet.cars.end(),[&](auto& a,auto& b){return priority(a)<priority(b);});
-  if (packet.cars.size() > WorldFrame::kCars) packet.cars.resize(WorldFrame::kCars);
+    if (ReadVehicle(base,v))
+      traffic.Add(v.state, std::find(occupied.begin(),occupied.end(),key) != occupied.end(), sim.target);
+  traffic.Fill(packet);
+  if (Mp16StreamingTest() && sim.frame % 30 == 0) {
+    std::string counts;
+    for (int i = 0; i < kSeats; ++i)
+      if (traffic.leaders & Bit(i+1))
+        counts += std::format(" {}={}/{}", i+1, traffic.selected[i], traffic.available[i]);
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "traffic frame={} leaders={} selected={}{}",
+        sim.frame, traffic.leaders, packet.cars.size(), counts);
+  }
   Checksum(ctx,base,packet,true,agents);
   for (auto& c : packet.cars)
     if (sim.frame % 30 == 0 || Distance(c.velocity,{}) > .2f)
@@ -410,7 +421,11 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven, 
 
 void ResetWorld() { sim = {}; }
 
-void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, const AgentObjects& agents) {
+unsigned ActiveTraffic(uint32_t session, int slot) {
+  return session == sim.session && Bit(slot) ? sim.active[slot-1] : 0;
+}
+
+void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents) {
   if (sim.session != session) {
     ResetWorld();
     sim.session = session;
@@ -420,7 +435,28 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   std::erase_if(sim.vehicles, [frame](const auto& item){ return frame - item.second.seen > 3; });
   if (frame % 150 == 0)
     CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} frame={} vehicles={}",slot,frame,sim.vehicles.size());
-  if (slot == 1 && !Mp16ReplayTest() && !catching_up) Publish(ctx,base,scratch,driven,agents);
+  TrafficSelection traffic;
+  std::array<uint32_t, kSeats> occupied{};
+  const auto mem = CheckedMemory::ForGuestThread();
+  for (int i = 0; i < kSeats; ++i) {
+    const auto body = agents[i];
+    if (!Plausible(body)) continue;
+    occupied[i] = mem.Load32(body + Layout().character_vehicle).value_or(0);
+    if (!(leaders & Bit(i+1)) || !mem.Readable(body + kCharacterPositionOffset, 12)) continue;
+    const auto center = ReadPoint(base, body + kCharacterPositionOffset);
+    if (!Bounded(center)) continue;
+    traffic.centers[i] = center;
+    traffic.leaders |= Bit(i+1);
+  }
+  // Snapshot once per simulation tick so all ambient requests in this
+  // tick see the same completed vehicle pass, including on replay.
+  sim.active = {};
+  if (traffic.leaders) {
+    for (const auto& [key, vehicle] : sim.vehicles)
+      ++sim.active[traffic.Region(vehicle.state.position)];
+  }
+  if (slot == 1 && !Mp16ReplayTest() && !catching_up)
+    Publish(ctx,base,scratch,driven,traffic,agents,occupied);
   else if (auto packet = world.Take(frame)) {
     Checksum(ctx,base,*packet,false,agents);
     Apply(ctx,base,scratch,*packet);

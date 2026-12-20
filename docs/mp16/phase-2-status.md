@@ -840,7 +840,7 @@ The 18-entry TU6 crowd recycler now gives each active region an
 equal share when the list is full. It reclaims eligible entries
 from the largest region over its share first, preferring greater
 distance within that group. Unused places remain available to
-other regions. Vehicle allocation and audio culling remain separate work.
+other regions. Audio culling remains open.
 
 Use `--crowd-quota` in place of `--bubbles` to include a full-list
 test. Logs 704–709 matched through frame 1,140. With six leaders the
@@ -852,3 +852,53 @@ the city. It verifies selection but does not demonstrate a natural
 recycle under load. District preparation, traffic and population
 visited every leader and the rotating crowd source covered seats 2–6.
 The sampled six-region peak was 537.52 MiB in this run.
+
+### 2D — traffic requests and physical vehicle updates
+
+The call to 82579350 handles three ambient vehicle counts in r5–r7.
+82579114 subtracts existing vehicles from 32. MP16 divides that
+allowance between active streaming leaders in slot order, assigning
+one extra place to each of the first leaders until the remainder
+is exhausted. Each simulation tick snapshots observed vehicles by
+nearest leader. The hook reduces the largest pending count first if
+the requested total exceeds the region's remaining share. This does
+not remove existing cars or cap player-created vehicles. It limits
+requests based on observed bodies, not all pending allocations.
+
+Independently, a world packet has space for 12 vehicle records.
+Occupied vehicles take precedence, then places go to regions with
+the fewest selected cars. Empty shares flow to other districts.
+Above twelve occupied cars the host cycles through sorted vehicle
+IDs. Headless tests cover uneven districts, occupied cars and
+sixteen-way contention.
+
+Use `--traffic-budget` with the on-foot split tests. In logs 710–713,
+four games matched through tick 1,800 with 16 samples under packet
+pressure and 12 shared vehicle arrivals near the docks. At tick 330
+the Agency received six of nine available records and the docks six
+of seven. This run preceded the ambient request cap. Six-seat logs
+714–719 included the cap and matched through tick 1,140. Six samples
+had packet contention but no ambient request reached its limit.
+
+Adding `-DocksSlot 6` to BubbleTest sends the second player to the
+sixth destination and the last player to the docks. Logs 720–725
+matched through tick 1,140 with 12 samples under packet pressure.
+No native request exceeded its regional allowance on this route.
+
+To force the native admission limit, launch profiles a–d with
+`-AutoRoom -StreetLevel -TrafficTest`. This uses an eight-car request
+budget on the local Worker. Existing vehicles are left alone. All
+four processes must use the same flag. Use `--spawn-quota 8` in the
+parity checker to compare each reduced request across the four games.
+Use `--spawn-quota 32` to require natural pressure in a standard run.
+
+Logs 726–729 on the reduced budget matched all 121 suppressed requests,
+14 samples under packet pressure, nine vehicle arrivals at the docks
+and the respawn on frame 791. All 60 comparisons matched through 1,800.
+The first suppressed request was at 310 with four active cars.
+By 450 the docks had six active cars. This is an admission limit,
+not an instantaneous maximum on traffic already in flight.
+
+```powershell
+python tools/mp16-check-parity.py --street-level --spawn-quota 8 --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
+```

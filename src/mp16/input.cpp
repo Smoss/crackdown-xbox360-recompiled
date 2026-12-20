@@ -1313,7 +1313,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
         const int route = s == docks ? 2 : s == 2 ? docks : s;
-        if ((driver || tunnel) ? s != 3 : (!returning && route != 1 + int(f.tick / interval))) continue;
+        // In the six-seat pressure run, load the busy docks last.
+        const int order = profiling ? s : route;
+        if ((driver || tunnel) ? s != 3 : (!returning && order != 1 + int(f.tick / interval))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
         auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
@@ -1640,7 +1642,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                                current_slot, frame, tick, tick - first_tick, f.tick);
       // The first 64 bytes hold the immutable launch transform. Havok
       // movement and blast replay need a separate aligned workspace.
-      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.characters);
+      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.leaders, roster.characters);
     }
     pool.Apply(base, f, [&](auto... args) { invoke(calls.apply_pad, args...); });
     std::lock_guard lock(mutex);
@@ -1847,6 +1849,33 @@ void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFu
     };
     if (!loaded(ctx.r9.u32)) ctx.r5.u64 = 0;
     if (!loaded(ctx.r10.u32)) ctx.r7.u64 = 0;
+    // r9 points at the active district tracker. Its real ID survives
+    // the temporary remap of the native count and density banks.
+    const auto roster = mp16::combat.load();
+    if (mp16::fixed_step && std::popcount(roster.leaders) > 1) {
+      const auto mem = guest::CheckedMemory::ForGuestThread();
+      for (int s = 1; s <= mp16::kSeats; ++s) {
+        if (!(roster.leaders & mp16::Bit(s)) || !roster.controllers[s-1] ||
+            mem.Load32(roster.controllers[s-1]+5280).value_or(0) != ctx.r9.u32) continue;
+        const auto active = mp16::ActiveTraffic(roster.session, s);
+        const mp16::TrafficRequest wanted{ctx.r5.u8, ctx.r6.u8, ctx.r7.u8};
+        const unsigned budget = Mp16TrafficTest() ? 8 : 32;
+        const auto allowed = mp16::LimitTraffic(wanted, roster.leaders, s, active, budget);
+        if (allowed != wanted) {
+          ctx.r5.u64 = allowed[0];
+          ctx.r6.u64 = allowed[1];
+          ctx.r7.u64 = allowed[2];
+          if (Mp16StreamingTest()) {
+            static LogBudget caps(1200, 10);
+            WriteOnlineLog(caps, "[WORLD]", std::format(
+                "traffic cap tick={} slot={} leaders={} active={} budget={} requested={} allowed={}",
+                mp16::AppliedTicks(), s, roster.leaders, active, budget, wanted[0]+wanted[1]+wanted[2],
+                allowed[0]+allowed[1]+allowed[2]), OnlineLogKind::kDetail);
+          }
+        }
+        break;
+      }
+    }
   }
   original(ctx, base);
 }

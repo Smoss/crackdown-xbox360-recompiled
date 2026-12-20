@@ -131,6 +131,54 @@ def check_departure(paths, runs, drop, earliest, stop=None, duration=10):
     return frame
 
 
+def check_traffic(paths, runs, end, spawn_budget):
+    """Use on the on-foot split route. Occupied cars can override equal packet shares."""
+    capped = None
+    pressure = 0
+    for path, run in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        if spawn_budget:
+            rows = []
+            for entry in re.findall(r"traffic cap tick=(\d+) slot=(\d+) leaders=(\d+) active=(\d+) budget=(\d+) requested=(\d+) allowed=(\d+)", log):
+                t, s, leaders, active, budget, wanted, allowed = map(int, entry)
+                if t > end:
+                    continue
+                seats = [i for i in range(1,17) if leaders & (1 << (i-1))]
+                if budget != spawn_budget or len(seats) < 2 or s not in seats:
+                    raise ValueError(f"{path}: invalid spawn leader {entry}")
+                share, extra = divmod(budget, len(seats))
+                if allowed >= wanted or allowed != max(0, share + (seats.index(s) < extra) - active):
+                    raise ValueError(f"{path}: wrong spawn allocation {entry}")
+                rows.append(entry)
+            if not rows or (capped is not None and rows != capped):
+                raise ValueError(f"{path}: absent or inconsistent spawn limits")
+            capped = rows
+        if run[0] != 1:
+            continue
+        seen = set()
+        for tick, mask, count, rest in re.findall(r"traffic frame=(\d+) leaders=(\d+) selected=(\d+)((?: \d+=\d+/\d+)+)", log):
+            t, mask, count = int(tick), int(mask), int(count)
+            if not 30 <= t <= end:
+                continue
+            regions = [(int(s),int(sent),int(have)) for s,sent,have in re.findall(r"(\d+)=(\d+)/(\d+)",rest)]
+            if t in seen or sum(1 << (s-1) for s,_,_ in regions) != mask:
+                raise ValueError(f"{path}: invalid leader set at {t}")
+            seen.add(t)
+            total = sum(have for _,_,have in regions)
+            if count != min(total,12) or sum(sent for _,sent,_ in regions) != count:
+                raise ValueError(f"{path}: incorrect packet size at {t}")
+            largest = max(sent for _,sent,_ in regions)
+            if any(sent > have or (sent < have and sent+1 < largest) for _,sent,have in regions):
+                raise ValueError(f"{path}: uneven allocations at {t}: {regions}")
+            if total > count and sum(have > 0 for _,_,have in regions) > 1:
+                pressure += 1
+        if seen != set(range(30,end+1,30)) or not pressure:
+            raise ValueError(f"{path}: missing traffic samples or no contention")
+    print(f"Shared packet capacity across districts under pressure on {pressure} samples.")
+    if capped:
+        print(f"All games matched {len(capped)} ambient spawn limits.")
+
+
 def check_bubbles(paths, end, quota):
     """Check active trackers every second and memory samples every ten ticks."""
     reference = None
@@ -1089,6 +1137,8 @@ def main():
                         help="minimum time to verify after the final departure (at least 10 seconds)")
     parser.add_argument("--targeting", action="store_true", help="require a held player lock across PvP disable")
     parser.add_argument("--mixed-routes", action="store_true", help="require both relay and direct links at launch")
+    parser.add_argument("--traffic-budget", action="store_true", help="verify on-foot traffic packet shares")
+    parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
@@ -1148,6 +1198,8 @@ def main():
                 raise ValueError("recorded input did not reproduce host movement at tick 150")
             print(f"Replay reproduced host movement from {initial[1]} to {actual[1]}.")
         print(f"Replay matched all {end//30} samples, spawn times and input hash {hashes[0]}.")
+    if args.traffic_budget or args.spawn_quota:
+        check_traffic(args.logs, runs, end, args.spawn_quota)
     if args.bubbles or args.crowd_quota:
         if slots != set(range(1, 7)) or end < 1140:
             parser.error("BubbleTest requires seats 1-6 and at least 38 seconds")
