@@ -609,15 +609,15 @@ void TestSkillsManifest() {
   }
 }
 
-CampaignWorld TestWorldRecords() {
+CampaignWorld TestWorldRecords(CampaignFormat format = {}) {
   CampaignWorld world;
-  constexpr size_t lengths[]{2, 150, 8, 399, 2, 1};
+  const size_t lengths[]{2, 150, 8, format.version == 4 ? 378u : 399u, 2, 1};
   for (size_t i = 0; i < world.types.size(); ++i) {
     auto pos = world.records.size();
     world.records.resize(pos + kRecordHeader + lengths[i]);
     auto header = world.records.data() + pos;
     crackdown::StoreBE32(header, 0, 0x4352414B);
-    crackdown::StoreBE32(header, 4, 6);
+    crackdown::StoreBE32(header, 4, format.version);
     crackdown::StoreBE32(header, 8, world.types[i]);
     crackdown::StoreBE32(header, 16, uint32_t(lengths[i]));
     // First Blood. TU6 saves both flags for boss zero and a separate
@@ -626,7 +626,7 @@ CampaignWorld TestWorldRecords() {
     if (world.types[i] == 19) header[15] = header[20] = 1;
   }
   world.records[15] = world.records[20] = 1;
-  CHECK(world.Valid() && world.records.size() == 682);
+  CHECK(world.Valid(format) && world.records.size() == format.WorldBytes());
   return world;
 }
 
@@ -641,6 +641,18 @@ void TestReplay() {
   for (int i = 0; i < kSeats; ++i) full.agents[i] = Pose{float(i), 4, -3, 99, false, 900, 1.25f};
   const auto encoded = full.Encode();
   const auto restored = jip::Checkpoint::Decode(encoded);
+  auto retail = full;
+  retail.resume.format = {4};
+  CHECK(!retail.Valid());
+  retail.resume.campaign = TestWorldRecords({4});
+  retail.resume.campaign.supplies = start.campaign.supplies;
+  const auto original = retail.Encode();
+  const auto decoded = jip::Checkpoint::Decode(original, {4});
+  CHECK(decoded && decoded->resume == retail.resume && decoded->Encode() == original);
+  CHECK(!jip::Checkpoint::Decode(encoded, {4}) && !jip::Checkpoint::Decode(original));
+  retail.resume.campaign.records.clear();
+  CHECK(!ReplayStart::Decode(retail.resume.Encode()));
+  CHECK(ReplayStart::Decode(retail.resume.Encode(), {4}) == retail.resume);
   CHECK(restored && restored->resume == start && restored->Encode() == encoded);
   CHECK(restored && restored->agents[15] && restored->agents[15]->x == 15);
   Frame boundary{full.tick, start.settings.mask, start.settings.pvp, start.settings.bubbles, full.hash};
@@ -909,6 +921,31 @@ void TestCampaignWorld() {
   Bytes bosses(399);
   bosses[378] = 2;
   CHECK(!CampaignWorld::ValidRecord(15, bosses));
+
+  constexpr CampaignFormat retail{4};
+  const auto original = TestWorldRecords(retail);
+  CHECK(original.records.size() == 661 && !original.Valid() && !world.Valid(retail));
+  CHECK(!original.Valid({5}) && !CampaignWorld{}.ForGuest({}, {5}));
+  CHECK(!original.ForGuest(local, retail) && !original.ForGuest({}));
+  auto personal = local;
+  crackdown::StoreBE32(personal.data(), 4, 4);
+  CHECK(!original.ForGuest(personal, retail));
+  crackdown::StoreBE32(personal.data() + personal.size() - kRecordHeader, 4, 4);
+  auto combined = original.ForGuest(personal, retail);
+  CHECK(combined && CampaignWorld::Read(*combined, retail) == original);
+  CHECK(!CampaignWorld::Read(*combined) && !world.ForGuest(*combined));
+  CHECK(!StageSkills(*combined, saved));
+  CHECK(StageSkills(*combined, saved, retail) && saved == skills);
+  CHECK(combined == original.ForGuest({}, retail));
+  CHECK(!CampaignWorld::ValidRecord(15, Bytes(399), retail));
+  CHECK(!CampaignWorld::ValidRecord(15, Bytes(378)));
+  Armory catalog{retail};
+  catalog.data[18] = 1;
+  catalog.data[19] = 0xff;  // First equipment byte, outside the unlocks.
+  CHECK(catalog.Unlocks()[2] == 4);
+  CHECK(Armory::Valid(catalog.Payload(), retail) && !Armory::Valid(catalog.Payload()));
+  CHECK(!Armory::Valid(catalog.data, retail));
+  CHECK(!UpdateGuestWeapons(local, catalog));
 }
 
 void TestSupplies() {
@@ -984,6 +1021,18 @@ void TestOrbPages() {
 }
 
 void TestLobby() {
+  for (bool fresh : {false, true}) {
+    Lobby retail(1, {4}), guest(2, {4}), other(2);
+    for (auto* p : {&retail, &guest, &other}) {
+      p->Roster(3);
+      p->Select(0, true);
+    }
+    CHECK(retail.Receive(2, guest.Announcement()));
+    CHECK(!retail.Launch(1, 2, TestWorldRecords()));
+    CHECK(retail.Launch(1, 2, fresh ? CampaignWorld{} : TestWorldRecords({4})));
+    CHECK(!other.Receive(1, retail.Announcement()) && !other.locked());
+    CHECK(guest.Receive(1, retail.Announcement()) && guest.campaign() == retail.campaign());
+  }
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);
   CHECK(!host.Receive(2, {3, 8, 1}));

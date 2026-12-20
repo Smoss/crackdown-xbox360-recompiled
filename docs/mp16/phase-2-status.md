@@ -1585,3 +1585,26 @@ to 1059) added the host's 682 world bytes to each 5506-byte guest save
 in memory. All four agreed on both supply unlocks, independent respawns
 and distinct skill levels and XP through 60 seconds. All 12 observer
 paths passed. These runs used one local Worker and one room per run.
+
+### Campaign and replay formats
+
+The selected executable determines the expected save version. Retail
+version 4 uses a 378-byte type 15 boss record and a 19-entry catalog
+with a 112-byte stride. TU6 version 6 adds 21 boss flags and has 24
+entries with an 88-byte stride. Both native boss writers and both
+weapon writers ran against fixture data. Weapon records matched the
+multiplayer writer byte for byte, including all three equipped slots.
+The six-record retail world size of 661 bytes is still a prediction
+until verified on a live retail save. TU6 uses 682 bytes.
+
+The lobby opening and replay manifest distinguish builds even for
+empty worlds. TU6 retains opening type 10 and manifest version 1.
+Retail uses opening type 12 and manifest version 2. Tests reject
+mixed saves, lobby openings, replays and checkpoints. The address
+verifier checked 633 entries, including the six writer slots for both
+games. Retail multiplayer remains disabled.
+
+TU6 logs 1060 to 1063 matched through frame 510. All four launch
+manifests and sandbox files matched the distinct weapon unlocks and
+equipment. The host began shutdown at tick 424 and had received all
+three guest confirmations by tick 515.

@@ -8,6 +8,7 @@
 #include <fstream>
 #include "mp16/slot_color.h"
 
+#include "guest_layout.h"
 #include "main_menu_quit.h"
 #include "mp16/lobby.h"
 #include "mp16/combat.h"
@@ -62,7 +63,7 @@ struct Recorder {
     out.open(Mp16ReplayPath(), std::ios::binary);
     Bytes length(4);
     StoreBE32(length.data(), 0, limit);
-    ReplayStart start{lobby.settings, lobby.campaign(), lobby.Orbs()};
+    ReplayStart start{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}};
     if (!WriteRecord(out, start.Encode()) || !WriteRecord(out, length)) Stop(false);
   }
   void Input(const Frame& f) {
@@ -295,7 +296,7 @@ struct Session {
                 admission = *a;
             }
           } else if (from == 1 && slot > 1 && !engine && !lobby.locked() && (lobby.ready & Bit(slot))) {
-            receiver.Receive(tag, std::move(d.data));
+            receiver.Receive(tag, std::move(d.data), {Layout().campaign_version});
             if (receiver.start && (!receiver.start->settings.late_join ||
                 !jip::LaunchRoster::Eligible(party.slots, receiver.start->settings.mask, slot)))
               return FailJoin("roster");
@@ -357,7 +358,7 @@ struct Session {
         if (slot == 1) {
           recorder.Begin(lobby);
           if (lobby.settings.late_join) {
-            history.emplace(ReplayStart{lobby.settings, lobby.campaign(), lobby.Orbs()});
+            history.emplace(ReplayStart{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}});
             launch_roster.initial = lobby.settings.mask;
             for (const auto& m : party.members)
               if (Bit(m.slot)) launch_roster.players[m.slot-1] = m.player;
@@ -559,9 +560,9 @@ struct ReplayTest {
       }
       file.open(Mp16ReplayPath(), std::ios::binary);
       const auto header = ReadRecord(file);
-      checkpoint = jip::Checkpoint::Decode(header);
+      checkpoint = jip::Checkpoint::Decode(header, {Layout().campaign_version});
       if (checkpoint) start = checkpoint->resume;
-      else start = ReplayStart::Decode(header);
+      else start = ReplayStart::Decode(header, {Layout().campaign_version});
       const auto length = ReadRecord(file);
       if (!start || length.size() != (checkpoint ? 5 : 4)) return Finish("invalid-header");
       if (checkpoint) {
@@ -700,7 +701,7 @@ std::optional<CampaignWorld> HostCampaign() {
   std::ifstream file(path, std::ios::binary);
   Bytes bytes(size);
   if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) || file.peek() != EOF) return {};
-  return CampaignWorld::Read(bytes);
+  return CampaignWorld::Read(bytes, {Layout().campaign_version});
 }
 
 void Launch(Session& state, int slots) {
@@ -833,7 +834,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     ImGui::PopID();
   }
   if (state.unreadable_campaign || campaign_error)
-    ImGui::TextUnformatted("Unable to load TU6 campaign records. Leave the room and check your save.");
+    ImGui::TextUnformatted("Unable to load campaign records. Leave the room and check your save.");
   if (state.receiver.start && !state.engine) {
     if (state.failed) ImGui::TextUnformatted("Replay failed. Leave the room to retry.");
     else ImGui::Text("Catching up from launch... %u frames verified", state.checked);
@@ -971,7 +972,7 @@ void DrawLobby() {
       state = {};
       state.match = party->match;
       state.slot = slot;
-      state.lobby = Lobby(slot);
+      state.lobby = Lobby(slot, {Layout().campaign_version});
       state.tag_available = Mp16TagAvailable();
     }
     if (state.engine && awaiting_respawn && respawn_ticks) {

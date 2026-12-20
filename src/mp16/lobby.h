@@ -41,7 +41,7 @@ struct RoomSave {
 // settings for launch. Before launch each guest owns just its own row.
 class Lobby {
  public:
-  explicit Lobby(int local) : local_(local) {}
+  explicit Lobby(int local, CampaignFormat format = {}) : local_(local), format_(format) {}
   Start settings;
   uint16_t ready = 0;
   uint16_t loaded = 0;
@@ -61,7 +61,7 @@ class Lobby {
   }
   const CampaignWorld& campaign() const { return campaign_; }
   bool Launch(uint32_t epoch, uint32_t seed, CampaignWorld world = {}) {
-    if (local_ != 1 || locked_ || ready != settings.mask || !world.Valid()) return false;
+    if (local_ != 1 || locked_ || ready != settings.mask || !world.Valid(format_)) return false;
     campaign_ = std::move(world);
     settings.epoch = epoch;
     settings.seed = seed;
@@ -189,11 +189,11 @@ class Lobby {
       for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
       return true;
     }
-    if ((b[0] != 2 && b[0] != kOpening) || b.back() > 1 || !(ready & Bit(local_))) return false;
+    if ((b[0] != 2 && b[0] != OpeningType()) || b.back() > 1 || !(ready & Bit(local_))) return false;
     const bool run = b.back() != 0;
     if (run && received_orbs_ != settings.mask) return false;
     b.pop_back();
-    const bool opening = !b.empty() && b[0] == kOpening;
+    const bool opening = !b.empty() && b[0] == OpeningType();
     CampaignWorld received;
     if (opening) {
       constexpr size_t header = 14 + kSeats;
@@ -205,7 +205,7 @@ class Lobby {
         b.pop_back();
       }
       received.records.assign(b.begin() + header, b.end());
-      if (!received.Valid() || (locked_ && received != campaign_)) return false;
+      if (!received.Valid(format_) || (locked_ && received != campaign_)) return false;
       b.resize(header);
       b[0] = 2;
     }
@@ -234,7 +234,8 @@ class Lobby {
   }
 
  private:
-  static constexpr uint8_t kOpening = 10;
+  // Distinguish new campaigns too, before any versioned records exist.
+  uint8_t OpeningType() const { return format_.version == 4 ? 12 : 10; }
   OrbProfiles orbs_{};
   uint16_t received_orbs_ = 0;
   // Only the initial launch and its skill reply carry the world. The
@@ -242,7 +243,7 @@ class Lobby {
   Bytes Opening() const {
     static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + kProfileBytes + sizeof(OrbProfile) <= 1400);
     auto packet = settings.Encode();
-    packet[0] = kOpening;
+    packet[0] = OpeningType();
     packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
     for (int i = 0; i < 5; ++i) packet.push_back(uint8_t(campaign_.supplies.mask >> (8 * i)));
     packet.push_back(campaign_.supplies.count);
@@ -263,6 +264,7 @@ class Lobby {
   std::array<WeaponUnlocks, kSeats> unlocks_{};
   uint16_t confirmed_ = 0;
   int local_;
+  CampaignFormat format_;
   bool locked_ = false;
 };
 }  // namespace crackdown::mp16

@@ -87,6 +87,16 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_supply_unlock_return"] = [](const GuestLayout& l) { return l.supply_unlock_return; };
   a["mp16_campaign_read_return"] = [](const GuestLayout& l) { return l.campaign_read_return; };
   a["mp16_campaign_finish_return"] = [](const GuestLayout& l) { return l.campaign_finish_return; };
+  a["mp16_campaign_version"] = [](const GuestLayout& l) { return l.campaign_version; };
+  a["mp16_weapon_stride"] = [](const GuestLayout& l) { return l.weapon_stride; };
+  a["mp16_armory"] = [](const GuestLayout& l) { return l.armory; };
+  a["mp16_campaign_time_reader"] = [](const GuestLayout& l) { return l.campaign_time_reader; };
+  a["mp16_world_writers_0"] = [](const GuestLayout& l) { return l.world_writers[0]; };
+  a["mp16_world_writers_1"] = [](const GuestLayout& l) { return l.world_writers[1]; };
+  a["mp16_world_writers_2"] = [](const GuestLayout& l) { return l.world_writers[2]; };
+  a["mp16_world_writers_3"] = [](const GuestLayout& l) { return l.world_writers[3]; };
+  a["mp16_world_writers_4"] = [](const GuestLayout& l) { return l.world_writers[4]; };
+  a["mp16_world_writers_5"] = [](const GuestLayout& l) { return l.world_writers[5]; };
   a["mp16_writer_data"] = [](const GuestLayout& l) { return l.writer_data; };
   a["mp16_writer_size"] = [](const GuestLayout& l) { return l.writer_size; };
   a["mp16_writer_valid"] = [](const GuestLayout& l) { return l.writer_valid; };
@@ -239,7 +249,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
       {"mp16_orbs", crackdown::kTu6Orbs},
-      {"mp16_armory", crackdown::kTu6Armory},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};

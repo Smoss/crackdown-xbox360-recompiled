@@ -56,6 +56,11 @@ struct GuestLayout {
   uint32_t supply_unlock_return;
   uint32_t campaign_read_return;
   uint32_t campaign_finish_return;
+  uint32_t campaign_version;
+  uint32_t weapon_stride;
+  uint32_t armory;
+  uint32_t campaign_time_reader;
+  std::array<uint32_t, 6> world_writers;
   uint32_t writer_data;
   uint32_t writer_size;
   uint32_t writer_valid;
@@ -205,6 +210,11 @@ inline constexpr GuestLayout kLayoutBase = {
     .supply_unlock_return = 0x82533490,
     .campaign_read_return = 0x8254E420,
     .campaign_finish_return = 0x8254E65C,
+    .campaign_version = 4,
+    .weapon_stride = 112,
+    .armory = 0x835d3f84,
+    .campaign_time_reader = 0x825671f8,
+    .world_writers = {0x82653620, 0x823CD8B8, 0x82567210, 0x8266B7E0, 0x82614F10, 0x822007A0},
     .writer_data = 60,
     .writer_size = 68,
     .writer_valid = 76,
@@ -292,10 +302,6 @@ inline constexpr uint32_t kTu6Orbs = 0x82E7B3D4;
 inline constexpr uint32_t kTu6ProfileManager = 0x82E79AD8;
 inline constexpr uint32_t kTu6WeaponProfileType = 0x83090ACC;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
-inline constexpr uint32_t kTu6CampaignTimeReader = 0x825D1AC0;
-inline constexpr std::array<uint32_t, 6> kTu6WorldWriters{
-    0x826CC6C8, 0x82414DC0, 0x825D1AD8, 0x826E66D0, 0x82688468, 0x822176B8};
-inline constexpr uint32_t kTu6Armory = 0x835FB7EC;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
@@ -346,6 +352,11 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .supply_unlock_return = 0x8259CEE8,
     .campaign_read_return = 0x825B90D8,
     .campaign_finish_return = 0x825B94A8,
+    .campaign_version = 6,
+    .weapon_stride = 88,
+    .armory = 0x835fb7ec,
+    .campaign_time_reader = 0x825d1ac0,
+    .world_writers = {0x826CC6C8, 0x82414DC0, 0x825D1AD8, 0x826E66D0, 0x82688468, 0x822176B8},
     .writer_data = 64,
     .writer_size = 72,
     .writer_valid = 84,

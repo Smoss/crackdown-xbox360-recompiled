@@ -12,13 +12,16 @@ struct ReplayStart {
   Start settings;
   CampaignWorld campaign;
   OrbProfiles orbs{};
+  CampaignFormat format{};
+  // Preserve existing TU6 recordings, including those without world records.
+  static uint8_t ManifestVersion(CampaignFormat f) { return f.version == 4 ? 2 : 1; }
   bool operator==(const ReplayStart&) const = default;
 
   Bytes Encode() const {
-    if (!campaign.Valid() || !settings.HasSkills()) return {};
+    if (!campaign.Valid(format) || !settings.HasSkills()) return {};
     const auto start = settings.Encode();
     if (start.empty()) return {};
-    Bytes b{'M','P','1','6',1,0,0,campaign.supplies.count};
+    Bytes b{'M','P','1','6',ManifestVersion(format),0,0,campaign.supplies.count};
     StoreBE16(b.data(), 5, uint16_t(start.size()));
     b.resize(16);
     StoreBE64(b.data(), 8, campaign.supplies.mask);
@@ -29,13 +32,14 @@ struct ReplayStart {
     b.insert(b.end(), campaign.records.begin(), campaign.records.end());
     return b;
   }
-  static std::optional<ReplayStart> Decode(std::span<const uint8_t> b) {
-    if (b.size() < 16 || LoadBE32(b.data(), 0) != 0x4d503136 || b[4] != 1) return {};
+  static std::optional<ReplayStart> Decode(std::span<const uint8_t> b, CampaignFormat format = {}) {
+    if (b.size() < 16 || LoadBE32(b.data(), 0) != 0x4d503136 || b[4] != ManifestVersion(format)) return {};
     const auto length = LoadBE16(b.data(), 5);
     if (length > b.size()-16) return {};
     const auto start = Start::Decode(b.subspan(16, length));
     if (!start || !start->HasSkills()) return {};
     ReplayStart result;
+    result.format = format;
     result.settings = *start;
     result.campaign.supplies = {LoadBE64(b.data(), 8), b[7]};
     b = b.subspan(16 + length);
@@ -46,9 +50,9 @@ struct ReplayStart {
       std::copy_n(b.begin(), bits.size(), bits.begin());
       b = b.subspan(bits.size());
     }
-    if (b.size() != 0 && b.size() != CampaignWorld::max_bytes) return {};
+    if (b.size() != 0 && b.size() != format.WorldBytes()) return {};
     result.campaign.records.assign(b.begin(), b.end());
-    if (!result.campaign.Valid()) return {};
+    if (!result.campaign.Valid(format)) return {};
     return result;
   }
 };

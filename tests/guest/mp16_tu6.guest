@@ -114,6 +114,10 @@ run make_component sub_8234F7D8
 host register_action_debug sub_8234ED98
 run save_agent_skills sub_825679B8
 run get_agent_skills sub_822C1B10
+run write_bosses sub_826E66D0
+value kBossStats 0x82E7B3DC
+value kBossTimes 0x1478
+run write_armory sub_826BE0E0
 run write_skills sub_825AD858
 run read_skills sub_825AD778
 run write_skill_bytes sub_825B8130

@@ -435,21 +435,23 @@ void WriteOrbs(std::span<uint8_t> data, int slot) {
 }
 std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto manager = guest::Load32(base, kTu6Armory);
+  const auto manager = guest::Load32(base, Layout().armory);
+  const auto stride = Layout().weapon_stride;
+  Armory result{{Layout().campaign_version}};
+  const auto count = result.format.Weapons();
   if (!guest::Plausible(manager) || !mem.Readable(manager, 36)) return {};
   const auto start = guest::Load32(base, manager + 12);
   const auto end = guest::Load32(base, manager + 16);
-  if (!guest::Plausible(start) || end <= start || end - start != Armory::count * 88 ||
+  if (!guest::Plausible(start) || end <= start || end - start != count * stride ||
       !mem.Readable(start, end - start)) return {};
   if (test_slot >= 1 && test_slot <= 4 && Mp16WeaponTest()) {
-    const auto flag = start + 88 * (2 + test_slot) + 9;
+    const auto flag = start + stride * (2 + test_slot) + 9;
     if (mem.Writable(flag, 1)) guest::Store8(base, flag, 1);
   }
-  Armory result;
-  for (unsigned i = 0; i < Armory::count; ++i)
-    result.data[i] = guest::Load8(base, start + 88*i + 9);
-  std::copy_n(base + manager + 24, 12, result.data.begin() + Armory::count);
-  if (!Armory::Valid(result.data)) return {};
+  for (unsigned i = 0; i < count; ++i)
+    result.data[i] = guest::Load8(base, start + stride*i + 9);
+  std::copy_n(base + manager + 24, 12, result.data.begin() + count);
+  if (!Armory::Valid(result.Payload(), result.format)) return {};
   return result;
 }
 std::optional<AgentSkills> saved_skills;
@@ -671,7 +673,10 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
   if (!guest::Plausible(save_registry)) return false;
   const auto& calls = *SelectedGuest().calls;
   const auto shadow = writer + 96;
-  static_assert(kTu6WorldWriters.size() == CampaignWorld::types.size());
+  const CampaignFormat format{Layout().campaign_version};
+  const auto bytes = format.WorldBytes();
+  const auto& writers = Layout().world_writers;
+  static_assert(kLayoutBase.world_writers.size() == CampaignWorld::types.size());
   for (size_t i = 0; i < campaign.types.size(); ++i) {
     const auto type = campaign.types[i];
     const auto head = get(save_registry + (type == 8 ? 16 : 4));
@@ -687,21 +692,21 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
       }
       node = get(node + (type < key ? 0 : 8));
     }
-    if (!guest::Plausible(object) || get(get(object) + 4) != kTu6WorldWriters[i]) return false;
+    if (!guest::Plausible(object) || get(get(object) + 4) != writers[i]) return false;
     if (type == 6 && restore) {
       // The type 6 reader copies exactly eight bytes at receiver+32. Loading
       // before neutral setup would advance this counter a second time.
       constexpr auto offset = 3 * kRecordHeader + 2 + 150;
-      if (!restore->Valid() || restore->records.size() != CampaignWorld::max_bytes ||
-          get(get(object)) != kTu6CampaignTimeReader || !mem.Writable(object + 32, 8)) return false;
+      if (!restore->Valid(format) || restore->records.size() != bytes ||
+          get(get(object)) != Layout().campaign_time_reader || !mem.Writable(object + 32, 8)) return false;
       std::memcpy(base + object + 32, restore->records.data() + offset, 8);
     }
-    auto* write = rex::ppc::ResolveFunction(kTu6WorldWriters[i]);
+    auto* write = rex::ppc::ResolveFunction(writers[i]);
     if (!write) return false;
     // The two boss writers refresh cached flags on their receiver.
     // Preserve the live objects even if a later record fails.
     if (type == 15 || type == 19) {
-      const unsigned size = type == 15 ? 413 : 15;
+      const unsigned size = type == 15 ? (format.version == 4 ? 392 : 413) : 15;
       if (!mem.Readable(object, size)) return false;
       std::memcpy(base + shadow, base + object, size);
       object = shadow;
@@ -709,13 +714,13 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
     Call(ctx, base, calls.open_save_record, writer, type);
     Call(ctx, base, write, object, writer);
     if (!guest::Load8(base, writer + Layout().writer_valid) || !guest::Plausible(get(writer + Layout().writer_data)) ||
-        get(writer + Layout().writer_size) > CampaignWorld::max_bytes) return false;
+        get(writer + Layout().writer_size) > bytes) return false;
     Call(ctx, base, calls.close_save_record, writer);
   }
   const auto data = get(writer + Layout().writer_data);
-  if (get(writer + Layout().writer_size) != CampaignWorld::max_bytes || !mem.Readable(data, CampaignWorld::max_bytes)) return false;
-  campaign.records.assign(base + data, base + data + CampaignWorld::max_bytes);
-  return campaign.Valid();
+  if (get(writer + Layout().writer_size) != bytes || !mem.Readable(data, bytes)) return false;
+  campaign.records.assign(base + data, base + data + bytes);
+  return campaign.Valid(format);
 }
 
 static bool SampleCampaign(PPCContext& ctx, uint8_t* base, CampaignWorld& campaign,
@@ -727,7 +732,7 @@ static bool SampleCampaign(PPCContext& ctx, uint8_t* base, CampaignWorld& campai
   const auto& calls = *SelectedGuest().calls;
   const auto writer = heap.SystemHeapAlloc(512);
   if (!writer) return false;
-  Call(ctx, base, calls.make_save_stream, writer, 6);
+  Call(ctx, base, calls.make_save_stream, writer, Layout().campaign_version);
   const bool ok = SerializeWorld(ctx, base, writer, campaign, restore);
   Call(ctx, base, calls.destroy_save_stream, writer);
   heap.SystemHeapFree(writer);
@@ -745,6 +750,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
         (f.tick != 150 && f.tick != Mp16ExportCheckpoint() && f.tick % 900 && supplies == last_supplies)) return;
     cp.resume.settings = *checkpoint_start;
   }
+  cp.resume.format = {Layout().campaign_version};
   cp.resume.settings.pvp = f.pvp;
   cp.resume.settings.bubbles = f.bubbles;
   cp.resume.campaign.supplies = supplies;
@@ -767,7 +773,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   }
   const bool ok = SampleCampaign(ctx, base, cp.resume.campaign);
   const auto record = ok ? cp.Encode() : Bytes{};
-  auto restored = jip::Checkpoint::Decode(record);
+  auto restored = jip::Checkpoint::Decode(record, cp.resume.format);
   const bool valid = restored && restored->Encode() == record;
   CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint capture tick={} mask={} bytes={} supplies={} valid={} hash={:016X}",
       f.tick, f.mask, cp.resume.campaign.records.size(), supplies.mask, valid, cp.hash);
@@ -2435,13 +2441,13 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
   // the retail city and publish the actual session mask at tick zero.
   // This copy is local to the two load passes. Keep personal visits.
   if (world->supplies.count == 16) world->supplies.mask = 1u << 15;
-  auto campaign = world->ForGuest(local);
+  auto campaign = world->ForGuest(local, {Layout().campaign_version});
   if (!campaign) return fail();
   const auto combined = campaign->size();
   std::optional<mp16::AgentSkills> saved;
   mp16::OrbProfile orbs;
   if (!mp16::TransferOrbs(*campaign, orbs, true)) return fail();
-  if (!mp16::StageSkills(*campaign, saved)) return fail();
+  if (!mp16::StageSkills(*campaign, saved, {Layout().campaign_version})) return fail();
   {
     std::lock_guard lock(mp16::mutex);
     if (mp16::launching) {
@@ -2512,9 +2518,9 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
       if (prior_size <= mp16::kRecordHeader) {
         pending.assign(base + data, base + data + size);
         std::lock_guard lock(mp16::mutex);
-        if (mp16::RestoreStartingSupplies(pending, mp16::starting_supplies))
+        if (mp16::RestoreStartingSupplies(pending, mp16::starting_supplies, {Layout().campaign_version}))
           CRACKDOWN_ONLINE_EVENT("[MP16]", "restored first guest supply record bytes={}", mp16::starting_supplies.size());
-      } else if (mp16::UpdateGuestSkills(save.prior, {base + data, size})) {
+      } else if (mp16::UpdateGuestSkills(save.prior, {base + data, size}, {Layout().campaign_version})) {
         save.prior.resize(prior_size - mp16::kRecordHeader);
         pending = std::move(save.prior);
       }

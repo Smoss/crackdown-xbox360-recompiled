@@ -334,6 +334,16 @@ layout,mp16_controller_bank,5904,8044,,,,,824F6098 and 82556C10 member bank foll
 return,mp16_supply_unlock_return,82533490,8259CEE8,7FE4FB78,7FE4FB78,,,Controller in r28 after the supply bank setter
 return,mp16_campaign_read_return,8254E420,825B90D8,38810050,38810058,,,Guest campaign reader with destination writer in r31
 return,mp16_campaign_finish_return,8254E65C,825B94A8,7FE3FB78,7FE3FB78,,,Open type 1 after personal records
+layout,mp16_campaign_version,4,6,,,,,Native campaign record version
+layout,mp16_weapon_stride,112,88,,,,,Weapon entry size in type 17 writer
+data,mp16_armory,835D3F84,835FB7EC,,,,,Weapon catalog singleton from 8250E0D8 and 82574C80
+data,mp16_campaign_time_reader,825671F8,825D1AC0,,,,,Type 6 reader in save vtable
+data,mp16_world_writers_0,82653620,826CC6C8,,,,,Type 4 campaign writer in save vtable
+data,mp16_world_writers_1,823CD8B8,82414DC0,,,,,Type 5 campaign writer in save vtable
+data,mp16_world_writers_2,82567210,825D1AD8,,,,,Type 6 campaign writer in save vtable
+data,mp16_world_writers_3,8266B7E0,826E66D0,,,,,Type 15 campaign writer in save vtable
+data,mp16_world_writers_4,82614F10,82688468,,,,,Type 19 campaign writer in save vtable
+data,mp16_world_writers_5,822007A0,822176B8,,,,,Type 8 campaign writer in save vtable
 layout,mp16_writer_data,60,64,,,,,Campaign writer buffer
 layout,mp16_writer_size,68,72,,,,,Total bytes in campaign writer
 layout,mp16_writer_valid,76,84,,,,,Writer still accepts data
@@ -370,7 +380,6 @@ site,crackdown_mp16_orb_drive,,8254E17C,,7D7DF0AE,,,TU6 per-agent pickup filter
 site,crackdown_mp16_orb_controller,,8254E384,,816309D4,,,TU6 per-agent pickup filter
 site,crackdown_mp16_orb_visible,,8254E040,,7D6540AE,,,TU6 per-agent pickup filter
 site,crackdown_mp16_orb_nearby,,8254E4F4,,7D4858AE,,,TU6 per-agent pickup filter
-data,mp16_armory,,835FB7EC,,,,,TU6 Agency weapon catalog singleton from 82574C80
 data,mp16_level,82DE2674,82E79AD0,,,,,82503900 and 82567198 level virtual +372
 data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and walk two 160-byte trackers at +288
 data,mp16_remote,82DE3F40,82E7B3E0,,,,,825034C8 and 82566D60 remote controller

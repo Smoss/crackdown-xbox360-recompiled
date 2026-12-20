@@ -263,6 +263,19 @@ def check_world(image, column, records):
         'point blast': calls('point explosion', 35, 'explosion'),
         'blast manager': calls('explosion caller', 2, 'explosion'),
     }
+    # Each record's serializer is the second virtual method.
+    if column == 'tu0':
+        writers = (0x820E6124, 0x820A51A0, 0x820C98A8, 0x820E65EC, 0x820E6154, 0x82083E24)
+        catalog, serializer = 0x8250E0D8 + 19*4, 0x826461A0
+    else:
+        writers = (0x820F0FC4, 0x820AAD44, 0x820D1400, 0x820F1630, 0x820F1004, 0x820856DC)
+        catalog, serializer = 0x82574C80 + 23*4, 0x826BE0E0
+    for index, slot in enumerate(writers):
+        checks[f'world_writers_{index}'] = image.word(slot)
+    checks['campaign_time_reader'] = image.word(writers[2] - 4)
+    checks['weapon_stride'] = image.word(serializer + 27*4) & 65535
+    low = struct.unpack('>h', struct.pack('>H', image.word(catalog + 4) & 65535))[0]
+    checks['armory'] = ((image.word(catalog) & 65535) << 16) + low
     for key, value in checks.items():
         row = records['mp16_' + key]
         tests[key] = int(row[column], 16 if row['kind'] == 'data' else 10) == value

@@ -126,6 +126,10 @@ run make_button sub_8240B0B0
 host allocate_action sub_82381650
 run save_agent_skills sub_82504128
 run get_agent_skills sub_822989B8
+run write_bosses sub_8266B7E0
+value kBossStats 0x82DE3F3C
+value kBossTimes 0x1310
+run write_armory sub_826461A0
 run write_skills sub_825437E0
 run read_skills sub_82543700
 run write_skill_bytes sub_8254D638

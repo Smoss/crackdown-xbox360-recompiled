@@ -101,7 +101,7 @@ struct Checkpoint {
   Poses agents;
   bool Valid() const {
     if (!tick || tick % 30 || !resume.settings.HasSkills() ||
-        resume.campaign.records.size() != CampaignWorld::max_bytes ||
+        resume.campaign.records.size() != resume.format.WorldBytes() ||
         !resume.campaign.supplies.count || resume.Encode().empty()) return false;
     for (int i = 0; i < kSeats; ++i) {
       const auto& p = agents[i];
@@ -139,11 +139,11 @@ struct Checkpoint {
     if (b.size() > 4096) return {};
     return b;
   }
-  static std::optional<Checkpoint> Decode(std::span<const uint8_t> b) {
+  static std::optional<Checkpoint> Decode(std::span<const uint8_t> b, CampaignFormat format = {}) {
     if (b.size() < 18 || b.size() > 4096 || LoadBE32(b.data(), 0) != 0x43503136) return {};
     const auto size = LoadBE16(b.data(), 16);
     if (size > b.size()-18) return {};
-    auto manifest = ReplayStart::Decode(b.subspan(18, size));
+    auto manifest = ReplayStart::Decode(b.subspan(18, size), format);
     if (!manifest) return {};
     Checkpoint result{LoadBE32(b.data(), 4), LoadBE64(b.data(), 8), std::move(*manifest), {}};
     b = b.subspan(18 + size);
@@ -166,13 +166,14 @@ std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
 
 struct History {
   Bytes manifest;
+  CampaignFormat format;
   ReplayCursor cursor;
   std::deque<Frame> pending;
   struct Pair { Bytes input, world; };
   std::vector<Pair> frames;
   std::optional<Checkpoint> checkpoint;
   bool Retain(Checkpoint capture) {
-    if (!valid || capture.resume.settings.epoch != cursor.epoch || capture.tick >= frames.size() ||
+    if (!valid || capture.resume.format != format || capture.resume.settings.epoch != cursor.epoch || capture.tick >= frames.size() ||
         (checkpoint && capture.tick <= checkpoint->tick) || !capture.Valid()) return false;
     const auto& pair = frames[capture.tick];
     if (LoadBE16(pair.input.data(), 9) != capture.resume.settings.mask ||
@@ -181,7 +182,7 @@ struct History {
     return true;
   }
   bool valid = true;
-  explicit History(const ReplayStart& start) : manifest(start.Encode()), cursor(start.settings) {
+  explicit History(const ReplayStart& start) : manifest(start.Encode()), format(start.format), cursor(start.settings) {
     valid = !manifest.empty();
   }
   void Input(const Frame& f) {
@@ -247,7 +248,7 @@ struct Receiver {
   std::map<uint32_t, Frame> inputs;
   std::map<uint32_t, WorldFrame> samples;
   std::map<uint32_t, uint64_t> hashes;
-  bool Receive(uint32_t epoch, Bytes b) {
+  bool Receive(uint32_t epoch, Bytes b, CampaignFormat format = {}) {
     if (b.size() < 9 || b.size() > 1400) return false;
     if (b[0] == page) {
       if (start || b.size() <= 11 || LoadBE32(b.data(), 1) != epoch) return false;
@@ -260,7 +261,7 @@ struct Receiver {
       std::copy(b.begin()+11, b.end(), manifest.begin()+offset);
       pages |= 1u << (offset/page_bytes);
       if (pages == (1u << ((size+page_bytes-1)/page_bytes))-1) {
-        auto decoded = ReplayStart::Decode(manifest);
+        auto decoded = ReplayStart::Decode(manifest, format);
         if (!decoded || decoded->settings.epoch != epoch) return false;
         start = std::move(*decoded);
         cursor.emplace(start->settings);
