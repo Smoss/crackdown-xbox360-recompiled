@@ -10,7 +10,8 @@ constexpr uint8_t kStart = 2, kInput = 0x10, kRequest = 0x12, kRepair = 0x13;
 constexpr uint8_t kWorldCheck = 0x14;
 constexpr uint32_t kHistory = 256;
 constexpr uint64_t kTimeout = 6000;
-static_assert(21 + kSeats * sizeof(Pad) <= 1400);
+constexpr size_t kRaceBytes = 1 + 2 * kSeats;
+static_assert(21 + kRaceBytes + kSeats * sizeof(Pad) <= 1400);
 
 void Put(Bytes& b, uint64_t n, int size) {
   while (size--) b.push_back(uint8_t(n >> (8 * size)));
@@ -31,11 +32,17 @@ Bytes Header(uint8_t type, uint32_t epoch, uint32_t tick) {
 
 Bytes Frame::Bundle(uint32_t epoch) const {
   if ((launchers && !tag) || (tag && (!pvp || !(mask & Bit(tag))))) return {};
+  if ((race.course && tag) || !race.Valid(mask)) return {};
   Bytes b = Header(kBundle, epoch, tick);
   Put(b, mask, 2);
-  b.push_back(uint8_t(pvp | (tag << 1) | (launchers << 6)));
+  b.push_back(uint8_t(pvp | (tag << 1) | (launchers << 6) | (race.course ? 128 : 0)));
   b.push_back(bubbles);
   Put(b, checksum, 8);
+  if (race.course) {
+    b.push_back(race.course);
+    b.insert(b.end(), race.progress.begin(), race.progress.end());
+    b.insert(b.end(), race.order.begin(), race.order.end());
+  }
   for (int i = 0; i < kSeats; ++i) {
     if (mask & Bit(i + 1)) b.insert(b.end(), pads[i].begin(), pads[i].end());
   }
@@ -44,15 +51,22 @@ Bytes Frame::Bundle(uint32_t epoch) const {
 
 std::optional<Frame> Frame::Decode(uint32_t epoch, std::span<const uint8_t> b) {
   if (!epoch || b.size() < 21 || b[0] != kBundle || Get(b, 1, 4) != epoch ||
-      (b[11] & 0x80) || ((b[11] >> 1) & 31) > kSeats || !b[12] || b[12] > kSeats) return {};
+      ((b[11] >> 1) & 31) > kSeats || !b[12] || b[12] > kSeats) return {};
   const auto active = uint16_t(Get(b, 9, 2));
-  if (!(active & 1) || b.size() != 21 + std::popcount(active) * sizeof(Pad)) return {};
+  const size_t extra = (b[11] & 128) ? kRaceBytes : 0;
+  if (!(active & 1) || b.size() != 21 + extra + std::popcount(active) * sizeof(Pad)) return {};
   Frame f{uint32_t(Get(b, 5, 4)), active, (b[11] & 1) != 0, b[12], Get(b, 13, 8)};
   f.tag = (b[11] >> 1) & 31;
   f.launchers = (b[11] & 64) != 0;
   if (f.launchers && !f.tag) return {};
   if (f.tag && (!f.pvp || !(active & Bit(f.tag)))) return {};
-  size_t offset = 21;
+  size_t offset = 21 + extra;
+  if (extra) {
+    f.race.course = b[21];
+    std::copy_n(b.begin() + 22, kSeats, f.race.progress.begin());
+    std::copy_n(b.begin() + 22 + kSeats, kSeats, f.race.order.begin());
+    if (f.tag || !f.race.course || !f.race.Valid(active)) return {};
+  }
   for (int i = 0; i < kSeats; ++i) {
     if (!(active & Bit(i + 1))) continue;
     std::copy_n(b.begin() + offset, sizeof(Pad), f.pads[i].begin());
@@ -133,10 +147,11 @@ void LockstepEngine16::Disconnect(int slot) {
     evict_[slot - 1] = tick_ + start_.delay + 2;
 }
 
-void LockstepEngine16::Settings(bool pvp, uint8_t bubbles, uint8_t tag, bool launchers) {
+void LockstepEngine16::Settings(bool pvp, uint8_t bubbles, uint8_t tag, bool launchers, RaceBoard race) {
   if (slot_ != 1 || !bubbles || bubbles > kSeats) return;
   tag_ = pvp && (mask() & Bit(tag)) ? tag : 0;
   launchers_ = tag_ && launchers;
+  race_ = tag_ ? RaceBoard{} : race;
   start_.pvp = pvp;
   start_.bubbles = bubbles;
 }
@@ -253,6 +268,7 @@ std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64
     }
     f = Frame{tick_, mask(), start_.pvp, start_.bubbles, checksum, input.pads};
     f.launchers = launchers_;
+    if (race_.Valid(f.mask)) f.race = race_;
     if (tag_) f.tag = (mask() & Bit(tag_)) ? tag_ : 1;
     frames_.emplace(tick_, f);
     const Bytes bytes = f.Bundle(start_.epoch);

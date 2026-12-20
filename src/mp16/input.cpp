@@ -4,6 +4,7 @@
 #include "mp16/ai.h"
 #include "mp16/campaign.h"
 #include "mp16/combat.h"
+#include "mp16/race.h"
 
 #include <atomic>
 #include <cmath>
@@ -1351,6 +1352,29 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || f.tick % interval == 0;
+    // Loopback only. Stagger four physical Agents along the registered rooftop course.
+    if (fixed_step && placed && f.mask == 15 && Mp16RaceTest() && f.tick >= 150 && f.tick < 720) {
+      for (int s = 1; s <= 4; ++s) {
+        const auto elapsed = f.tick - 150 + (s - 1) * 6;
+        if (elapsed < 18 || (elapsed - 18) % 30) continue;
+        const auto gate = (elapsed - 18) / 30;
+        Point point;
+        {
+          std::lock_guard guard(races.mutex);
+          const auto& course = races.courses[14];
+          if (gate >= course.gates.size()) continue;
+          point = course.gates[gate];
+        }
+        const auto c = s == current_slot ? local_controller : remotes[s - 1].controller;
+        if (!c || !SamplePose(base, c)) continue;
+        const auto xyz = scratch + 64;
+        guest::StoreFloat(base, xyz, point[0] + (s & 1 ? -1.f : 1.f));
+        guest::StoreFloat(base, xyz + 4, point[1] + .5f);
+        guest::StoreFloat(base, xyz + 8, point[2] + (s <= 2 ? -1.f : 1.f));
+        guest::StoreFloat(base, xyz + 12, 1.f);
+        invoke(calls.position_agent, guest::Load32(base, c + 292) - 32, xyz);
+      }
+    }
     if (fixed_step && placed && f.mask == 15 && Mp16OrbTest() &&
         (f.tick == 180 || f.tick == 270 || f.tick == 360)) {
       const int s = f.tick == 270 ? 4 : 3;
@@ -1381,7 +1405,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
     }
     if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
-        !Mp16JoinTest() && !supply_test && !Mp16OrbTest() &&
+        !Mp16JoinTest() && !Mp16RaceTest() && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
       const int docks = Mp16DocksSlot();
       for (int s = 2; s <= (profiling ? 6 : 4); ++s) {
@@ -1677,6 +1701,35 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      {
+        std::lock_guard guard(races.mutex);
+        if (races.session != wanted) {
+          races.session = wanted;
+          races.requested = 0;
+          races.host = {};
+          races.shown = {};
+        }
+        if (Mp16RaceTest() && f.mask == 15 && f.tick < 900)
+          races.requested = f.tick < 90 ? 0 : f.tick < 720 ? 14 : 33;
+        const auto id = races.requested;
+        const auto& route = races.courses[id];
+        if (races.shown != f.race && Mp16RaceTest()) {
+          static LogBudget results(300, 10);
+          WriteOnlineLog(results, "[MP16]", std::format(
+              "race board tick={} course={} order={},{},{},{} progress={},{},{},{}", f.tick,
+              f.race.course, f.race.order[0], f.race.order[1], f.race.order[2], f.race.order[3],
+              f.race.progress[0], f.race.progress[1], f.race.progress[2], f.race.progress[3]),
+              OnlineLogKind::kEvent);
+        }
+        races.shown = f.race;
+        if (f.race.course) races.local = SamplePose(base, local_controller).value_or(Pose{});
+        if (roster.host) {
+          std::array<Pose, kSeats> racers{};
+          if (id) for (int i = 0; i < kSeats; ++i)
+            if (auto c = roster.controllers[i]) racers[i] = SamplePose(base, c).value_or(Pose{});
+          races.host.Advance(id, route, f.tick, f.mask, racers);
+        }
+      }
       if (f.launchers && !launcher_profile && Mp16TagAvailable()) {
         const auto profiles = guest::Load32(base, kTu6ProfileManager);
         const auto kind = guest::Load32(base, kTu6WeaponProfileType);
@@ -2438,6 +2491,79 @@ void crackdown::hooks::Mp16OrbCollected(PPCContext& ctx, uint8_t* base, GuestFun
       const bool first = pickups.profiles[collecting_slot-1].Collect(it->second);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "orb collected slot={} index={} type={} first={} frame={}",
           collecting_slot, it->second, guest::Load32(base, object + 264), first, AppliedTicks());
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16RaceGate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto race = ctx.r3.u32;
+  original(ctx, base);
+  if (!Mp16Enabled()) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  if (!mem.Readable(race, 576)) return;
+  const auto begin = guest::Load32(base, race + 560);
+  const auto end = guest::Load32(base, race + 564);
+  if (end <= begin || !mem.Readable(end - 4, 4)) return;
+  const auto p = guest::Load32(base, end - 4);
+  if (!guest::Plausible(p) || !mem.Readable(p, 128) || ((end - begin) & 3)) return;
+  // TU6 gate virtual +12 copies the vector at +112 into the race wrapper.
+  const auto index = guest::Load32(base, race + 240);
+  const auto count = (end - begin) / 4;
+  if (index >= mp16::races.courses.size() - 1 || count > 255) return;
+  const mp16::Point point{guest::LoadFloat(base, p + 112), guest::LoadFloat(base, p + 116),
+                          guest::LoadFloat(base, p + 120)};
+  std::lock_guard guard(mp16::races.mutex);
+  auto& route = mp16::races.courses[index + 1];
+  if (count == 1) route = {bool(guest::Load32(base, race + 504) & 1), {}};
+  if (route.gates.size() + 1 != count || !mp16::Bounded(point)) {
+    route.gates.clear();
+    return;
+  }
+  route.gates.push_back(point);
+  if (count == 1 && Mp16RaceTest()) {
+    static LogBudget budget(40, 1);
+    WriteOnlineLog(budget, "[MP16]", std::format("race start course={} rooftop={} xyz={},{},{}",
+        index + 1, route.rooftop, point[0], point[1], point[2]), OnlineLogKind::kEvent);
+  }
+}
+
+// TU6 copies the second word of its stack descriptor to grid+1568 and
+// allocates that many 8-byte region links. More than one neighbourhood
+// can stay resident while the party moves between checkpoints.
+void crackdown::hooks::Mp16CrowdGrid(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto config = ctx.r5.u32;
+  if (!Mp16Enabled() || !guest::CheckedMemory::ForGuestThread().Writable(config, 8))
+    return original(ctx, base);
+  const auto capacity = guest::Load32(base, config + 4);
+  if (capacity != 1000 && capacity != 1500) return original(ctx, base);
+  guest::Store32(base, config + 4, 8192);
+  original(ctx, base);
+  guest::Store32(base, config + 4, capacity);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "crowd grid links={} expanded=8192", capacity);
+}
+
+void crackdown::hooks::Mp16GridInsert(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // Match a failed cell lookup. Leave the object's membership bit clear
+  // so the next update can retry once a link has been returned.
+  if (Mp16Enabled() && !guest::Load32(base, ctx.r3.u32 + 1396)) {
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "crowd grid full");
+    ctx.r3.u64 = 0;
+    return;
+  }
+  original(ctx, base);
+}
+
+// The legacy XL statistics request can complete successfully with no
+// leaderboard view on loopback. The caller advances the request state
+// itself after this void row-copy routine returns.
+void crackdown::hooks::Mp16LeaderboardRows(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (Mp16Enabled()) {
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    const auto result = mem.Load32(ctx.r3.u32 + 64).value_or(0);
+    if (!result || !mem.Load32(result + 4).value_or(0)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "empty XL leaderboard view");
+      return;
     }
   }
   original(ctx, base);

@@ -1094,6 +1094,32 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_race(paths):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        starts = sorted(re.findall(r"race start course=(\d+) rooftop=(\w+) xyz=(\S+)", log))
+        boards = [row for row in re.findall(
+            r"race board tick=(\d+) course=(\d+) order=([\d,]+) progress=([\d,]+)", log)
+                  if int(row[0]) <= 900]
+        if {int(s[0]) for s in starts} != set(range(1, 36)):
+            raise ValueError(f"{path}: missing TU6 courses")
+        if reference is not None and reference != (starts, boards):
+            raise ValueError(f"{path}: divergent course starts or race standings")
+        reference = starts, boards
+        rooftop = [row for row in boards if row[1] == "14"]
+        if not rooftop or rooftop[-1][2:] != ("4,3,2,1", "16,16,16,16"):
+            raise ValueError(f"{path}: incomplete or incorrect rooftop finish")
+        for seat in range(4):
+            progress = [int(row[3].split(",")[seat]) for row in rooftop]
+            sequence = [v for i, v in enumerate(progress) if not i or progress[i-1] != v]
+            if sequence != list(range(17)):
+                raise ValueError(f"{path}: skipped or repeated gate for seat {seat+1}")
+        if boards[-1][1:] != ("33", "1,2,3,4", "0,0,0,0"):
+            raise ValueError(f"{path}: road race did not reset the on-foot roster")
+    print(f"All games matched 35 course starts and {len(boards)} leaderboard changes.", flush=True)
+
+
 def check_tag(paths, launchers):
     blast_reference = None
     reference = None
@@ -1185,6 +1211,7 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
+    parser.add_argument("--race-test", action="store_true", help="check four-player rooftop finish and road reset")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
@@ -1240,6 +1267,10 @@ def main():
     if not 2 <= len(args.logs) <= 16 or args.seconds <= 0:
         parser.error("provide 2 to 16 logs and a positive duration")
     end = args.seconds * 30
+    if args.race_test:
+        if len(args.logs) != 4 or end < 900:
+            parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
+        check_race(args.logs)
     runs = [read(p, end, len(args.logs)) for p in args.logs]
     slots = {s for s, _, _, _ in runs}
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):

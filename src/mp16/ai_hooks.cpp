@@ -471,6 +471,22 @@ void crackdown_mp16_crowd_controller(PPCRegister& controller) {
   if (Mp16StreamingTest()) mp16::observations.crowd_sources.fetch_or(mp16::Bit(crowd_seat));
 }
 
+// The native search accepts an arbitrary tracker but resolves its owner
+// using two player slots. A detached tracker must take the no-target exit.
+bool crackdown_mp16_nearest_tracker_owner(PPCRegister& tracker, PPCRegister& controller) {
+  using namespace crackdown;
+  if (!Mp16Enabled()) return false;
+  const auto roster = mp16::combat.load();
+  if (!roster.session) return false;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  for (auto c : roster.controllers) {
+    if (!c || mem.Load32(c + 5280).value_or(0) != tracker.u32) continue;
+    controller.u64 = c;
+    return false;
+  }
+  return true;
+}
+
 void crackdown_mp16_district_prepare(PPCRegister& value) {
   crackdown::mp16::DistrictTracker(0, value);
 }

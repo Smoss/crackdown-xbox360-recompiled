@@ -255,6 +255,11 @@ bool Mp16TagAvailable() {
   return g_guest == online::kGuestTu6 && (g_content & (packs | online::kContentUnverified)) == packs;
 }
 
+bool Mp16RaceTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
 bool Mp16TagTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TAG_TEST") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();

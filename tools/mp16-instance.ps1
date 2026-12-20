@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Launch an isolated TU6 test on loopback or an explicit MP16 WSS Worker.
-  Copies the installed title update and, for TagTest, the Free-For-All pack and its header.
+  Copies the installed title update and, for TagTest or RaceTest, the Free-For-All pack and its header.
   Never copies the main profile, saves or online identity.
 #>
 [CmdletBinding()]
@@ -20,6 +20,7 @@ param(
     [switch]$StreamingTest,
     [switch]$StreetLevel,
     [switch]$AudioProbe,
+    [switch]$RaceTest,
     [switch]$TagTest,
     [switch]$GangTest,
     [switch]$TrafficTest,
@@ -46,6 +47,7 @@ if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
 }
 if ($DocksSlot -eq 6 -and -not $BubbleTest) { throw 'DocksSlot 6 requires BubbleTest.' }
+if ($RaceTest -and ($TagTest -or -not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'RaceTest requires four-seat StreetLevel AutoRoom without TagTest.' }
 if ($TagTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'TagTest requires four-seat StreetLevel AutoRoom.' }
 if ($AudioProbe -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'AudioProbe requires StreetLevel and AutoRoom.' }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
@@ -164,7 +166,7 @@ if (-not (Test-Path -LiteralPath $settings)) {
         'ui.fullscreen = false'
     ) | Set-Content -LiteralPath $settings -Encoding utf8
 }
-if ($TagTest) {
+if ($TagTest -or $RaceTest) {
     $pack = '0000000000000000\4D5307DC\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F'
     $header = '0000000000000000\4D5307DC\Headers\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F.header'
     $targetHeader = Join-Path $folder $header
@@ -205,6 +207,7 @@ $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = [string][int]$RaceTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent

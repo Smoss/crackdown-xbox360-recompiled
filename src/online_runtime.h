@@ -44,6 +44,7 @@ int Mp16AutoSeats();
 bool Mp16StreetTest();
 bool Mp16AudioProbe();
 bool Mp16TagAvailable();
+bool Mp16RaceTest();
 bool Mp16TagTest();
 bool Mp16GangTest();
 bool Mp16TrafficTest();

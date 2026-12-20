@@ -200,6 +200,13 @@ name = "crackdown_mp16_entity_region"
 registers = ["ctx"]
 after_instruction = false
 
+# The closest streaming tracker may belong to any MP16 controller.
+[[midasm_hook]]
+address = 0x821C19B0
+name = "crackdown_mp16_nearest_tracker_owner"
+registers = ["r28", "r31"]
+jump_address_on_true = 0x821C1940
+
 # Project the rotating remote district onto TU6's second spawn bank.
 [[midasm_hook]]
 address = 0x8257B9EC

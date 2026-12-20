@@ -985,3 +985,55 @@ emptied the temporary inventory and recovered their original primary.
 ```powershell
 python tools/mp16-check-parity.py --tag-test --launchers --street-level --npc-hits --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 75 @logs
 ```
+
+### 2D-2 · TU6 rooftop and road standings
+
+In the host's F8 room panel choose a race, then travel to its start.
+Select Off to end the race or clear results before restarting the same
+course. Rocket Tag and races are mutually exclusive. The selector lists
+only courses registered by the current TU6 campaign scripts. The isolated
+test with both installed packs registered 35 missions and 951 gates per
+copy. Without the optional test pack the same launch listed Road 10 only.
+
+The host tracks up to 16 physical Agents on the registered route, starting
+at gate zero. Each living Agent must reach each gate in sequence, on foot
+within 4 m for rooftops or in a vehicle within 9 m for roads. These radii
+are MP16 rules. The board ranks by checkpoints, then distance to the next
+gate, with earlier finishes first and seat number breaking ties. The host
+sends the course, order and per-seat progress in 33 optional bytes per
+input frame (1,366 bytes total at 16 seats). Clients display their own
+distance and offsets to the next gate even when the room panel is hidden.
+This is an MP16 competition over campaign routes. Native mission timers
+and local rewards remain separate.
+
+Use four isolated launches with `-AutoRoom -StreetLevel -RaceTest` and
+distinct names on one loopback Worker. The test stages real bodies six
+ticks apart at each of Rooftop 14's 16 gates and switches to Road 33
+with everyone still on foot. It exercises scoring and replication, not
+player navigation or driving a road course.
+
+```powershell
+python tools/mp16-check-parity.py --race-test --seconds 30 @logs
+```
+
+Logs 810–813 matched all 35 start positions and 66 board changes.
+All four Agents finished in order 4, 3, 2, 1 by tick 619. Road 33
+cleared the standings at tick 721. The four games stayed up through
+frame 1,290. The run found three failure paths during development.
+The TU6 crowd grids now allocate 8,192 links each in MP16 and check
+for exhaustion. The legacy XL leaderboard reader tolerates an empty
+result. The facing check at 821C19B0 resolves the chosen tracker
+against the entire roster and skips detached trackers.
+
+**World parity remains open.** The strict command above reports
+matching standings and then fails on the traffic checksum at frame
+510. Agent hashes matched through the finish, then differed at 780.
+Logs 814–817 tested delaying ambient requests for 12 frames after
+a jump over 180 m. The first traffic difference moved to frame 570
+and Agent differences still appeared at 780, so that change was
+removed. Keep the world checks enabled when investigating this route.
+
+The final build also passed the four-seat Rocket Tag and city regression
+in logs 818–821. All 75 world comparisons matched through frame 2,250,
+including the split and regroup, 13 vehicle arrivals, 152 NPC hits,
+respawn, live tag transfers at ticks 1,571 and 1,941 and weapon restore.

@@ -2,6 +2,7 @@
 #include "mp16/lobby.h"
 #include "mp16/campaign.h"
 #include "mp16/combat.h"
+#include "mp16/race.h"
 #include "mp16/ai.h"
 #include "mp16/audio.h"
 #include "mp16/players.h"
@@ -85,6 +86,45 @@ void TestRocketTag() {
     packet[11] = uint8_t(invalid);
     CHECK(!Frame::Decode(5, packet));
   }
+}
+
+void TestRace() {
+  Course route{true, {{10,20,30}, {60,20,30}}};
+  RaceState16 race;
+  std::array<Pose, kSeats> players{};
+  players.fill({10,20,30,100});
+  players[2].health = 0;
+  players[3].driving = true;
+  players[4].x = 60;
+  race.Advance(1, route, 100, 65535, players);
+  CHECK(race.board.progress[15] == 1 && !race.board.progress[2] &&
+        !race.board.progress[3] && !race.board.progress[4]);
+  players[15].x = 60;
+  race.Advance(1, route, 101, 65535, players);
+  players[0].x = 60;
+  race.Advance(1, route, 102, 65535, players);
+  CHECK(race.board.order[0] == 16 && race.board.order[1] == 1);
+  Frame f{102,65535,false,4};
+  auto hash = f.NextHash();
+  f.race = race.board;
+  const auto bytes = f.Bundle(4);
+  CHECK(bytes.size() <= 1400 && f.NextHash() != hash && Frame::Decode(4, bytes) == f);
+  auto bad = bytes;
+  bad[22+kSeats] = bad[23+kSeats];
+  CHECK(!Frame::Decode(4,bad));
+  bad = bytes;
+  bad.pop_back();
+  CHECK(!Frame::Decode(4,bad));
+  race.Advance(1, route, 103, 32767, players);
+  CHECK(race.board.Valid(32767) && race.board.order[0] == 1 && !race.board.progress[15]);
+  route.rooftop = false;
+  race.Advance(35, route, 104, 65535, players);
+  CHECK(race.board.order[0] == 4 && race.board.progress[3] == 1 && !race.board.progress[1]);
+  players[3].x = 60;
+  race.Advance(35, route, 105, 65535, players);
+  CHECK(race.finish[3] == 105 && race.board.progress[3] == 2);
+  race.Advance(0, route, 106, 65535, players);
+  CHECK(race.board == RaceBoard{});
 }
 
 void TestWaveDistance() {
@@ -1121,6 +1161,7 @@ void Corruption() {
 int main() {
   TestCombat();
   TestRocketTag();
+  TestRace();
   TestWaveDistance();
   TestAgentDistances();
   TestTraffic();

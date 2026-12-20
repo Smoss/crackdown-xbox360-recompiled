@@ -88,6 +88,7 @@ site,crackdown_mp16_pedestrian_region,,8236D5F8,,140DE053,,,TU6 nearest streamin
 site,crackdown_mp16_character_region,,8236BE34,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
 site,crackdown_mp16_vehicle_region,,8236C020,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
 site,crackdown_mp16_entity_region,,8236C2FC,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_nearest_tracker_owner,,821C19B0,,817D0080,,,TU6 resolve nearest tracker to controller before facing test
 site,crackdown_mp16_district_prepare,,8257B9EC,,807F0000,,,TU6 r3 holds district tracker from embedded array
 site,crackdown_mp16_district_traffic,,82578AB4,,809E0000,,,TU6 r4 holds district tracker from embedded array
 site,crackdown_mp16_district_population,,8257A138,,83DF0000,,,TU6 r30 holds district tracker from embedded array
@@ -337,6 +338,11 @@ data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
 site,crackdown_mp16_crowd_view,,8237AA40,,3D608207,,,Build crowd frustum from simulation pose
 fn,MP16 vehicle update,,82524C40,,7D8802A6,,2820,TU6 vehicle update and chassis registration
+fn,MP16 crowd grid,,82368AB8,,7D8802A6,,1280,TU6 allocate region membership links
+fn,MP16 grid insert,,8236A368,,7D8802A6,,112,TU6 attach object to crowd grid
+fn,MP16 leaderboard rows,,8247ACA0,,7D8802A6,,1904,TU6 XL statistics result reader
+fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
+fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
 fn,MP16 explosion,,823B4380,,7D8802A6,,132,TU6 explosion manager dispatch
 call,MP16 move rigid body,,82A12C78,,7D8802A6,,68,TU6 Havok setTransform and world notification
 call,MP16 vehicle destruction,,8253C228,,7D8802A6,,320,TU6 vehicle destruction and explosion

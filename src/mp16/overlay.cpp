@@ -10,6 +10,7 @@
 #include "main_menu_quit.h"
 #include "mp16/lobby.h"
 #include "mp16/combat.h"
+#include "mp16/race.h"
 #include "mp16/input.h"
 #include "mp16/menu_pad.h"
 #include "mp16/presence.h"
@@ -345,7 +346,13 @@ struct Session {
         const auto seats = engine->mask() & mask;
         const auto hits = combat.TakeHits(lobby.settings.epoch, rocket_tag.Owner(), rocket_tag.eligible, seats);
         const auto owner = rocket_tag.Advance(tag_available && tag_requested, seats, tick, hits);
-        engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner, !Mp16TagTest() || tick >= 1800);
+        RaceBoard standings;
+        {
+          std::lock_guard guard(races.mutex);
+          if (races.session == lobby.settings.epoch) standings = races.host.board;
+        }
+        engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner,
+                         !Mp16TagTest() || tick >= 1800, standings);
         for (const auto& packet : updates) {
           recorder.World(packet);
           if (history && (!admission || history->frames.size() < admission->tick)) history->World(packet);
@@ -770,9 +777,26 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     ImGui::SameLine();
     if (state.slot == 1 && !state.tag_requested) ImGui::Checkbox("PvP", &settings.pvp);
     else ImGui::Text("PvP %s", state.engine->PvpEnabled() ? "on" : "off");
-    if (state.slot == 1 && state.tag_available) {
-      ImGui::SameLine();
-      ImGui::Checkbox("Rocket Tag", &state.tag_requested);
+    if (state.slot == 1) {
+      std::lock_guard guard(races.mutex);
+      ImGui::BeginDisabled(state.tag_requested);
+      auto label = [](unsigned id) {
+        if (!id) return std::string("Off");
+        return std::format("{} {}", races.courses[id].rooftop ? "Rooftop" : "Road", id);
+      };
+      if (ImGui::BeginCombo("Race", label(races.requested).c_str())) {
+        for (uint8_t id = 0; id < races.courses.size(); ++id) {
+          if (id && !races.courses[id].Ready()) continue;
+          if (ImGui::Selectable(label(id).c_str(), races.requested == id)) races.requested = id;
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::EndDisabled();
+      if (state.tag_available) {
+        ImGui::BeginDisabled(races.requested != 0);
+        ImGui::Checkbox("Rocket Tag", &state.tag_requested);
+        ImGui::EndDisabled();
+      }
     }
     if (state.overflow) ImGui::TextUnformatted("TU6 queue full. Guest input stopped. Leave and restart the check.");
     if (auto drift = state.engine->drift()) ImGui::Text("Input mismatch on tick %u, slot %d", drift->tick, drift->slot);
@@ -863,6 +887,39 @@ void DrawLobby() {
     } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
     if (state.engine && fixed_step) {
+      {
+        std::lock_guard guard(races.mutex);
+        const auto& board = races.shown;
+        if (board.course && races.session == state.lobby.settings.epoch && Bit(slot)) {
+          const auto& route = races.courses[board.course];
+          ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 12.f, 12.f}, ImGuiCond_Always, {1, 0});
+          if (ImGui::Begin("##MP16Race", nullptr, ImGuiWindowFlags_NoDecoration |
+              ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings)) {
+            ImGui::Text("%s %u   /   %u checkpoints", route.rooftop ? "Rooftop" : "Road",
+                        unsigned(board.course), unsigned(route.Ready() ? route.gates.size() - 1 : 0));
+            ImGui::Separator();
+            for (int i = 0; i < kSeats && board.order[i]; ++i) {
+              const int seat = board.order[i];
+              const auto score = board.progress[seat-1];
+              ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(SlotColor(seat)), "%2d   Agent %02d   %2d  %s%s",
+                  i + 1, seat, score ? score - 1 : 0, score == route.gates.size() ? "Finished " : "", seat == slot ? "(you)" : "");
+            }
+            const auto step = board.progress[slot-1];
+            if (step < route.gates.size()) {
+              const auto& g = route.gates[step];
+              const auto& p = races.local;
+              ImGui::Separator();
+              const auto metres = Distance({p.x,p.y,p.z}, g);
+              if (step) ImGui::Text("Checkpoint %d   %.0f m", step, metres);
+              else ImGui::Text("Start   %.0f m", metres);
+              ImGui::Text("X %+.0f   Y %+.0f   Z %+.0f", g[0]-p.x, g[1]-p.y, g[2]-p.z);
+              if (p.driving == route.rooftop)
+                ImGui::TextUnformatted(route.rooftop ? "Leave vehicle" : "Enter vehicle");
+            }
+          }
+          ImGui::End();
+        }
+      }
       if (auto owner = combat.load().tag) {
         const float anchor = visible ? 1.f : .5f;
         ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * anchor - (visible ? 12.f : 0.f), 12.f},
