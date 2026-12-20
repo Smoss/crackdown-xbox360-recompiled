@@ -78,30 +78,30 @@ site,crackdown_jump_launch_displacement,,8231EAA0,,7D6903A6,,,mtctr before the s
 site,crackdown_hit_merge_window,822E191C,823128E0,396B000A,48000008,,,addi r11,r11,5 in TU6
 site,crackdown_ragdoll_tick_window,822BA48C,822E74F8,394B000F,394B000F,,,addi r10,r11,15 same
 site,crackdown_projectile_probe_dt,823672B0,8239E708,392101DC,392101DC,,,same stack slot r1+476
-site,crackdown_mp16_crowd_center_0,,8236B8F0,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
-site,crackdown_mp16_crowd_center_1,,8236B954,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
-site,crackdown_mp16_crowd_center_2,,8236B9D4,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
-site,crackdown_mp16_crowd_center_3,,8236BA88,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
-site,crackdown_mp16_crowd_center_4,,8236BB2C,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
-site,crackdown_mp16_crowd_owner,,823765F0,,8174000C,,,TU6 select r10 fallback controller before testing supplied reference in r20
-site,crackdown_mp16_pedestrian_region,,8236D5F8,,140DE053,,,TU6 nearest streaming region before v13 minus v124 in pedestrian loop
-site,crackdown_mp16_character_region,,8236BE34,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
-site,crackdown_mp16_vehicle_region,,8236C020,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
-site,crackdown_mp16_entity_region,,8236C2FC,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_crowd_center_0,823366F0,8236B8F0,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_1,82336754,8236B954,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_2,823367D4,8236B9D4,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_3,82336888,8236BA88,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_4,8233692C,8236BB2C,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_owner,82341284,823765F0,8174000C,8174000C,,,select r10 fallback controller before testing supplied reference in r20
+site,crackdown_mp16_pedestrian_region,823383F0,8236D5F8,140DE053,140DE053,,,nearest streaming region before v13 minus v124 in pedestrian loop
+site,crackdown_mp16_character_region,82336C1C,8236BE34,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_vehicle_region,82336E08,8236C020,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_entity_region,823370E4,8236C2FC,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
 site,crackdown_mp16_nearest_tracker_owner,,821C19B0,,817D0080,,,TU6 resolve nearest tracker to controller before facing test
-site,crackdown_mp16_district_prepare,,8257B9EC,,807F0000,,,TU6 r3 holds district tracker from embedded array
-site,crackdown_mp16_district_traffic,,82578AB4,,809E0000,,,TU6 r4 holds district tracker from embedded array
-site,crackdown_mp16_district_population,,8257A138,,83DF0000,,,TU6 r30 holds district tracker from embedded array
-site,crackdown_mp16_district_candidate_index,,8257B9F8,,81230014,,,TU6 r9 holds tracker index for paired spawn banks
-site,crackdown_mp16_district_count_index,,82578ECC,,81720014,,,TU6 r11 holds tracker index for paired spawn banks
-site,crackdown_mp16_district_density_index,,82578FD8,,81520014,,,TU6 r10 holds tracker index for paired spawn banks
-site,crackdown_mp16_district_population_index,,8257A56C,,81550014,,,TU6 r10 holds tracker index for paired spawn banks
-site,crackdown_mp16_district_traffic_index,,82579540,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
-site,crackdown_mp16_district_location_index,,8257A894,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
-site,crackdown_mp16_crowd_member,,82379BE8,,8169041C,,,TU6 second member test before publishing crowd positions
-site,crackdown_mp16_crowd_single,,82379C10,,83EBB3DC,,,TU6 primary crowd controller with one district
-site,crackdown_mp16_crowd_primary,,82379D10,,83CBB3DC,,,TU6 primary crowd controller with two districts
-site,crackdown_mp16_crowd_controller,,82379D1C,,83ABB3E0,,,TU6 controller supplying second crowd position
+site,crackdown_mp16_district_prepare,82514AB4,8257B9EC,807F0000,807F0000,,,r3 holds district tracker from embedded array
+site,crackdown_mp16_district_traffic,82511B2C,82578AB4,809E0000,809E0000,,,r4 holds district tracker from embedded array
+site,crackdown_mp16_district_population,825131D0,8257A138,83DF0000,83DF0000,,,r30 holds district tracker from embedded array
+site,crackdown_mp16_district_candidate_index,82514AC0,8257B9F8,81230014,81230014,,,r9 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_count_index,82511F28,82578ECC,81720014,81720014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_density_index,82512004,82578FD8,81520014,81520014,,,r10 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_population_index,8251361C,8257A56C,81550014,81550014,,,r10 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_traffic_index,82512570,82579540,817F0014,817F0014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_location_index,82513944,8257A894,817F0014,817F0014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_crowd_member,82344540,82379BE8,8169041C,8169041C,,,second member test before publishing crowd positions
+site,crackdown_mp16_crowd_single,82344568,82379C10,83EB3F3C,83EBB3DC,,,primary crowd controller with one district
+site,crackdown_mp16_crowd_primary,82344668,82379D10,83CB3F3C,83CBB3DC,,,primary crowd controller with two districts
+site,crackdown_mp16_crowd_controller,82344674,82379D1C,83AB3F40,83ABB3E0,,,controller supplying second crowd position
 site,crackdown_mp16_grid_cache,82137454,8214818C,3B39F200,3B39F200,,,Both builds r25 holds grid bounds cache for tracker r24 before first access
 site,crackdown_mp16_stream_step,821317C4,82141C9C,48003CFD,480045ED,,,Update external trackers before draining activation queues. Manager in base r31 and TU6 r28
 site,crackdown_crowd_anim_step,823308DC,82365AA4,C00AD7CC,C00A8154,,,lfs f0 of 1/30 (value verified)
@@ -340,6 +340,8 @@ layout,mp16_gang_dispatch,12193,12209,,,,,District skill dispatch bits
 layout,mp16_gang_id,100,104,,,,,Gang transition event identifier
 layout,mp16_gang_pause,0,80,,,,,Only TU6 has a pause byte
 layout,mp16_gang_reset_register,29,30,,,,,Controller holding the bank in gang reset
+note,MP16 crowd view pass,82344F08,8237A5D0,,,,,Loads both view pointers before calling the frustum helper
+data,mp16_crowd_views,82FDE454,8300EE34,,,,,Pair of crowd scene view pointers
 layout,mp16_crowd_eligible,2697,2689,,,,,Allow controller recycling
 layout,mp16_member_name,416,424,,,,,823C5C28 and 82407F30 reset 16 UTF-16 characters
 layout,mp16_controller_preset,5361,5967,,,,,823893E8 and 823C9598 copy member byte 315
@@ -373,7 +375,7 @@ layout,mp16_skill_virtual,1220,1240,,,,,registration skill getter vtable slot
 layout,mp16_character_skills,6368,7104,,,,,skill component from getter
 data,mp16_water_manager,82DE4338,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,825D44D0,82640AB8,7D8802A6,7D8802A6,688,788,TU6 surface height with optional render texture displacement; ratio 0.93
-site,crackdown_mp16_crowd_view,,8237AA40,,3D608207,,,Build crowd frustum from simulation pose
+site,crackdown_mp16_crowd_view,82345378,8237AA40,3D608207,3D608207,,,Build crowd frustum from simulation pose
 fn,MP16 vehicle update,824C74F8,82524C40,7D8802A6,7D8802A6,2800,2820,TU6 vehicle update and chassis registration; ratio 0.93
 fn,MP16 crowd nodes,,82375450,,7D8802A6,,208,TU6 filter spatial results for a crowd cell
 fn,MP16 spatial query,,82AADA80,,7D8802A6,,352,TU6 query indexed points into descriptor scratch
@@ -399,9 +401,9 @@ fn,MP16 campaign movie start,,82696E78,,7D8802A6,,116,TU6 movie start
 fn,MP16 campaign video stream,,82698AD8,,7D8802A6,,272,TU6 stream start
 fn,MP16 campaign video state,,826980E0,,7D8802A6,,392,TU6 video state transition
 fn,MP16 costume pool,8253A808,825A4498,7D8802A6,7D8802A6,320,332,TU6 asset pool allocation; ratio 0.96
-data,mp16_district_manager,,82E7B9F0,,,,,TU6 district map owner
-fn,MP16 district spawn,,82579350,,7D8802A6,,460,TU6 spawn selection by tracker
-call,MP16 district_at,,8272CBF8,,3D40835D,,424,TU6 district lookup by XZ
+data,mp16_district_manager,82DE44F4,82E7B9F0,,,,,District map owner
+fn,MP16 district spawn,82512380,82579350,7D8802A6,7D8802A6,460,460,Spawn selection by tracker; ratio 1.00
+call,MP16 district_at,826A4E70,8272CBF8,3D40835B,3D40835D,424,424,District lookup by XZ; ratio 1.00
 fn,MP16 unregister entity,823993C8,823D9AF8,7D8802A6,7D8802A6,436,436,TU6 removes both embedded tracker memberships before resetting the entity; ratio 1.00
 call,MP16 forget_tracked_entity,821300D0,821400D0,7D8802A6,7D8802A6,264,264,ratio 1.00; erase entity by key from tracker tree at +112
 fn,MP16 stream contains,82136200,82146FE0,7D8802A6,7D8802A6,116,116,ratio 1.00; tracker list proximity query

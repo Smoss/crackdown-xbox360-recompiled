@@ -12,6 +12,7 @@
 #include "guest/mp16_world.h"
 #include "guest/mp16_actions.h"
 #include "guest/mp16_grid.h"
+#include "guest/mp16_crowd.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -258,6 +259,7 @@ static void TestGangDecay(uint8_t* base) {
 }
 
 void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
+  if (guest_test::CrowdVirtual(ctx, target)) return;
   if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (CameraVirtual(ctx, target)) return;
   if (target == kGridRadius || target == kGridHeight) {
@@ -297,6 +299,7 @@ int main() {
   CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
+  CheckCrowd(base, kLayoutTitleUpdate6);
   TestSkillSerialization(base);
   TestGangEvent(base);
   TestGangDecay(base);

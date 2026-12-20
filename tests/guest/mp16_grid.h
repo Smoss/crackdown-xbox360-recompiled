@@ -3,6 +3,24 @@
 #include "check.h"
 #include "guest/guest_world.h"
 #include "mp16/players.h"
+#include "mp16/ai.h"
+
+static uint32_t district_first, district_selected;
+static unsigned district_visits;
+void crackdown_mp16_district_prepare(PPCRegister& tracker) {
+  if (tracker.u32 != district_first) tracker.u64 = district_selected;
+}
+void crackdown_mp16_district_candidate_index(PPCRegister& index) {
+  index.u64 = crackdown::mp16::DistrictBank(index.u32);
+}
+REX_EXTERN(district_visit) {
+  using namespace crackdown;
+  const auto tracker = district_visits ? district_selected : district_first;
+  CHECK(LoadBE32(base + ctx.r6.u32, 276) == district_visits);
+  CHECK(LoadBE32(base + ctx.r4.u32, 0) == LoadBE32(base + tracker, 96));
+  CHECK(LoadBE32(base + ctx.r4.u32, 8) == LoadBE32(base + tracker, 104));
+  ++district_visits;
+}
 
 struct GridRemote {
   uint32_t storage = 0;
@@ -43,6 +61,21 @@ static void TestGrid(uint8_t* base) {
     CHECK(base[p] == 10 + i && base[p+1] == 40 + i);
     CHECK(base[p+2] == 7 + i && base[p+3] == 37 + i);
     CHECK(base[p+4] == 13 + i && base[p+5] == 43 + i);
+  }
+  // The native loop still sees two pointers. Rotate the second through
+  // every seat and verify both the chosen position and the bank written.
+  constexpr auto district = grid + 0x14000;
+  district_first = manager + 288;
+  StoreBE32(base + manager, 608, district_first);
+  StoreBE32(base + manager, 612, district_first + 192);
+  base[manager + 616] = 2;
+  for (unsigned i = 1; i < kSeats; ++i) {
+    district_selected = district_first + i * 192;
+    district_visits = 0;
+    auto ctx = Registers(district, grid);
+    district_pass(ctx, base);
+    CHECK(district_visits == 2);
+    CHECK(LoadBE32(base + district_selected, 20) == i);
   }
   CHECK(base[grid + 61970] == 3);
   for (unsigned offset : {61972u, 61976u})

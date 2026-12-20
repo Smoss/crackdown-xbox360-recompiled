@@ -12,6 +12,8 @@ run apply_pad sub_82412638
 run action_step sub_8240B5B8
 run guest_memset sub_82ABDE40
 host fixed_delta sub_8254C568
+run district_pass sub_82514A78
+host district_visit sub_82136E88
 run advance_grid sub_82137358
 value kStreamingGrid 0x82DE2340
 value kGridManager 0x82DE2338
@@ -80,6 +82,8 @@ run find_event sub_82551C78
 run erase_event sub_82551D30
 run rotate_a sub_82457410
 run rotate_b sub_823854C8
+run publish_crowd sub_823444F8
+value kCrowdCount 0x82F5D268
 value kNetwork 0x82DE27E4
 value kEventManager 0x82DE3FB4
 run link_camera sub_82297210

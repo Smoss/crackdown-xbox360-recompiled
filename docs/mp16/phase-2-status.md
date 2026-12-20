@@ -1518,3 +1518,25 @@ redirects r25 before the first cell read. The native grid test
 checks 16 distinct cells, bounds and intact radius and scale fields
 on each build. Release built, 534 image checks and 12 focused tests
 passed. Live base MP16 remains disabled pending the other bindings.
+
+### 2E crowd views and district traffic
+
+Base now has 15 city and crowd hook sites, nine district hook sites
+and a district spawn wrapper. The verifier checks both native calls
+to the district lookup, the map field and the three references to the
+two crowd view pointers. The two builds use different view arrays.
+
+The native crowd publisher test supplies controllers at the generated
+hook boundaries. It checks controller and tracker positions for one
+region, two regions and one again. The district test rotates seats
+2 through 16 through the second pointer in the native loop, checking
+the positions and bank numbers without changing any tracker ID.
+Release, 12 focused tests and 564 image checks passed.
+
+The TU6 crowd regression (logs 1038 to 1041, before adding the base
+district hooks) matched all 12 observer paths and 60 seconds of world
+checksums. Each district pass visited all four seats. Every game
+reported the same regions, 161286 character queries, 175991 vehicle
+queries and 20416 entity queries. The pedestrian, center and owner
+sites did not fire. Natural target selection above seat 2 remains
+unverified. These live results cover TU6 only.

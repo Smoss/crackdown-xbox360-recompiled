@@ -149,6 +149,13 @@ def check_ai(image, column, records):
         low = word("MP16 gang decay", lower)
         return ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
 
+    def crowd_view(upper, lower):
+        def op(i):
+            return word("MP16 crowd view pass", i)
+        # Manager via lis/addi and the view array offset via lis/ori.
+        manager = ((op(5) & 65535) << 16) + (op(6) & 65535) - (op(6) & 32768) * 2
+        return manager + ((op(upper) & 65535) << 16) + (op(lower) & 65535)
+
     # TU0 goes directly to the timer load. In TU6 a nonzero byte
     # skips that update. On TU0 the same byte belongs to rating zero.
     start = 74 if column == 'tu0' else 73
@@ -166,6 +173,7 @@ def check_ai(image, column, records):
         "mp16_gang_id": word("MP16 gang transition", 60) & 65535,
         "mp16_gang_reset_register": (reset >> 16) & 31,
         "mp16_controller_bank": reset & 65535,
+        "mp16_crowd_views": crowd_view(15, 16),
         "mp16_crowd_eligible": word("MP16 crowd candidate", 38) & 65535,
     }
     failures = 0
@@ -174,6 +182,9 @@ def check_ai(image, column, records):
         if actual != int(row[column], 16 if row['kind'] == 'data' else 10):
             print('MISMATCH %s %s: AI references %08X' % (column, name, actual))
             failures += 1
+    if crowd_view(163, 165) != expected["mp16_crowd_views"] or crowd_view(121, 123) != expected["mp16_crowd_views"] + 4:
+        print("MISMATCH %s: expected consecutive crowd views" % column)
+        failures += 1
     if word("MP16 gang decay", start + (3 if pause else 0)) != 0x8163003C:
         print("MISMATCH %s: expected gang elapsed time load" % column)
         failures += 1
@@ -203,6 +214,7 @@ def check_world(image, column, records):
 
     motion = [int(records['mp16_motion_' + k][column], 16) for k in ('transform', 'linear', 'angular')]
     checks = {
+        'district_manager': global_ref('district spawn', 7, 12),
         'water_manager': global_ref('water height', 5, 10),
         'sync_enabled': global_ref('recompute sync checksum', 7, 8),
         'explosion_manager': global_ref('explosion caller', 0, 1),
@@ -211,6 +223,8 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'district lookups': all(calls('district spawn', i, 'district_at') for i in (22, 34)),
+        'district maps': all(word('district spawn', i) & 65535 == 260 for i in (17, 24)),
         'motion vtable': struct.pack('>III', *motion) in image.data,
         'linear velocity': image.word(motion[1]) == 0x396300D0,
         'angular velocity': image.word(motion[2]) == 0x396300E0,

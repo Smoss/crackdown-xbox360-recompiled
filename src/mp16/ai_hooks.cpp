@@ -352,7 +352,7 @@ void DistrictTracker(unsigned site, PPCRegister& tracker) {
 // The native arrays of counters and density records have only two banks.
 // Remap the loaded register, preserving the tracker's real streaming ID.
 void DistrictIndex(PPCRegister& index) {
-  if (fixed_step && index.u32 >= 2 && index.u32 < kSeats) index.u64 = 1;
+  if (fixed_step) index.u64 = DistrictBank(index.u32);
 }
 
 std::mutex region_mutex;
@@ -393,8 +393,8 @@ namespace {
 // controller from a global. No guest calls occur between these loads.
 thread_local uint32_t crowd_controller;
 thread_local int crowd_seat;
-// 82378DA0 sets up the trackers in 82379BA0 before projecting the
-// views in 8237A5D0. Keep the same transforms for the entire pass,
+// The crowd pass sets up trackers before projecting the views.
+// Keep the same transforms for the entire pass,
 // even if the simulation advances while the crowd job is running.
 struct CrowdViews {
   uint32_t session = 0;
@@ -446,10 +446,12 @@ void crackdown_mp16_crowd_view(PPCRegister& view) {
   if (!roster.HasExternalTracker()) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   if (!guest::Plausible(view.u32)) return;
-  const int seat = mp16::CrowdViewSeat(view.u32, mem.Load32(0x8300EE34).value_or(0),
-      mem.Load32(0x8300EE38).value_or(0), roster.leaders, mp16::AppliedTicks());
+  const auto views = Layout().crowd_views;
+  const auto secondary = mem.Load32(views + 4).value_or(0);
+  const int seat = mp16::CrowdViewSeat(view.u32, mem.Load32(views).value_or(0),
+      secondary, roster.leaders, mp16::AppliedTicks());
   if (!seat || !roster.characters[seat - 1]) return;
-  const int bank = mem.Load32(0x8300EE38) == view.u32 ? 1 : 0;
+  const int bank = secondary == view.u32 ? 1 : 0;
   const auto src = crowd_views.session == roster.session && crowd_views.valid[bank]
       ? crowd_views.transforms[bank].data()
       : mem.View(roster.characters[seat - 1] + 272, 64, false);
@@ -473,7 +475,7 @@ void crackdown_mp16_crowd_view(PPCRegister& view) {
   StoreBE32(dst, 116, std::bit_cast<uint32_t>(20000.f));
 }
 
-// TU6 loads the camera owner for the first crowd center on both paths.
+// The game loads the camera owner for the first crowd center on both paths.
 // A guest camera can be in a different district from the host.
 void crackdown_mp16_crowd_primary(PPCRegister& controller) {
   using namespace crackdown;

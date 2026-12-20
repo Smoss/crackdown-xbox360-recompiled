@@ -12,6 +12,8 @@ run rotate_a sub_824A95C0
 run rotate_b sub_824A9548
 host shared_listener sub_825976F0
 value kEventManager 0x82E7B46C
+run publish_crowd sub_82379BA0
+value kCrowdCount 0x82F8DC48
 value kNetwork 0x82E79C44
 run gang_event sub_8240D520
 run write_skills sub_825AD858
@@ -42,6 +44,8 @@ run tracker_fade sub_82147058
 value kFadeScale 0x82C3972C
 value kFadeRadius 0x82C3B438
 run tracker_contains sub_82140258
+run district_pass sub_8257B9B0
+host district_visit sub_82147BC0
 run advance_grid sub_82148090
 value kStreamingGrid 0x82E79780
 value kTrackerRadiusSquared 0x82E7DA68

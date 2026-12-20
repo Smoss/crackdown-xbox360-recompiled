@@ -102,6 +102,8 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_id"] = [](const GuestLayout& l) { return l.gang_id; };
   a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
   a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
+  a["mp16_district_manager"] = [](const GuestLayout& l) { return l.district_manager; };
+  a["mp16_crowd_views"] = [](const GuestLayout& l) { return l.crowd_views; };
   a["mp16_crowd_eligible"] = [](const GuestLayout& l) { return l.crowd_eligible; };
   a["mp16_water_manager"] = [](const GuestLayout& l) { return l.water_manager; };
   a["mp16_sync_enabled"] = [](const GuestLayout& l) { return l.sync_enabled; };
@@ -229,7 +231,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
-      {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn},

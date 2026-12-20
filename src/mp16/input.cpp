@@ -2201,13 +2201,13 @@ void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
 }
 
 void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  // Host disconnect ends lockstep before TU6 releases the remote trackers.
+  // Host disconnect ends lockstep before the game releases the remote trackers.
   // The city still ticks during that interval, including in unloaded sectors.
   if (mp16::fixed_step || mp16::registry.HasPlayers()) {
-    // TU6 reads the first district's spawn list and passes the second
+    // The game reads the first district's spawn list and passes the second
     // district to the random selector. Either lookup can return null
     // when a tracker crosses into a sector that has not streamed in yet.
-    const auto manager = guest::Load32(base, kTu6DistrictManager);
+    const auto manager = guest::Load32(base, Layout().district_manager);
     if (!manager) return;
     const auto map = guest::Load32(base, manager + 260);
     if (!map) return;

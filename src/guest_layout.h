@@ -35,6 +35,8 @@ struct GuestLayout {
   uint32_t gang_id;
   uint32_t gang_pause;
   uint32_t gang_reset_register;
+  uint32_t district_manager;
+  uint32_t crowd_views;
   uint32_t crowd_eligible;
   uint32_t water_manager;
   uint32_t sync_enabled;
@@ -173,6 +175,8 @@ inline constexpr GuestLayout kLayoutBase = {
     .gang_id = 100,
     .gang_pause = 0,
     .gang_reset_register = 29,
+    .district_manager = 0x82DE44F4,
+    .crowd_views = 0x82FDE454,
     .crowd_eligible = 2697,
     .water_manager = 0x82DE4338,
     .sync_enabled = 0x82DE25C7,
@@ -278,7 +282,6 @@ inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
-inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
 inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
@@ -305,6 +308,8 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .gang_id = 104,
     .gang_pause = 80,
     .gang_reset_register = 30,
+    .district_manager = 0x82E7B9F0,
+    .crowd_views = 0x8300EE34,
     .crowd_eligible = 2689,
     .water_manager = 0x82E7B7F0,
     .sync_enabled = 0x82E79A1B,

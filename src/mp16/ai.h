@@ -51,6 +51,12 @@ class GangEvent {
   }
 };
 
+// Only the two stock counters are available during district spawning.
+// The tracker itself keeps its original ID for streaming membership.
+constexpr uint32_t DistrictBank(uint32_t id) {
+  return id >= 2 && id < kSeats ? 1 : id;
+}
+
 // Keep the host in bank zero. Rotate the second bank on applied ticks
 // so both district passes see the same tracker despite render timing.
 inline int DistrictSeat(uint16_t leaders, uint32_t tick) {
