@@ -338,6 +338,8 @@ data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
 site,crackdown_mp16_crowd_view,,8237AA40,,3D608207,,,Build crowd frustum from simulation pose
 fn,MP16 vehicle update,,82524C40,,7D8802A6,,2820,TU6 vehicle update and chassis registration
+fn,MP16 crowd nodes,,82375450,,7D8802A6,,208,TU6 filter spatial results for a crowd cell
+fn,MP16 spatial query,,82AADA80,,7D8802A6,,352,TU6 query indexed points into descriptor scratch
 fn,MP16 crowd grid,,82368AB8,,7D8802A6,,1280,TU6 allocate region membership links
 fn,MP16 grid insert,,8236A368,,7D8802A6,,112,TU6 attach object to crowd grid
 fn,MP16 leaderboard rows,,8247ACA0,,7D8802A6,,1904,TU6 XL statistics result reader

@@ -127,7 +127,7 @@ Vehicle* Match(const Car& car) {
     if (v.host == car.id) return v.state.type == car.type ? &v : nullptr;
     if (v.host || v.state.type != car.type) continue;
     const float d = Distance(car.origin, v.state.origin);
-    if (d < best) {
+    if (d < best || (match && d == best && PreferTrafficMatch(car, v.state, match->state))) {
       best = d;
       match = &v;
     }

@@ -268,6 +268,25 @@ void TestTraffic() {
     }
     CHECK(total == 32);
   }
+  // Repeated spawns on the same lane. Car 88 is already 21.6 m
+  // ahead when it first appears in a packet next to car 89.
+  {
+    Car host;
+    host.id = 88;
+    host.position = {21.6f, 0, 0};
+    Car ahead = host, behind = host;
+    behind.id = 89;
+    behind.position = {};
+    CHECK(PreferTrafficMatch(host, ahead, behind));
+    CHECK(!PreferTrafficMatch(host, behind, ahead));
+    ahead.id = 97;
+    behind.id = host.id;
+    CHECK(PreferTrafficMatch(host, ahead, behind));
+    behind.position = host.position;
+    CHECK(PreferTrafficMatch(host, behind, ahead));
+    behind.id = 98;
+    CHECK(PreferTrafficMatch(host, ahead, behind));
+  }
   TrafficSelection input;
   input.leaders = Bit(1) | Bit(6) | Bit(16);
   input.centers[5] = {500,0,0};

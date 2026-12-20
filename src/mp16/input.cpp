@@ -2528,6 +2528,45 @@ void crackdown::hooks::Mp16RaceGate(PPCContext& ctx, uint8_t* base, GuestFunctio
   }
 }
 
+namespace {
+// Navigation and deferred crowd work share the TU6 index's result
+// array. The native filter reads the IDs after the query returns, so
+// own a private descriptor and result array for the entire filter.
+struct CrowdQuery {
+  static inline thread_local CrowdQuery* active = nullptr;
+  CrowdQuery* previous = std::exchange(active, this);
+  uint32_t storage = 0;
+
+  ~CrowdQuery() {
+    active = previous;
+    if (storage) REX_RUNTIME()->GetGuestHeap().SystemHeapFree(storage);
+  }
+};
+}
+
+void crackdown::hooks::Mp16CrowdNodes(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  CrowdQuery query;
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16SpatialQuery(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  auto* query = CrowdQuery::active;
+  if (!query || query->storage) return original(ctx, base);
+  const auto index = ctx.r3.u32;
+  const auto count = guest::Load32(base, index + 8);
+  constexpr uint32_t header = 24;
+  if (count && count <= (UINT32_MAX - header) / 4) {
+    query->storage = REX_RUNTIME()->GetGuestHeap().SystemHeapAlloc(header + count * 4);
+    if (query->storage) {
+      std::memcpy(base + query->storage, base + index, header);
+      guest::Store32(base, query->storage + 20, query->storage + header);
+      ctx.r3.u64 = query->storage;
+    }
+  }
+  original(ctx, base);
+}
+
 // TU6 copies the second word of its stack descriptor to grid+1568 and
 // allocates that many 8-byte region links. More than one neighbourhood
 // can stay resident while the party moves between checkpoints.

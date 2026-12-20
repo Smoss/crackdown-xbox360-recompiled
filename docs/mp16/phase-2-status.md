@@ -1013,7 +1013,7 @@ with everyone still on foot. It exercises scoring and replication, not
 player navigation or driving a road course.
 
 ```powershell
-python tools/mp16-check-parity.py --race-test --seconds 30 @logs
+python tools/mp16-check-parity.py --race-test --seconds 75 @logs
 ```
 
 Logs 810–813 matched all 35 start positions and 66 board changes.
@@ -1025,15 +1025,37 @@ for exhaustion. The legacy XL leaderboard reader tolerates an empty
 result. The facing check at 821C19B0 resolves the chosen tracker
 against the entire roster and skips detached trackers.
 
-**World parity remains open.** The strict command above reports
-matching standings and then fails on the traffic checksum at frame
+**Original failure (810–813).** The strict command above reported
+matching standings and then failed on the traffic checksum at frame
 510. Agent hashes matched through the finish, then differed at 780.
 Logs 814–817 tested delaying ambient requests for 12 frames after
 a jump over 180 m. The first traffic difference moved to frame 570
 and Agent differences still appeared at 780, so that change was
 removed. Keep the world checks enabled when investigating this route.
 
-The final build also passed the four-seat Rocket Tag and city regression
+The build before the traffic fixes also passed the four-seat Rocket Tag and city regression
 in logs 818–821. All 75 world comparisons matched through frame 2,250,
 including the split and regroup, 13 vehicle arrivals, 152 NPC hits,
 respawn, live tag transfers at ticks 1,571 and 1,941 and weapon restore.
+
+### Race traffic and pedestrian searches
+
+Logs 854–857 matched 1,838 spatial queries by center, radius and
+result count. Logging the node IDs in 858–861 showed different lists
+at tick 172 for identical inputs. TU6 writes search results into the
+index's shared array. In MP16 the crowd filter at 82375450 now owns
+a private result buffer until it finishes reading the IDs returned by
+82AADA80. The index and the node data remain shared.
+
+Logs 862–865 and 866–869 then matched through the course switch.
+In both runs all guests paired host car 88 with local car 89 at the
+same spawn point. The first correction moved the wrong car 21.6 m
+at tick 1,120 and the world checksum differed at frame 1,140.
+For equal spawn distances the matcher now prefers the nearest live
+position, then matching creation ID, then the lowest local ID.
+
+With both fixes, logs 870–873 passed the strict 75-second run through
+frame 2,250. All guests paired cars 88 and 89 correctly. All 35 course
+starts, 66 leaderboard changes and 75 world samples matched. The fixture
+moves four physical Agents to the rooftop gates and switches to Road 33
+on foot. Driving a road course still needs a separate live test.

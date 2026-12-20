@@ -7,6 +7,7 @@
 #include <mutex>
 #include <limits>
 #include <set>
+#include <tuple>
 #include "lockstep16/engine.h"
 
 namespace crackdown::mp16 {
@@ -35,6 +36,17 @@ struct Car {
   }
   bool operator==(const Car&) const = default;
 };
+
+// Multiple cars can enter through the same lane before either makes
+// the replication budget. Compare live positions for equal origins,
+// then use creation order so guest heap addresses never decide a tie.
+inline bool PreferTrafficMatch(const Car& host, const Car& candidate, const Car& current) {
+  const auto rank = [&](const Car& local) {
+    return std::tuple{Distance(host.position, local.position), local.id != host.id, local.id};
+  };
+  return rank(candidate) < rank(current);
+}
+
 struct Blast {
   uint32_t id, frame, type, source;
   Point position;
