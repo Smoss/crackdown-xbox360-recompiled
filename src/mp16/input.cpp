@@ -750,7 +750,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto& peer = peers[spot.slot - 1];
       if (!peer || !SameLaunchArea(origin, *peer)) ready = false;
     }
-    if (ready) {
+    if (ready || Mp16ReplayTest()) {
       preview_slot.fetch_or(members);
       placed = true;
     }
@@ -2052,7 +2052,7 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
 }
 
 void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!mp16::retired_campaign) return original(ctx, base);
+  if (!mp16::retired_campaign && !Mp16ReplayTest()) return original(ctx, base);
   // The party has gone away but TU6 can keep the campaign loaded.
   // Its second controller no longer represents the departing agent.
   // Keep the title's no-write continuation for menu actions like Quit.

@@ -49,6 +49,14 @@ struct Frame {
   uint64_t checksum = 0;  // World immediately before this logical tick.
   std::array<Pad, kSeats> pads{};
   bool operator==(const Frame&) const = default;
+  Bytes Bundle(uint32_t epoch) const;
+  static std::optional<Frame> Decode(uint32_t epoch, std::span<const uint8_t> packet);
+  uint64_t NextHash() const {
+    auto result = checksum;
+    for (const auto& pad : pads)
+      for (auto v : pad) result = result * 131 + v;
+    return result * 131 + mask;
+  }
 };
 struct WorldCheck {
   uint32_t frame, count;

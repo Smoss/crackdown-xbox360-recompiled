@@ -944,6 +944,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
     parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--replay", type=Path, help="compare an independent ReplayRun log with the recording peers")
     parser.add_argument("--stage-a", action="store_true",
                         help="also verify two distinct Agents, combat, respawn, explosives and driving")
     route = parser.add_mutually_exclusive_group()
@@ -1013,6 +1014,30 @@ def main():
         for slot, _, samples, _ in runs:
             if samples[frame] != host[frame]:
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
+    if args.replay:
+        path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
+        recorded = path.read_text(encoding="utf8", errors="replace")
+        hashes = re.findall(rf"record finished valid=true ticks={end+1} hash=([0-9A-F]{{16}})", recorded)
+        if len(hashes) != 1:
+            raise ValueError(f"{path}: missing exact recording endpoint")
+        slot, _, playback, spawns = read(args.replay, end, len(slots))
+        if slot != 1 or spawns != expected:
+            raise ValueError("replay roster or spawn timing changed")
+        for frame in range(30, end+1, 30):
+            if playback[frame] != host[frame]:
+                raise ValueError(f"replay differs from the recorded host at frame {frame}")
+        log = args.replay.read_text(encoding="utf8", errors="replace")
+        marker = f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} elapsed="
+        if log.count(marker) != 1 or "party joined slot=" in log:
+            raise ValueError("expected a completed independent replay with the same final input hash")
+        if end >= 150 and "active input tick=" in recorded:
+            initial = re.search(r"detail seat=1 xyz=(\S+)", recorded)
+            position = r"render seat=1 tick=150 .*? xyz=(\S+)"
+            actual, original = re.search(position, log), re.search(position, recorded)
+            if not initial or not actual or not original or actual[1] != original[1] or initial[1] == actual[1]:
+                raise ValueError("recorded input did not reproduce host movement at tick 150")
+            print(f"Replay reproduced host movement from {initial[1]} to {actual[1]}.")
+        print(f"Replay matched all {end//30} samples, spawn times and input hash {hashes[0]}.")
     if args.targeting:
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:

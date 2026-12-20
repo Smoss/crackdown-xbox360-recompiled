@@ -11,6 +11,9 @@ param(
     [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$Run,
     # Copy a prior isolated campaign for this same seat into a new run.
     [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$FromRun,
+    [ValidateRange(30,18000)][int]$RecordTicks,
+    [ValidatePattern('^[a-zA-Z0-9_-]{1,40}$')][string]$ReplayRun,
+    [switch]$FastReplay,
     [uri]$Worker,
     [switch]$RelayOnly,
     [switch]$StreamingTest,
@@ -28,9 +31,11 @@ param(
     [switch]$TunnelTest,
     [switch]$DriverTest,
     [switch]$AutoRoom,
+    [ValidateSet(4,6)][int]$AutoSeats = 4,
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($FastReplay -and -not $ReplayRun) { throw 'FastReplay requires ReplayRun.' }
 if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
 }
@@ -58,11 +63,24 @@ if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $Tu
 $root = Split-Path $PSScriptRoot -Parent
 $build = Join-Path $root 'build'
 $label = $Name.ToLowerInvariant()
-if ($AutoRoom -and ($Worker -or $label -notmatch '^[a-d]$' -or
+if ($AutoSeats -eq 6 -and (-not $AutoRoom -or -not $StreetLevel -or $GangTest -or $BossTest -or
+    $SupplyTest -or $OrbTest -or $HiddenOrbTest -or $LeaveTest -or $EndRoomTest -or $SkillTest)) {
+    throw 'Six-seat AutoRoom requires the standard StreetLevel smoke route.'
+}
+if ($AutoRoom -and ($Worker -or 'abcdef'.Substring(0,$AutoSeats).IndexOf($label) -lt 0 -or
     -not ($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest))) {
-    throw 'AutoRoom requires a loopback scripted route and profiles a through d.'
+    throw 'AutoRoom requires a loopback scripted route and a profile within the selected seats.'
 }
 $profiles = Join-Path $build 'online-instances\mp16'
+if ($RecordTicks -or $ReplayRun) {
+    if ($Worker -or $label -ne 'a' -or -not $StreetLevel -or -not $AutoRoom -or $FromRun -or
+        $GangTest -or $BossTest -or $OrbTest -or $HiddenOrbTest -or $SupplyTest -or $LeaveTest -or
+        $EndRoomTest -or $DocksSlot -ne 2 -or $SkillTest -or $Run -or
+        ($RecordTicks -and $ReplayRun) -or ($RecordTicks % 30)) {
+        throw 'RecordTicks or ReplayRun requires a fresh Roam-a AutoRoom StreetLevel run with default settings and whole seconds.'
+    }
+}
+if ($ReplayRun) { $recording = Join-Path $profiles "runs\$ReplayRun\a\user_data\mp16.replay" }
 if ($FromRun) { $prior = Join-Path $profiles "runs\$FromRun\$label\user_data" }
 # Each launch uses a fresh sandbox by default. The campaign save changes
 # the starting vehicles even at the same supply point. Keep prior saves.
@@ -96,6 +114,10 @@ if ($Worker) {
     $service = $Worker.AbsoluteUri
 }
 $settings = Join-Path $folder 'settings.toml'
+if ($ReplayRun) {
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    Copy-Item -LiteralPath $recording -Destination (Join-Path $folder 'mp16.replay')
+}
 if ($FromRun) {
     foreach ($file in '4D5307DC\profile\User\63E83FFF',
                       'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
@@ -139,7 +161,11 @@ $start.WorkingDirectory = $build
 $start.UseShellExecute = $false
 $start.Environment['CRACKDOWN_LOBBY'] = $service
 $start.Environment['CRACKDOWN_MP16'] = '1'
+$start.Environment['CRACKDOWN_MP16_RECORD'] = [string]$RecordTicks
+$start.Environment['CRACKDOWN_MP16_REPLAY'] = [string][int][bool]$ReplayRun
+$start.Environment['CRACKDOWN_MP16_FAST_REPLAY'] = [string][int]$FastReplay.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUTO_ROOM'] = $(if ($AutoRoom) { $label } else { '' })
+$start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent

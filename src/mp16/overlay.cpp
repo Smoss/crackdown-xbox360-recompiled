@@ -13,6 +13,7 @@
 #include "mp16/menu_pad.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
+#include "mp16/replay.h"
 #include "online_bridge.h"
 #include "online_log.h"
 #include "online_runtime.h"
@@ -20,12 +21,53 @@
 
 namespace crackdown::mp16 {
 namespace {
+// Pair the applied physics packets with the original host bundles, even
+// when the network is several ticks ahead of the game thread.
+struct Recorder {
+  std::ofstream out;
+  std::optional<ReplayCursor> cursor;
+  std::deque<Frame> waiting;
+  unsigned limit = 0;
+  void Stop(bool ok) {
+    out.close();
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "record finished valid={} ticks={} hash={:016X}",
+                           ok && !out.fail(), cursor->tick, cursor->hash);
+    cursor.reset();
+    waiting.clear();
+  }
+  void Begin(const Lobby& lobby) {
+    limit = Mp16RecordTicks();
+    if (!limit) return;
+    cursor.emplace(lobby.settings);
+    out.open(Mp16ReplayPath(), std::ios::binary);
+    Bytes length(4);
+    StoreBE32(length.data(), 0, limit);
+    ReplayStart start{lobby.settings, lobby.campaign(), lobby.Orbs()};
+    if (!WriteRecord(out, start.Encode()) || !WriteRecord(out, length)) Stop(false);
+  }
+  void Input(const Frame& f) {
+    if (!cursor) return;
+    if (waiting.size() >= 16) return Stop(false);
+    waiting.push_back(f);
+  }
+  void World(const Bytes& packet) {
+    if (!cursor) return;
+    const auto sample = WorldFrame::Decode(1, cursor->epoch, packet);
+    if (!sample || waiting.empty() || !cursor->Accept(waiting.front(), *sample) ||
+        !WriteRecord(out, waiting.front().Bundle(cursor->epoch)) || !WriteRecord(out, packet))
+      return Stop(false);
+    waiting.pop_front();
+    if (sample->frame == limit) Stop(true);
+  }
+};
+
 // Owned by the ImGui thread. This diagnostic is opt-in on the local Worker
 // and measures input delivery independently of the guest simulation.
 struct Session {
   std::string match;
   int slot = 0;
   Lobby lobby{0};
+  Recorder recorder;
   std::optional<LockstepEngine16> engine;
   double announce = 0, next = 0;
   uint64_t input_hash = 0;
@@ -58,6 +100,27 @@ struct Session {
   int boss_number = 0;
   std::array<uint8_t, kSeats> presets_before{};
 
+  void LoadCampaign(const Start& settings, const CampaignWorld& campaign, double now) {
+    if (!launch_time) {
+      launch_time = now;
+      ConfigureSpawn(settings, slot);
+      PrepareCampaign(campaign, slot);
+      launching = true;
+    }
+    // XUI may still be opening the Campaign tile when the roster
+    // freezes. Retry once only if the main menu is still active.
+    if (!campaign_controller && main_menu_quit::InMainMenu() && launch_attempts < 2 &&
+        now - launch_time >= .35 + 4 * launch_attempts) {
+      menu_pad.Press(0x5800, 4096);
+      confirm_at = now + .55;
+      ++launch_attempts;
+    }
+    if (confirm_at && now >= confirm_at) {
+      if (!campaign_controller && now - confirm_at < 1) menu_pad.Press(0x5800, 4096);
+      confirm_at = 0;
+    }
+  }
+
   void Pump(const online::Party& party, double now) {
     uint16_t mask = 0;
     for (const auto& m : party.members) mask |= Bit(m.slot);
@@ -89,24 +152,7 @@ struct Session {
         }
       }
       if (lobby.locked()) {
-        if (!launch_time) {
-          launch_time = now;
-          ConfigureSpawn(lobby.settings, slot);
-          PrepareCampaign(lobby.campaign(), slot);
-          launching = true;
-        }
-        // XUI may still be opening the Campaign tile when the roster
-        // freezes. Retry once only if the main menu is still active.
-        if (!campaign_controller && main_menu_quit::InMainMenu() && launch_attempts < 2 &&
-            now - launch_time >= .35 + 4 * launch_attempts) {
-          menu_pad.Press(0x5800, 4096);
-          confirm_at = now + .55;
-          ++launch_attempts;
-        }
-        if (confirm_at && now >= confirm_at) {
-          if (!campaign_controller && now - confirm_at < 1) menu_pad.Press(0x5800, 4096);
-          confirm_at = 0;
-        }
+        LoadCampaign(lobby.settings, lobby.campaign(), now);
         if (hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
           WeaponUnlocks weapons{};
           OrbProfile orbs;
@@ -131,6 +177,7 @@ struct Session {
         ConfigureSpawn(lobby.settings, slot, &lobby.Orbs());
         SetInputSession(lobby.settings.epoch, slot);
         engine.emplace(lobby.settings, slot, ms);
+        if (slot == 1) recorder.Begin(lobby);
       }
       std::deque<WorldCheck> checks;
       std::deque<Bytes> updates;
@@ -143,9 +190,11 @@ struct Session {
       if (slot == 1) {
         for (int s = 2; s <= kSeats; ++s) if (!(mask & Bit(s))) engine->Disconnect(s);
         engine->Settings(lobby.settings.pvp, lobby.settings.bubbles);
-        for (const auto& packet : updates)
+        for (const auto& packet : updates) {
+          recorder.World(packet);
           for (int s = 2; s <= kSeats; ++s)
             if (mask & engine->mask() & Bit(s)) send(s, packet);
+        }
       }
       if (now >= feed.next) {
         const uint16_t active = mask & engine->mask();
@@ -194,6 +243,10 @@ struct Session {
       }
       pad[kRoomSave] = shutdown.Signal(slot, leave_save == LeaveSave::Complete);
       if (auto f = engine->Poll(ms, pad, input_hash, send)) {
+        recorder.Input(*f);
+        // Exercise the ordinary device capture path. The standalone
+        // replay receives only the resulting action bytes.
+        if (recorder.cursor && f->tick == 90) menu_pad.Move(MenuPad::Forward, 1500);
         const auto previous = shutdown.waiting;
         if (shutdown.Observe(*f)) {
           leave_started = now;
@@ -206,10 +259,9 @@ struct Session {
         }
         for (int i = 0; i < kSeats; ++i) {
           buttons[i] = uint8_t(std::count_if(f->pads[i].begin(), f->pads[i].end(), [](uint8_t v) { return v != 0; }));
-          for (auto v : f->pads[i]) input_hash = input_hash * 131 + v;
         }
         if (!overflow) overflow = !QueueInputFrame(*f);
-        input_hash = input_hash * 131 + f->mask;
+        input_hash = f->NextHash();
         next = std::max(next + 1.0 / 30, now);
       }
     });
@@ -218,6 +270,85 @@ struct Session {
       std::lock_guard guard(presence.mutex);
       presence.remote = feed.players;
       presence.remote[slot - 1].reset();
+    }
+  }
+};
+
+// Single-process catch-up diagnostic. Drive a fresh TU6 campaign from
+// the recorded launch without creating a room or sending any live pads.
+struct ReplayTest {
+  std::ifstream file;
+  std::optional<ReplayStart> start;
+  std::optional<ReplayCursor> cursor;
+  uint32_t limit = 0, checked = 0;
+  double began = 0;
+  bool done = false;
+  void Finish(const char* result) {
+    done = true;
+    replay_ready = 0;
+    file.close();
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "replay result={} applied={} verified={} hash={:016X} elapsed={:.2f}",
+        result, AppliedTicks(), checked, cursor ? cursor->hash : 0, began ? OnlineNowSeconds()-began : 0.);
+  }
+  void Pump(Session& state) {
+    if (done || !Online().SignedIn()) return;
+    const auto now = OnlineNowSeconds();
+    if (!start) {
+      if (!main_menu_quit::InMainMenu()) {
+        if (now >= state.next) {
+          menu_pad.Press(0x5814, 16);
+          state.next = now + 1;
+        }
+        return;
+      }
+      file.open(Mp16ReplayPath(), std::ios::binary);
+      start = ReplayStart::Decode(ReadRecord(file));
+      const auto length = ReadRecord(file);
+      if (!start || length.size() != 4) return Finish("invalid-header");
+      limit = LoadBE32(length.data(), 0);
+      if (!limit || limit > 18000 || limit % 30) return Finish("invalid-length");
+      state.slot = 1;
+    }
+    if (!cursor) {
+      state.LoadCampaign(start->settings, start->campaign, now);
+      if (campaign_error || now-state.launch_time > 90) return Finish("campaign-error");
+      WeaponUnlocks weapons{};
+      OrbProfile orbs;
+      if (hud_frames < 15 || !LoadedSkills(weapons, orbs)) return;
+      ConfigureSpawn(start->settings, 1, &start->orbs);
+      cursor.emplace(start->settings);
+      began = now;
+      SetInputSession(cursor->epoch, 1);
+    }
+    // Sample the applied tick before draining checks. If the game thread
+    // finishes the last step during this pump, verify it on the next one.
+    const auto applied = AppliedTicks();
+    if (world.mismatch) return Finish("mismatch");
+    {
+      std::lock_guard guard(world.mutex);
+      while (!world.checks.empty()) {
+        const auto check = world.checks.front();
+        world.checks.pop_front();
+        if (check.frame != checked + 30) return Finish("missing-check");
+        checked = check.frame;
+      }
+    }
+    if (applied > limit) {
+      if (checked != limit || world.verified != limit || world.mismatch || file.peek() != EOF)
+        return Finish("incomplete");
+      return Finish("matched");
+    }
+    while (cursor->tick <= limit && cursor->tick < applied + 8) {
+      const auto frame = Frame::Decode(cursor->epoch, ReadRecord(file));
+      auto packet = ReadRecord(file);
+      auto sample = WorldFrame::Decode(1, cursor->epoch, packet);
+      if (!frame || !sample || !cursor->Accept(*frame, *sample)) return Finish("invalid-tick");
+      {
+        std::lock_guard guard(world.mutex);
+        world.incoming.emplace(frame->tick, std::move(*sample));
+      }
+      if (!QueueInputFrame(*frame)) return Finish("overflow");
+      if (Mp16FastReplay()) replay_ready = cursor->tick;
     }
   }
 };
@@ -288,9 +419,11 @@ void Launch(Session& state, int slots) {
   }
 }
 
-// One isolated four-window route per local Worker. Use the same directory,
+// One isolated route per local Worker. Use the same directory,
 // ready exchange and campaign launch as the interactive panel.
 void AutoRoom(Session& state, const std::optional<online::Party>& party, char label) {
+  const int seats = Mp16AutoSeats();
+  const auto full = (1u << seats) - 1;
   static bool finished = false;
   static double next = 0;
   if (finished || !Online().SignedIn()) return;
@@ -309,11 +442,11 @@ void AutoRoom(Session& state, const std::optional<online::Party>& party, char la
     if (label == 'a') {
       online::SessionOptions options;
       options.privacy = online::kPrivacyPublic;
-      Online().HostPlayerMatch({}, 4, options);
+      Online().HostPlayerMatch({}, seats, options);
       next = now + 4;
     } else {
       for (const auto& ad : Online().PlayerMatchResults()) {
-        if (ad.name != "Roam-a" || ad.slots != 4) continue;
+        if (ad.name != "Roam-a" || ad.slots != seats) continue;
         Online().JoinPlayerMatch(ad.session);
         next = now + 4;
         return;
@@ -322,10 +455,10 @@ void AutoRoom(Session& state, const std::optional<online::Party>& party, char la
     }
     return;
   }
-  if (party->slots != 4 || state.slot < 1 || state.slot > 4) return;
+  if (party->slots != seats || state.slot < 1 || state.slot > seats) return;
   state.lobby.Select(uint8_t(state.slot - 1), true);
-  if (label == 'a' && state.slot == 1 && state.lobby.settings.mask == 15 &&
-      state.lobby.ready == 15) Launch(state, party->slots);
+  if (label == 'a' && state.slot == 1 && state.lobby.settings.mask == full &&
+      state.lobby.ready == full) Launch(state, party->slots);
 }
 
 void Panel(Session& state, const std::optional<online::Party>& party) {
@@ -482,6 +615,11 @@ void DrawLobby() {
   if (!OnlineRunning()) {
     SetInputSession(0);
     state = {};
+    return;
+  }
+  if (Mp16ReplayTest()) {
+    static ReplayTest replay;
+    replay.Pump(state);
     return;
   }
   auto party = Online().party();

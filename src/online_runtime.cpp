@@ -289,9 +289,14 @@ bool Mp16SkillTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+int Mp16AutoSeats() {
+  static const auto six = EnvironmentValue("CRACKDOWN_MP16_AUTO_SEATS") == "6";
+  return six ? 6 : 4;
+}
+
 char Mp16AutoRoom() {
   static const auto label = EnvironmentValue("CRACKDOWN_MP16_AUTO_ROOM");
-  return label.size() == 1 && label[0] >= 'a' && label[0] <= 'd' && Mp16StreamingTest()
+  return label.size() == 1 && label[0] >= 'a' && label[0] < 'a' + Mp16AutoSeats() && Mp16StreamingTest()
       ? label[0] : 0;
 }
 
@@ -302,6 +307,28 @@ bool Mp16StreamingTest() {
 }
 
 bool Mp16Enabled() { return g_mp16.load(); }
+std::filesystem::path Mp16ReplayPath() {
+  std::lock_guard lock(g_mutex);
+  return g_user_dir / "mp16.replay";
+}
+unsigned Mp16RecordTicks() {
+  static const auto value = EnvironmentValue("CRACKDOWN_MP16_RECORD");
+  if (Mp16AutoRoom() != 'a' || !Mp16StreetTest() || value.size() > 5) return 0;
+  unsigned ticks = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') return 0;
+    ticks = ticks*10 + (c-'0');
+  }
+  return ticks <= 18000 && ticks % 30 == 0 ? ticks : 0;
+}
+bool Mp16FastReplay() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_FAST_REPLAY") == "1";
+  return enabled && Mp16ReplayTest();
+}
+bool Mp16ReplayTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_REPLAY") == "1";
+  return enabled && Mp16AutoRoom() == 'a' && Mp16StreetTest();
+}
 std::filesystem::path Mp16CampaignPath() {
   std::lock_guard lock(g_mutex);
   return CampaignSavePath(g_user_dir);

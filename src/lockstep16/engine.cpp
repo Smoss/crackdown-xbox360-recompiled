@@ -27,18 +27,34 @@ Bytes Header(uint8_t type, uint32_t epoch, uint32_t tick) {
   Put(b, tick, 4);
   return b;
 }
-Bytes Bundle(uint32_t epoch, const Frame& f) {
-  Bytes b = Header(kBundle, epoch, f.tick);
-  Put(b, f.mask, 2);
-  b.push_back(f.pvp);
-  b.push_back(f.bubbles);
-  Put(b, f.checksum, 8);
+}  // namespace
+
+Bytes Frame::Bundle(uint32_t epoch) const {
+  Bytes b = Header(kBundle, epoch, tick);
+  Put(b, mask, 2);
+  b.push_back(pvp);
+  b.push_back(bubbles);
+  Put(b, checksum, 8);
   for (int i = 0; i < kSeats; ++i) {
-    if (f.mask & Bit(i + 1)) b.insert(b.end(), f.pads[i].begin(), f.pads[i].end());
+    if (mask & Bit(i + 1)) b.insert(b.end(), pads[i].begin(), pads[i].end());
   }
   return b;
 }
-}  // namespace
+
+std::optional<Frame> Frame::Decode(uint32_t epoch, std::span<const uint8_t> b) {
+  if (!epoch || b.size() < 21 || b[0] != kBundle || Get(b, 1, 4) != epoch ||
+      b[11] > 1 || !b[12] || b[12] > kSeats) return {};
+  const auto active = uint16_t(Get(b, 9, 2));
+  if (!(active & 1) || b.size() != 21 + std::popcount(active) * sizeof(Pad)) return {};
+  Frame f{uint32_t(Get(b, 5, 4)), active, b[11] != 0, b[12], Get(b, 13, 8)};
+  size_t offset = 21;
+  for (int i = 0; i < kSeats; ++i) {
+    if (!(active & Bit(i + 1))) continue;
+    std::copy_n(b.begin() + offset, sizeof(Pad), f.pads[i].begin());
+    offset += sizeof(Pad);
+  }
+  return f;
+}
 
 bool Start::Valid() const {
   const bool profiles = HasSkills();
@@ -153,7 +169,7 @@ bool LockstepEngine16::Receive(int from, std::span<const uint8_t> b, uint64_t no
       if (it == frames_.end()) return false;
       if (it->second.checksum != Get(b, 9, 8) && !drift_)
         drift_ = Drift{t, from, it->second.checksum, Get(b, 9, 8)};
-      send(from, Bundle(start_.epoch, it->second));
+      send(from, it->second.Bundle(start_.epoch));
     }
     for (uint32_t i = 0; i < 3 && i <= t; ++i) {
       const auto target = t + start_.delay - i;
@@ -173,19 +189,10 @@ bool LockstepEngine16::Receive(int from, std::span<const uint8_t> b, uint64_t no
       send(1, repair);
       return true;
     }
-    if (from != 1 || b[0] != kBundle || b.size() < 21 || t < tick_ || t - tick_ > start_.delay ||
-        b[11] > 1 || !b[12] || b[12] > kSeats) return false;
-    const auto active = uint16_t(Get(b, 9, 2));
-    if (!(active & 1) || !(active & Bit(slot_)) || (active & ~mask()) ||
-        b.size() != 21 + std::popcount(active) * sizeof(Pad)) return false;
-    Frame f{t, active, b[11] != 0, b[12], Get(b, 13, 8)};
-    size_t offset = 21;
-    for (int i = 0; i < kSeats; ++i) {
-      if (!(active & Bit(i + 1))) continue;
-      std::copy_n(b.begin() + offset, sizeof(Pad), f.pads[i].begin());
-      offset += sizeof(Pad);
-    }
-    frames_.try_emplace(t, f);
+    if (from != 1 || t < tick_ || t - tick_ > start_.delay) return false;
+    auto f = Frame::Decode(start_.epoch, b);
+    if (!f || !(f->mask & Bit(slot_)) || (f->mask & ~mask())) return false;
+    frames_.try_emplace(t, *f);
   }
   last_[from - 1] = now;
   return true;
@@ -220,7 +227,7 @@ std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64
     }
     f = Frame{tick_, mask(), start_.pvp, start_.bubbles, checksum, input.pads};
     frames_.emplace(tick_, f);
-    const Bytes bytes = Bundle(start_.epoch, f);
+    const Bytes bytes = f.Bundle(start_.epoch);
     for (int s = 2; s <= kSeats; ++s) if (mask() & Bit(s)) send(s, bytes);
   } else {
     if (now - last_[0] >= kTimeout * 2) {

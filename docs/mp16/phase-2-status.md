@@ -697,3 +697,51 @@ matched with `--skills --boss-reload --seconds 17`.
 Natural encounter triggers and simultaneous defeats remain untested.
 WASAPI failed to initialize on the test machine, so the Agency Director
 voiceover is unverified.
+
+### 2C · Catch-up replay diagnostic (TU6, loopback)
+
+Use `-AutoRoom -StreetLevel` on four fresh sandboxes. Add
+`-RecordTicks 1800` on Roam-a only. Wait for `record finished valid=true`.
+After closing the four games, launch a fresh Roam-a with
+`-AutoRoom -StreetLevel -ReplayRun <host-run-id>` and optionally
+`-FastReplay`. Use the same loopback Worker. The verifier starts a
+campaign without joining a party, disables saves and stops at the final
+sample. Pass the four recording logs plus `--seconds 60 --replay <log>`
+to `tools/mp16-check-parity.py`. The duration must match RecordTicks / 30.
+
+The recording pairs the host's ordered pad bundles with its vehicle,
+explosion and checksum packets by applied tick. It starts at the launch
+barrier with the roster, host world prefix, supply mask and personal
+profiles. The stream rejects gaps, stale sessions, mismatched input
+history and missing one-second samples. Replay uses the same street
+route settings as the recorder. It runs every TU6 update, removing
+the integer frame sleep and swap interval during accelerated playback.
+
+Logs 654–657 matched through frame 1800, including the district split,
+12 vehicle arrivals, four NPC hits and respawn at frame 781. This first
+recording contained neutral pads. Log 658 reproduced the 60 samples in
+57.68 seconds. Batching simulation updates diverged on all four agents
+at frame 60 in log 659 and was removed. Log 660 lacked some comparison
+lines due to rate limiting. With the complete frame loop and a dedicated
+log budget, log 661 reproduced all 60 samples, the spawn schedule and
+input hash 768F11502DD77E9F in 10.85 seconds, excluding campaign load.
+These are TU6 object checksum sums with the native manager disabled.
+
+The recorder now holds forward for 1.5 seconds at tick 90 through
+the local controller path. Playback only gets the captured actions.
+Logs 662–665 contained 44 nonzero host frames. Replay 666 matched all
+ten samples, the host position at tick 150 and the final input hash
+in 2.35 seconds.
+
+For a six-seat smoke run use `-AutoSeats 6` on profiles a–f and
+`-RecordTicks 300` on a. This tests a clustered start. Logs 667–672
+contained 45 nonzero host frames. Seat 6 closed after recording and
+all five survivors released it at frame 395, matching through frame
+720. Replay 673 reproduced all ten samples, the approximately 11.9 m
+movement, the spawn schedule and hash 6FF516526E524FF2 in 3.21 seconds.
+Use `--seconds 10 --drop 6 --replay <log>` with the six live logs.
+Only the live games ran the dropout portion.
+
+The file path tests replay from launch. It does not yet provide mid-game
+checkpoints, network catch-up or live slot admission. Rendering remains
+enabled. The ten-minute, six-agent live recording is still outstanding.

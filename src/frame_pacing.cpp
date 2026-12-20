@@ -247,6 +247,16 @@ void crackdown::hooks::FrameLoop(PPCContext& ctx, uint8_t* base, GuestFunction o
   crackdown::NoteGuestFrame();
   crackdown::PumpOnlineNetwork();
   crackdown::NoteLockstepFrame(lockstep, crackdown::lockstep::LogicalTick(base, crackdown::Layout()));
+  if (mp16::replay_ready && mp16::fixed_step) {
+    // Keep every native frame callback, including the timing object's
+    // update. Only remove the outer loop's integer 1000/rate sleep.
+    const auto limiter = Layout().limiter_frame_rate;
+    const auto saved = LoadGuest32(base, limiter);
+    StoreGuest32(base, limiter, 1001);
+    original(ctx, base);
+    StoreGuest32(base, limiter, saved);
+    return;
+  }
   original(ctx, base);
 }
 
@@ -310,7 +320,7 @@ void crackdown::hooks::SwapPacket(PPCContext& ctx, uint8_t* base, GuestFunction 
 // waited a whole extra vblank; the host presents without tearing either way. Host-paced rates take interval 0.
 void crackdown::hooks::SwapCallback(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   const int rate = FrameRate();
-  if (crackdown::HostPacedFrameRate(rate)) {
+  if (mp16::replay_ready || crackdown::HostPacedFrameRate(rate)) {
     ctx.r3.u64 = ctx.r3.u32 & ~kSwapPresentIntervalMask;
   } else if (HighFrameRate(rate)) {
     ctx.r3.u64 = (ctx.r3.u32 & ~kSwapImmediateThresholdMask) | kSwapImmediateAlways;

@@ -311,8 +311,8 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   }
   const uint32_t count = native ? Load32(base,manager+64) : dump.entries;
   const auto bits = dump.sum_bits;
-  static LogBudget checks(30, 500);
-  WriteOnlineLog(checks, "[MP16]", std::format(
+  static LogBudget checks(30, 500), replay_checks(600, 0);
+  WriteOnlineLog(Mp16ReplayTest() ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
   if (Mp16StreamingTest() && sim.frame <= 1200) {
@@ -420,7 +420,7 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   std::erase_if(sim.vehicles, [frame](const auto& item){ return frame - item.second.seen > 3; });
   if (frame % 150 == 0)
     CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} frame={} vehicles={}",slot,frame,sim.vehicles.size());
-  if (slot == 1) Publish(ctx,base,scratch,driven,agents);
+  if (slot == 1 && !Mp16ReplayTest()) Publish(ctx,base,scratch,driven,agents);
   else if (auto packet = world.Take(frame)) {
     Checksum(ctx,base,*packet,false,agents);
     Apply(ctx,base,scratch,*packet);

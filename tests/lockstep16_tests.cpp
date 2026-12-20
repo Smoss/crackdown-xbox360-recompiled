@@ -6,10 +6,12 @@
 #include "mp16/players.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
+#include "mp16/replay.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <sstream>
 
 using namespace crackdown::mp16;
 
@@ -410,6 +412,58 @@ CampaignWorld TestWorldRecords() {
   world.records[15] = world.records[20] = 1;
   CHECK(world.Valid() && world.records.size() == 682);
   return world;
+}
+
+void TestReplay() {
+  ReplayStart start{Start{733, 912, 0xffff}, TestWorldRecords()};
+  start.campaign.supplies = {0x8001, 16};
+  for (int s = 1; s <= kSeats; ++s) {
+    start.settings.skills[s-1] = TestSkills(s);
+    start.orbs[s-1].Collect(s*50-1);
+  }
+  auto header = start.Encode();
+  std::stringstream file;
+  CHECK(WriteRecord(file, header));
+  CHECK(ReplayStart::Decode(ReadRecord(file)) == start);
+  header.pop_back();
+  CHECK(!ReplayStart::Decode(header));
+  header.resize(15);
+  CHECK(!ReplayStart::Decode(header));
+  CHECK(!WriteRecord(file, Bytes(4097)));
+  std::stringstream truncated("\x01\x10short");
+  CHECK(ReadRecord(truncated).empty());
+
+  ReplayCursor cursor(start.settings);
+  uint64_t hash = 0;
+  for (uint32_t t = 0; t <= 18000; ++t) {
+    Frame f{t, uint16_t(t < 3 ? 0xffff : 63), t > 120, 4, hash};
+    for (int i = 0; i < kSeats; ++i) {
+      if (f.mask & Bit(i+1)) f.pads[i] = Sample(i+1, t);
+      for (auto v : f.pads[i]) hash = hash * 131 + v;
+    }
+    hash = hash * 131 + f.mask;
+    auto bytes = f.Bundle(cursor.epoch);
+    CHECK(Frame::Decode(cursor.epoch, bytes) == f);
+    CHECK(!Frame::Decode(cursor.epoch+1, bytes));
+    bytes.pop_back();
+    CHECK(!Frame::Decode(cursor.epoch, bytes));
+    WorldFrame sample;
+    sample.frame = t;
+    if (t && t % 30 == 0) {
+      CHECK(!cursor.Accept(f, sample));
+      sample.counted = 18;
+    }
+    auto bad = f;
+    bad.checksum ^= 1;
+    CHECK(!cursor.Accept(bad, sample));
+    bad = f;
+    if (t > 3) {
+      bad.mask |= 128;
+      CHECK(!cursor.Accept(bad, sample));
+    }
+    CHECK(cursor.Accept(f, sample) && cursor.hash == hash);
+    CHECK(!cursor.Accept(f, sample));
+  }
 }
 
 void TestCampaignWorld() {
@@ -846,6 +900,7 @@ int main() {
   TestSkillsManifest();
   TestGuestSave();
   TestCampaignWorld();
+  TestReplay();
   TestSupplies();
   TestPoseFeed();
   HighestSlot();
