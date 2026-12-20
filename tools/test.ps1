@@ -108,6 +108,7 @@ if (-not $requestedGroup) {
 $pureGroupMap = @{
     launcher_achievements_tests      = @('pure', 'launcher', 'lote1', 'lote9', 'lote11')
     launcher_pages_tests             = @('pure', 'launcher', 'online', 'lote8', 'lote9', 'lote10')
+    lockstep16_tests                 = @('pure', 'online')
     online_protocol_tests            = @('pure', 'online')
     online_identity_tests            = @('pure', 'online', 'save')
     online_service_tests             = @('pure', 'online')
@@ -135,6 +136,7 @@ $pureGroupMap = @{
     friend_refresh_guest_tu6_tests   = @('pure', 'online')
     join_guest_tu6_tests             = @('pure', 'online')
     sync_guest_base_tests            = @('pure', 'online')
+    mp16_guest_tu6_tests             = @('pure', 'online')
     sync_guest_tu6_tests             = @('pure', 'online')
     netplay_online_game_socket_tests = @('pure', 'online')
     netplay_guest_sockets_tests      = @('pure', 'online')

@@ -16,6 +16,7 @@
 #include <rex/module.h>
 
 #include "guest_memory.h"
+#include "lockstep16/engine.h"
 #include "netplay/relay_frame.h"
 #include "netplay/udp_transport.h"
 #include "online_log.h"
@@ -79,6 +80,7 @@ void UpdateMatchTransport() {
   if (!g_mux || tag != g_tag || (!assignments.empty() && generation != g_generation)) {
     g_mux = std::make_unique<np::LobbyMux>(GameSocket());
     g_mux->SetMatch(tag);
+    if (Mp16Enabled()) g_mux->ReservePort(mp16::kPort);
     g_tag = tag;
     g_generation = generation;
     CRACKDOWN_ONLINE_EVENT("[NETPLAY]", "transport begin tag={:08X} generation={}", tag, generation);
@@ -198,6 +200,11 @@ class CompletionWorker {
 CompletionWorker g_completions;
 
 }  // namespace
+
+void WithMp16Transport(uint32_t match, const std::function<void(netplay::LobbyMux&)>& pump) {
+  std::lock_guard<std::mutex> lock(g_lobby_mutex);
+  if (Mp16Enabled() && g_mux && match == g_tag) pump(*g_mux);
+}
 
 LiveProfile CurrentLive() {
   LiveProfile live;

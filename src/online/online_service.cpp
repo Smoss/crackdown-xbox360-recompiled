@@ -620,7 +620,8 @@ void OnlineService::HostPlayerMatch(const PlayerMatchRules& rules, int slots, co
     return;
   }
   hosting_ = rules;
-  hosting_slots_ = std::clamp(slots, 2, kMaxParty);
+  const bool mp16 = config_.build == kMp16Build && config_.guest == kGuestTu6;
+  hosting_slots_ = std::clamp(slots, 2, mp16 ? kMp16Slots : kMaxParty);
   hosting_options_ = options;
   hosting_options_.required = config_.content & kContentMask;
   if (Connected()) SendPlayerMatchHost();
@@ -992,7 +993,8 @@ void OnlineService::EndParty(const std::string& reason) {
 }
 
 void OnlineService::ServiceEndedParty(const std::string& reason) {
-  if (reason != "kicked" && PlayingDirect()) KeepPlayingWithoutService(reason);
+  if (config_.build == kMp16Build && reason == "host_left") EndParty(reason);
+  else if (reason != "kicked" && PlayingDirect()) KeepPlayingWithoutService(reason);
   else EndParty(reason);
 }
 
@@ -1423,7 +1425,7 @@ void OnlineService::StartSession(uint32_t relay_token, int generation) {
   session.resolve_stun = config_.resolve_stun;
   session.synchronous_probes = config_.synchronous_probes;
   session.service_forwards_public = !capabilities_.announced || capabilities_.public_endpoints;
-  session.full_mesh = config_.full_mesh;
+  session.full_mesh = config_.full_mesh && config_.build != kMp16Build;
   session.log = [this](const std::string& line) { Log(line); };
   session.send_text = [this](std::string&& text) { SendRoom(text); };
   session.send_binary = [route = room_route_](std::vector<uint8_t>&& frame) {

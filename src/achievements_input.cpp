@@ -14,6 +14,8 @@
 #include "cheat_hooks.h"
 #include "cheat_menu_input.h"
 #include "guest_hooks.h"
+#include "mp16/input.h"
+#include "mp16/menu_pad.h"
 #include "input_context.h"
 
 namespace crackdown {
@@ -86,6 +88,27 @@ void crackdown::hooks::FilterPadState(PPCContext& ctx, uint8_t* base, GuestFunct
     crackdown::input_context::BeforeTitlePadRead(base);
   }
   original(ctx, base);
+  if (!user && state && !ctx.r3.u32) {
+    const auto buttons = mp16::menu_pad.Buttons();
+    const auto motion = mp16::menu_pad.Moving();
+    if (buttons || motion) {
+      using Pad = mp16::MenuPad;
+      auto* packet = rex::memory::GuestPtr<uint8_t*>(base, state);
+      packet[3] += 1;
+      const auto addr = state + kInputStateGamepadOffset;
+      StoreBE16(base, addr, LoadBE16(base, addr) | buttons);
+      if (motion & Pad::Brake) packet[6] = 255;
+      if (motion & Pad::Accelerate) packet[7] = 255;
+      if (motion & (Pad::Left | Pad::Right)) StoreBE16(base, addr + 4, motion & Pad::Left ? 0x8001 : 0x7fff);
+      if (motion & (Pad::PanLeft | Pad::PanRight)) StoreBE16(base, addr + 8, motion & Pad::PanLeft ? 0x8001 : 0x7fff);
+      if (motion & (Pad::TiltUp | Pad::TiltDown)) StoreBE16(base, addr + 10, motion & Pad::TiltUp ? 0x7fff : 0x8001);
+      if (motion & (Pad::Forward | Pad::Reverse)) StoreBE16(base, addr + 6, motion & Pad::Forward ? 0x7fff : 0x8001);
+    }
+    if (mp16::awaiting_respawn) {
+      const auto addr = state + kInputStateGamepadOffset;
+      StoreBE16(base, addr, LoadBE16(base, addr) & ~0x1000u);
+    }
+  }
   if (state && ctx.r3.u32 == 0) {
     crackdown::cheats::FilterMenuInput(base, user, state);
   }

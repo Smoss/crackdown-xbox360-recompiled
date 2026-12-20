@@ -210,6 +210,10 @@ list(APPEND CRACKDOWN_SOURCES
     src/online/websocket_frame.cpp
     src/friend_code_field.cpp
     src/invite_ui.cpp
+    src/lockstep16/engine.cpp
+    src/mp16/overlay.cpp
+    src/mp16/input.cpp
+    src/mp16/world.cpp
     src/online_bridge.cpp
     src/online_live_hooks.cpp
     src/online_log.cpp

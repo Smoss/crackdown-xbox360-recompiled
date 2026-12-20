@@ -72,10 +72,11 @@ function aliases. Regenerating either guest needs no change here; CMake rewrites
 
 - `config/tu6/address-map.csv` is the evidence record. Columns: `kind, name, tu0, tu6, tu0_word, tu6_word, tu0_size,
   tu6_size, evidence`. Kinds are `fn`, `call`, `site`, `return`, `data`, and `layout`.
-- `tools/verify-address-map.py` checks both images against their pinned SHA-256 values. The base image has two pins:
+- `tools/verify-address-map.py` checks both images against their pinned SHA-256 values. The original base pins cover
   the static decode of `Default.xex` and the `crackdown_dump_image` snapshot, which differ only in ten kernel import
-  words the loader overwrites in `.rdata`. It checks function skeleton similarity and the instruction words at site and
-  return rows.
+  words the loader overwrites in `.rdata`. The Windows ReXGlue 0.14.0 snapshots from the documented XEX and XEXP are also
+  pinned. The verifier checks function skeleton similarity, the instruction words at site and return rows,
+  and recorded first instructions for TU6-only functions.
 
 ```
 python tools/verify-address-map.py out/tu6/tu0_image.bin out/tu6/default_image.bin

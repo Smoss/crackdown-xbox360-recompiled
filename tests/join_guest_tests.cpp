@@ -19,6 +19,7 @@
 #include "guest_hooks.h"
 #include "online/protocol.h"
 #include "player_match.h"
+#include "mp16/menu_pad.h"
 #include "player_match_net.h"
 
 using namespace crackdown;
@@ -161,9 +162,9 @@ void TestInviteWithoutHostDataFailsTheTitlesProbe() {
 
 // ---- The game's keystroke reads behind an overlay ----
 
-uint32_t GameReadsKeystroke() {
+uint32_t GameReadsKeystroke(uint32_t user = 0, uint32_t source = 0) {
   std::memset(g.At(kKeystroke), 0xCC, 8);
-  PPCContext ctx = Registers(0, 0, kKeystroke);
+  PPCContext ctx = Registers(user, source, kKeystroke);
   keystroke(ctx, g.base);
   return ctx.r3.u32;
 }
@@ -267,5 +268,14 @@ int main() {
   TestKeystrokesReachTheGameWithoutAnOverlay();
   TestOverlayTakesEveryKeystrokeUntilItReleasesTheController();
   TestAchievementsOverlayAlsoHoldsKeystrokes();
+  // Synthetic presses must not steal a physical input or reach another seat.
+  mp16::menu_pad.Press(kPadB, 0x2000);
+  CHECK(GameReadsKeystroke(1) == kErrorEmpty);
+  CHECK(GameReadsKeystroke(0, 2) == kErrorEmpty);
+  g.keystrokes = {{kPadA, kKeyDown}};
+  CHECK(GameReadsKeystroke() == 0 && ReadKey() == kPadA);
+  CHECK(GameReadsKeystroke() == 0 && ReadKey() == kPadB);
+  CHECK(LoadBE16(g.At(kKeystroke), 4) == kKeyDown);
+  CHECK(GameReadsKeystroke() == kErrorEmpty);
   return check::Finish("join_guest_tests");
 }

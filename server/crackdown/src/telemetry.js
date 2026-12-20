@@ -11,7 +11,7 @@ const DAY_MS = 24 * 3600 * 1000;
 
 export const TELEMETRY_LIMITS = {
   maxEvents: 200,
-  maxPeers: 8,
+  maxPeers: 15,
   maxFields: 8,
   valueChars: 48,
   keyChars: 24,

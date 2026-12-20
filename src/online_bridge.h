@@ -20,6 +20,7 @@ struct LiveProfile {
 };
 LiveProfile CurrentLive();
 bool LiveNow();
+void WithMp16Transport(uint32_t match, const std::function<void(netplay::LobbyMux&)>& pump);
 
 // The other participants of the party's session, with their synthetic addresses.
 std::vector<PeerRoute> ActiveRoutes();

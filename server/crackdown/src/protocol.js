@@ -2,10 +2,10 @@ import { sha256Hex } from './sha256.js';
 
 export const SERVICE = 'crackdown';
 export const PROTOCOL = 1;
-// Crackdown's co-op session holds two players. Rooms, relay frames and telemetry carry up to ROOM_SLOTS seats, the limit
-// of the wire format; the directory never seats more than MAX_PARTY.
+// Stock co-op retains its two-player limit. Only the TU6 MP16 build advertises the full wire capacity.
 export const MAX_PARTY = 2;
-export const ROOM_SLOTS = 4;
+export const ROOM_SLOTS = 16;
+export const isMp16 = client => client?.guest === 'tu6' && client.build === 3;
 export const GAME_ID = 'crackdown-recompiled-pc';
 // Base (title update 0) and Title Update 6 are separate recompilations whose network traffic is not known to interoperate.
 export const GUESTS = ['base', 'tu6'];
@@ -60,7 +60,7 @@ export const BUCKETS = {
   beaconAll: { burst: 60, perSecond: 5 },
 };
 
-export const WORKER_BUILD = '2026-12-10-crackdown1';
+export const WORKER_BUILD = '2026-12-18-crackdown1';
 
 // Binary relay frames: magic "SR", version, type, src slot, dst slot, token (u32), sequence (u32), payload length (u16),
 // payload.
@@ -70,7 +70,10 @@ export const RELAY = {
   headerBytes: 16,
   maxPayload: 1472,
   connection: { packets: { burst: 1600, perSecond: 800 }, bytes: { burst: 512 * 1024, perSecond: 256 * 1024 } },
-  match: { packets: { burst: 4800, perSecond: 2400 }, bytes: { burst: 1536 * 1024, perSecond: 768 * 1024 } },
+  // TU6 star host fans out two 30 Hz streams and a 10 Hz pose feed
+  // to 15 peers (1050 packets/s). The shared match cap still applies.
+  host: { packets: { burst: 1800, perSecond: 1200 }, bytes: { burst: 2097152, perSecond: 1408 * 1024 } },
+  match: { packets: { burst: 4800, perSecond: 2400 }, bytes: { burst: 3072 * 1024, perSecond: 1536 * 1024 } },
   overrunsToClose: 256,
   invalid: { burst: 200, perSecond: 5 },
   bufferedBytes: 256 * 1024,

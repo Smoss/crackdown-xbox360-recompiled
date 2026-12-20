@@ -490,7 +490,7 @@ test('a sender of sustained invalid frames is closed with 1008, and only that se
     malformed: (room) => bytes(1, 2, 3),
     badToken: (room, token) => room.frame(1, token + 1),
     wrongSource: (room, token) => room.frame(1, token, 1, bytes(7), 1),
-    outOfRange: (room, token) => room.frame(9, token),
+    outOfRange: (room, token) => room.frame(17, token),
     toSelf: (room, token) => room.frame(3, token),
   };
   for (const [name, make] of Object.entries(faults)) {
@@ -710,7 +710,7 @@ test('compatibility: protocol, capabilities, replies and relay numbers are uncha
   const created = client.call('party.create');
   assert.deepEqual(Object.keys(created).sort(), ['code', 'diag', 'generation', 'join_token', 'match', 'party', 're', 'slot']);
   assert.deepEqual(RELAY.connection, { packets: { burst: 1600, perSecond: 800 }, bytes: { burst: 512 * 1024, perSecond: 256 * 1024 } });
-  assert.deepEqual(RELAY.match, { packets: { burst: 4800, perSecond: 2400 }, bytes: { burst: 1536 * 1024, perSecond: 768 * 1024 } });
+  assert.deepEqual(RELAY.match, { packets: { burst: 4800, perSecond: 2400 }, bytes: { burst: 3072 * 1024, perSecond: 1536 * 1024 } });
   assert.equal(RELAY.overrunsToClose, 256);
   assert.equal(RELAY.maxPayload, 1472);
   assert.equal(RELAY.version, 2);

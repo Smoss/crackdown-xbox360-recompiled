@@ -167,7 +167,7 @@ class Telemetry {
   static constexpr size_t kMaxBatchBytes = 8192;
   static constexpr double kMinSecondsBetweenBatches = 10.0;
   static constexpr size_t kMaxFields = 8;
-  static constexpr size_t kMaxPeers = 8;
+  static constexpr size_t kMaxPeers = 15;
 
   // A non-personal 12 hex character id for this install/session; never derived from a friend code.
   static std::string NewDiagId();

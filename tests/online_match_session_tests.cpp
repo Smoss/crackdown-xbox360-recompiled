@@ -453,7 +453,7 @@ void TestHostFallsBackToTheRelay() {
   CHECK(view.fallback_reason == Reason(reason::direct_timeout) && view.establishment_ms >= 0 && view.failure.empty());
   const auto assignment = s.Assignment(2);
   CHECK(assignment && assignment->relay && assignment->slot == 2 && assignment->generation == kGeneration);
-  CHECK(assignment && assignment->peer_ip == "127.0.0.242" && assignment->peer_port == 1);
+  CHECK(assignment && assignment->peer_ip == "127.0.0.226" && assignment->peer_port == 1);
   CHECK(s.Assignments().size() == 1);
   CHECK(h.socket.relay_selected(2));
   CHECK(h.NoticeHas("Connected with P2."));
@@ -707,7 +707,7 @@ void TestNonChooserFollowsTheChooser() {
     const PeerView view = *s.peer(1);
     CHECK(view.transport == MatchTransport::kRelay && view.relay_used && view.relay_result == "ok");
     CHECK(view.fallback_reason == "chooser_chose_relay" && view.direct_result == "failed:chooser_chose_relay");
-    CHECK(s.Assignment(1) && s.Assignment(1)->relay && s.Assignment(1)->peer_ip == "127.0.0.241");
+    CHECK(s.Assignment(1) && s.Assignment(1)->relay && s.Assignment(1)->peer_ip == "127.0.0.225");
     CHECK(h.Ops("match.transport").empty());
   }
   {
@@ -1035,32 +1035,32 @@ void TestOutOfRangeSlotsAreIgnored() {
   Harness h(Opts(1));
   MatchSession& s = *h.session;
   Remote p;
-  s.OnMembers(Members({0, 5, -1, 100, 1, 2, 6}), 100);
+  s.OnMembers(Members({0, 17, -1, 100, 1, 2, 18}), 100);
   CHECK(s.peers().size() == 1 && s.peer(2));
-  for (const int slot : {0, 1, 5, -1, 100, 6}) CHECK(!s.peer(slot) && !s.Assignment(slot));
+  for (const int slot : {0, 1, 17, -1, 100, 18}) CHECK(!s.peer(slot) && !s.Assignment(slot));
   s.Update(100);
-  for (const int slot : {0, 5, -3, 9}) s.OnPeer(Info(slot, p.ep()), 100.1);
+  for (const int slot : {0, 17, -3, 18}) s.OnPeer(Info(slot, p.ep()), 100.1);
   CHECK(s.peers().size() == 1);
-  s.OnTransport(1, 5, "relay", 1, 100.2);
-  s.OnTransport(0, 9, "direct", 0, 100.2);
+  s.OnTransport(1, 17, "relay", 1, 100.2);
+  s.OnTransport(0, 17, "direct", 0, 100.2);
   s.OnTransport(1, 1, "relay", 1, 100.2);
   s.OnTransport(-1, 1, "relay", 1, 100.2);
-  s.OnPeerLeft(5, "left", 100.3);
+  s.OnPeerLeft(17, "left", 100.3);
   s.OnPeerLeft(0, "left", 100.3);
   s.OnPeerLeft(-2, "left", 100.3);
-  s.OnPeerLost(5);
+  s.OnPeerLost(17);
   s.OnPeerLost(-1);
-  s.OnRelayClosed(5, "peer_disconnected", 100.4);
+  s.OnRelayClosed(17, "peer_disconnected", 100.4);
   s.OnRelayClosed(-1, "peer_disconnected", 100.4);
-  s.SetPeerLink(5, NetplayLink::kConnected);
+  s.SetPeerLink(17, NetplayLink::kConnected);
   s.SetPeerLink(0, NetplayLink::kConnected);
   s.Update(101);
   CHECK(s.peers().size() == 1 && s.peer(2)->failure.empty() && s.peer(2)->transport == MatchTransport::kDirectProbing);
   CHECK(s.Assignments().empty() && !s.fatal());
-  CHECK(h.EventCount("peer_disconnect", 5) == 0 && h.EventCount("peer_disconnect", 0) == 0);
+  CHECK(h.EventCount("peer_disconnect", 17) == 0 && h.EventCount("peer_disconnect", 0) == 0);
 
   Harness g(Opts(3));
-  g.session->OnMembers(Members({2, 3, 4, 5}), 100);
+  g.session->OnMembers(Members({2, 3, 4, 17}), 100);
   CHECK(g.session->peers().empty());
   g.session->OnPeer(Info(2, p.ep()), 100.1);
   g.session->OnPeer(Info(4, p.ep()), 100.1);

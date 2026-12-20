@@ -8,6 +8,8 @@
 #include <optional>
 #include <vector>
 
+#include "netplay/relay_frame.h"
+
 namespace crackdown::online {
 
 struct PingStats {
@@ -24,7 +26,7 @@ struct PingStats {
   }
 };
 
-// Round trip per remote participant (slots 1-4) measured with tiny datagrams, 13 bytes each:
+// Round trip per remote participant (slots 1-16) measured with tiny datagrams, 13 bytes each:
 // 'T' 'P' 'N' 'G' | kind (1 ping, 2 pong) | seq u32 | sender time u32 (the pinger's own clock, echoed by the pong).
 // The pinger keeps its own send time per seq, so the echoed time is only a consistency check.
 // Not thread-safe; time is always passed in (milliseconds on one monotonic clock).
@@ -66,12 +68,12 @@ class PeerPing {
     PingStats stats;
   };
 
-  static Slot* Pick(std::array<Slot, 4>& slots, int slot) { return slot >= 1 && slot <= 4 ? &slots[slot - 1] : nullptr; }
-  static const Slot* Pick(const std::array<Slot, 4>& slots, int slot) {
-    return slot >= 1 && slot <= 4 ? &slots[slot - 1] : nullptr;
+  static Slot* Pick(std::array<Slot, netplay::kMaxSlot>& slots, int slot) { return slot >= 1 && slot <= netplay::kMaxSlot ? &slots[slot - 1] : nullptr; }
+  static const Slot* Pick(const std::array<Slot, netplay::kMaxSlot>& slots, int slot) {
+    return slot >= 1 && slot <= netplay::kMaxSlot ? &slots[slot - 1] : nullptr;
   }
 
-  std::array<Slot, 4> slots_;
+  std::array<Slot, netplay::kMaxSlot> slots_;
   uint64_t latest_now_ = 0;
 };
 

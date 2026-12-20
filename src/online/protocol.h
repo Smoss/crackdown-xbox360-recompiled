@@ -10,6 +10,8 @@ namespace crackdown::online {
 
 inline constexpr int kLobbyProtocol = 1;
 inline constexpr int kMaxParty = 2;
+inline constexpr int kMp16Slots = 16;
+inline constexpr int kMp16Build = 3;
 inline constexpr char kGameId[] = "crackdown-recompiled-pc";
 // Base (title update 0) and Title Update 6 are separate recompiled images and separate matchmaking pools.
 inline constexpr char kGuestBase[] = "base";
@@ -173,7 +175,7 @@ struct PartyInvited {
   std::string name;
 };
 
-// The user-facing party: the host plus up to three friends, over one hidden match on the service.
+// The user-facing party: the host and the other players, over one hidden match on the service.
 struct Party {
   std::string match;
   std::string diag;  // non-personal id every member and the service log, for correlating reports

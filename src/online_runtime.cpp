@@ -17,6 +17,7 @@
 #include <rex/logging/log_category.h>
 
 #include "diagnostics.h"
+#include "mp16/service.h"
 #include "netplay/online_game_socket.h"
 #include "netplay_setting.h"
 #include "online/identity.h"
@@ -44,6 +45,7 @@ std::filesystem::path g_user_dir;
 std::string g_guest = online::kGuestBase;
 uint32_t g_content = 0;
 bool g_configured = false;
+std::atomic<bool> g_mp16{false};
 bool g_stopped = false;
 std::unique_ptr<online::OnlineService> g_service;
 std::unique_ptr<online::InstanceLock> g_lock;
@@ -112,13 +114,25 @@ online::ServiceConfig MakeConfig() {
   if (const std::string stun = EnvironmentValue(kStunServersEnv); !stun.empty()) config.stun = stun;
   if (const std::string upnp = EnvironmentValue(kUpnpEnv); !upnp.empty()) config.upnp = upnp != "0";
   config.guest = g_guest;
-  config.build = online::kOnlineBuild;
+  config.build = g_mp16 ? online::kMp16Build : online::kOnlineBuild;
+  if (g_mp16) {
+    config.full_mesh = false;
+    const bool relay_only = EnvironmentValue("CRACKDOWN_MP16_RELAY_ONLY") == "1";
+    if (relay_only || mp16::TestEndpoint(config.url) == mp16::Endpoint::Local) config.stun = "off";
+    config.upnp = false;
+    if (relay_only) g_game_socket.SetDirectFilter([](const netplay::Endpoint&) { return false; });
+  }
   config.content = g_content;
   config.version = CRACKDOWN_PORT_VERSION;
   config.platform = PlatformName();
   config.game_ports.assign(std::begin(kGameplayPorts), std::end(kGameplayPorts));
   config.game_ports.push_back(0);
-  config.lan = online::LocalCandidates();
+  // A local test room can otherwise pick two different adapters for
+  // opposite directions of one UDP link and discard the peer's packets.
+  if (g_mp16 && mp16::TestEndpoint(config.url) == mp16::Endpoint::Local)
+    config.lan = {"127.0.0.1"};
+  else
+    config.lan = online::LocalCandidates();
   config.game_socket = &g_game_socket;
   config.identity = ResolveIdentity;
   config.log = [](const std::string& line) {
@@ -148,6 +162,8 @@ void ConfigureOnline(const std::filesystem::path& user_dir, const std::string& g
 #endif
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_configured) return;
+  g_mp16 = guest == online::kGuestTu6 && EnvironmentValue("CRACKDOWN_MP16") == "1" &&
+           mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) != mp16::Endpoint::Disabled;
   g_user_dir = user_dir;
   g_guest = guest;
   g_content = content & (online::kContentMask | online::kContentUnverified);
@@ -210,6 +226,29 @@ void PumpOnlineService() {
   if (signed_in) AnnounceFriendListChange();
 }
 
+bool Mp16DriverTest() {
+  static const bool driver = EnvironmentValue("CRACKDOWN_MP16_DRIVER") == "1";
+  return driver && Mp16StreamingTest();
+}
+
+bool Mp16TunnelTest() {
+  static const bool tunnel = EnvironmentValue("CRACKDOWN_MP16_TUNNEL") == "1";
+  return tunnel && Mp16StreamingTest();
+}
+
+bool Mp16StreetTest() {
+  static const bool street = EnvironmentValue("CRACKDOWN_MP16_STREET") == "1";
+  return street && Mp16StreamingTest();
+}
+
+bool Mp16StreamingTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_STREAM_TEST") == "1" &&
+      mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) == mp16::Endpoint::Local;
+  return enabled && Mp16Enabled();
+}
+
+bool Mp16Enabled() { return g_mp16.load(); }
+
 bool OnlineRunning() {
   if (!Settings().online_enabled.Get()) return false;
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -254,8 +293,10 @@ bool EnsureOnlineGameSocket() {
   const double now = OnlineNowSeconds();
   if (now < g_next_bind_try) return false;
   // A second instance on this PC finds the first port taken and takes the next; the advertised endpoint says which.
-  if (g_game_socket.Open({kGameplayPorts[0], kGameplayPorts[1], kGameplayPorts[2], kGameplayPorts[3], 0})) {
-    CRACKDOWN_ONLINE_LOG("[XNET]", "udp socket bound local=0.0.0.0:{} phase={}", g_game_socket.bound_port(),
+  const bool loopback = g_mp16 && mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) == mp16::Endpoint::Local;
+  if (g_game_socket.Open({kGameplayPorts[0], kGameplayPorts[1], kGameplayPorts[2], kGameplayPorts[3], 0}, loopback)) {
+    CRACKDOWN_ONLINE_LOG("[XNET]", "udp socket bound local={}:{} phase={}", loopback ? "127.0.0.1" : "0.0.0.0",
+                         g_game_socket.bound_port(),
                          g_game_pumped ? "game" : "launcher");
     return true;
   }

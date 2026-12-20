@@ -128,7 +128,7 @@ std::string Fixed(double value, int decimals) {
 
 const char* Bool(bool value) { return value ? "true" : "false"; }
 
-bool ValidSlot(int slot) { return slot >= 1 && slot <= 4; }
+bool ValidSlot(int slot) { return slot >= 1 && slot <= 16; }
 
 std::string ContextJson(const TelemetryContext& c) {
   std::string out = "{\"game\":" + Quote(c.game_id) + ",\"proto\":" + std::to_string(c.protocol) +

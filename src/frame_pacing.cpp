@@ -36,6 +36,7 @@
 #include "hang_watchdog.h"
 #include "lifecycle.h"
 #include "lockstep_timing.h"
+#include "mp16/input.h"
 #include "mouse_look.h"
 #include "online_bridge.h"
 #include "settings.h"
@@ -90,7 +91,8 @@ int SelectedFrameRate() {
 }
 
 bool RefreshLockstep(uint8_t* base) {
-  const bool active = crackdown::lockstep::Active(base, crackdown::Layout());
+  const bool active = crackdown::mp16::launching || crackdown::mp16::fixed_step ||
+                      crackdown::lockstep::Active(base, crackdown::Layout());
   g_lockstep.store(active, std::memory_order_relaxed);
   g_crowd.SetLockstep(active);
   crackdown::mouse_look::SetLockstep(active);
@@ -268,6 +270,11 @@ void crackdown::hooks::FrameDelta(PPCContext& ctx, uint8_t* base) {
 
 void crackdown::hooks::TimingUpdate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   RefreshLockstep(base);
+  if (mp16::launching || mp16::fixed_step) {
+    g_logical_tick_fraction = 0.0;
+    original(ctx, base);
+    return;
+  }
   crackdown::lockstep::UpdateLogicalTick(base, crackdown::Layout(), g_step.original_steps, g_logical_tick_fraction,
                                          [&] { original(ctx, base); });
 }

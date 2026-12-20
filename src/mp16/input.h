@@ -1,0 +1,27 @@
+#pragma once
+
+#include "lockstep16/engine.h"
+#include <atomic>
+
+namespace crackdown::mp16 {
+// The UI owns the network pump. Only the guest thread touches guest memory.
+// The campaign HUD becomes visible after the opening movie.
+// Enter shipped timing before the campaign loads. The renderer and
+// lobby continue running while the gameplay simulation waits for peers.
+inline std::atomic<bool> launching{false};
+inline std::atomic<uint32_t> campaign_controller{0};
+inline std::atomic<unsigned> hud_frames{0};
+void ConfigureSpawn(const Start& settings, int slot);
+inline std::atomic<int> preview_slot{0};
+inline std::atomic<int> preview_status{0};
+inline std::atomic<uint16_t> physical_mask{0};
+inline thread_local uint32_t routed_provider = 0;
+uint32_t ControllerProvider(uint32_t controller);
+inline std::atomic<bool> fixed_step{false};
+// The solo Regenerate action opens a local supply map and suspends the world.
+inline std::atomic<bool> awaiting_respawn{false};
+void SetInputSession(uint32_t epoch, int seat = 0);
+bool ReadLocalPad(Pad& pad);
+bool QueueInputFrame(const Frame& frame);
+uint32_t AppliedTicks();
+}  // namespace crackdown::mp16

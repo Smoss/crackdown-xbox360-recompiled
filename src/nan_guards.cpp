@@ -17,6 +17,8 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "nan_guard_rules.h"
+#include "mp16/presence.h"
+#include "mp16/combat.h"
 
 namespace {
 
@@ -173,7 +175,15 @@ void crackdown::hooks::CameraUpdate(PPCContext& ctx, uint8_t* base, GuestFunctio
   if (plausible) {
     std::memcpy(saved.data(), rex::memory::GuestPtr<const uint8_t*>(base, camera), bytes);
   }
+  // TU6 measures each agent against the player cameras when choosing
+  // its simulation detail. Update inactive roster cameras too, without
+  // selecting them for rendering or changing the local audio listener.
+  const bool peer = plausible && mp16::presence.active && guest::Load8(base, camera + 5688) &&
+                    !guest::Load32(base, camera + 6532) &&
+                    mp16::combat.load().Slot(guest::Load32(base, camera + Layout().camera_controller));
+  if (peer) guest::Store32(base, camera + 6532, 3);
   original(ctx, base);
+  if (peer) guest::Store32(base, camera + 6532, 0);
   if (!plausible) {
     return;
   }
@@ -185,6 +195,15 @@ void crackdown::hooks::CameraUpdate(PPCContext& ctx, uint8_t* base, GuestFunctio
     broken += broken.empty() ? field.name : std::string(", ") + field.name;
   }
   if (broken.empty()) {
+    if (mp16::presence.active && guest::Load32(base, camera + Layout().camera_controller) ==
+                                    guest::Load32(base, Layout().player_controller)) {
+      auto vector = [&](uint32_t offset) {
+        const auto p = camera + offset;
+        return mp16::Camera::Vector{LoadFloat(base, p), LoadFloat(base, p + 4), LoadFloat(base, p + 8)};
+      };
+      std::lock_guard guard(mp16::presence.mutex);
+      mp16::presence.camera = mp16::Camera{vector(272), vector(288), vector(304), vector(320)};
+    }
     return;
   }
   g_camera_log.Note();

@@ -1,5 +1,5 @@
 // Real clients against the Worker's logic on loopback: node server/crackdown/local/server.js, then
-//   CRACKDOWN_LOBBY_TEST_URL=ws://127.0.0.1:8791/ online_integration_tests [direct|relay|refusals|repeat|public|compat|stream]
+//   CRACKDOWN_LOBBY_TEST_URL=ws://127.0.0.1:8791/ online_integration_tests [direct|relay|refusals|repeat|public|compat|stream|mp16]
 // Exits 77 (not run) without the variable. Only the online protocol and loopback UDP run; no game, no window.
 // Two-player sessions, as Crackdown has: friends, invites, search, public sessions joined by strangers, Direct and Relay
 // paths, the game's TCP stream carried over either, refusals for incompatible builds and missing content, and several
@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "lockstep16/link.h"
 #include "netplay/guest_sockets.h"
 #include "netplay/lobby_mux.h"
 #include "netplay/online_game_socket.h"
@@ -673,6 +674,105 @@ void TestGameStreamOverDirectAndRelay(const std::string& url) {
   }
 }
 
+// Exercise the same room, transport negotiation and mux as the game. Pads
+// and checksums here are synthetic, so this does not certify guest gameplay.
+void TestMp16(const std::string& url, int count) {
+  namespace mp = crackdown::mp16;
+  std::printf("  MP16: %d clients with independent UDP sockets\n", count);
+  const int before = g_failures;
+  std::vector<std::unique_ptr<Client>> storage;
+  Clients clients;
+  for (int i = 0; i < count; ++i) {
+    const auto name = "Roam" + std::to_string(i + 1);
+    storage.push_back(std::make_unique<Client>(url, 100 + count * 10 + i, name.c_str(), 0,
+                                               ClientOptions{kGuestTu6, kMp16Build}));
+    clients.push_back(storage.back().get());
+  }
+  CHECK(SignedIn(clients));
+  auto& host = *clients[0];
+  CHECK(host.service.Capabilities().max_party == mp::kSeats);
+  // Keep a relayed participant in the same star as direct guests, including
+  // after the final (direct) guest leaves. Only block this pair's UDP path.
+  const bool mixed = count == 6;
+  if (mixed) BlockBetween(host, *clients[1]);
+  SessionOptions options;
+  options.privacy = kPrivacyPublic;
+  host.service.HostPlayerMatch({}, count, options);
+  host.service.SetPlayerMatchQos({0x43, 0x52});
+  CHECK(WaitFor([&] { return !host.service.snapshot().player_match.session.empty(); }, clients));
+  for (int i = 1; i < count && g_failures == before; ++i) {
+    auto& guest = *clients[i];
+    JoinBySearch(guest, clients);
+    CHECK(WaitFor([&] { return PairConnected(host, guest); }, clients));
+    CHECK(guest.service.my_slot() == i + 1);
+    CHECK(guest.service.Assignments().size() == 1);
+    const auto expected = mixed && i == 1 ? MatchTransport::kRelay : MatchTransport::kDirect;
+    const auto outbound = host.PeerOf(i + 1);
+    const auto inbound = guest.PeerOf(1);
+    CHECK(outbound && inbound && outbound->transport == expected && inbound->transport == expected);
+  }
+  CHECK(int(host.service.Assignments().size()) == count - 1);
+  if (before != g_failures) {
+    Leave(clients);
+    return;
+  }
+  std::vector<std::unique_ptr<np::LobbyMux>> mux;
+  std::vector<mp::LockstepEngine16> engines;
+  const mp::Start start{123, 456, uint16_t((1 << count) - 1)};
+  for (auto* c : clients) {
+    auto& m = *mux.emplace_back(std::make_unique<np::LobbyMux>(c->socket));
+    m.SetMatch(123);
+    m.ReservePort(mp::kPort);
+    for (const auto& a : c->service.Assignments()) {
+      auto ep = np::LobbyPeerEndpoint(a.slot, a.relay, a.peer_ip, a.peer_port);
+      CHECK(ep);
+      if (ep) m.SetPeer(a.slot, *ep);
+    }
+    engines.emplace_back(start, c->service.my_slot(), 0);
+  }
+  const double begin = Now();
+  int live = count;
+  CHECK(WaitFor([&] {
+    if (engines.front().tick() >= 60 && live == count) {
+      clients.back()->service.LeaveFinishedMatch();
+      engines.front().Disconnect(live--);
+    }
+    const auto ms = uint64_t((Now() - begin) * 1000);
+    for (int i = 0; i < live; ++i) {
+      auto& engine = engines[i];
+      if (engine.tick() >= 120 || ms * 30 < engine.tick() * 1000) continue;
+      mp::Pad pad{};
+      pad[0] = uint8_t(i + 1);
+      pad[1] = uint8_t(engine.tick());
+      if (auto frame = mp::Pump(*mux[i], engine, ms, pad, engine.tick())) {
+        if (frame->tick >= start.delay) {
+          for (int j = 0; j < live; ++j) {
+            CHECK(frame->pads[j][0] == j + 1);
+            CHECK(frame->pads[j][1] == frame->tick - start.delay);
+          }
+        }
+      }
+    }
+    return std::all_of(engines.begin(), engines.begin() + live, [](const auto& e) { return e.tick() == 120; });
+  }, clients, 15));
+  CHECK(live == count - 1);
+  if (mixed) {
+    const auto relay = host.socket.peer_traffic(2);
+    const auto direct = host.socket.peer_traffic(3);
+    CHECK(relay.relay_tx_packets >= 120 && !relay.udp_tx_packets);
+    CHECK(direct.udp_tx_packets >= 120 && !direct.relay_tx_packets);
+    CHECK(WaitFor([&] {
+      for (int s : {2, 3}) {
+        const auto peer = host.PeerOf(s);
+        if (!peer || !peer->rtt_ms || *peer->rtt_ms >= 1000) return false;
+      }
+      return true;
+    }, clients, 15));
+  }
+  for (int i = 0; i < live; ++i) CHECK(engines[i].mask() == (1 << live) - 1 && !engines[i].drift());
+  Leave(clients);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -683,13 +783,14 @@ int main(int argc, char** argv) {
     return 77;
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
-  std::printf("online integration tests (two-player sessions)\n");
+  std::printf("online integration tests\n");
   if (only.empty() || only == "direct") TestTwoPlayersDirect(url);
   if (only.empty() || only == "relay") TestRelayFallbackOutlivesALostRoom(url);
   if (only.empty() || only == "refusals") TestRefusals(url);
   if (only.empty() || only == "repeat") TestMatchesInARow(url);
   if (only.empty() || only == "public") TestPublicSessionJoinedByAStranger(url);
   if (only.empty() || only == "compat") TestIncompatibleClientsNeverMeet(url);
+  if (only.empty() || only == "mp16") for (int size : {4, 6}) TestMp16(url, size);
   if (only.empty() || only == "stream") TestGameStreamOverDirectAndRelay(url);
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

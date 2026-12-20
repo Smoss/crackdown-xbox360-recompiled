@@ -170,7 +170,7 @@ void TestRelayFramesEncodeAndDecode() {
   bad = frame;
   bad[3] = 9;
   CHECK(reason(bad, bad.size()) == "bad_type");
-  for (const uint8_t slot : {0, 5, 255}) {
+  for (const uint8_t slot : {0, 17, 255}) {
     bad = frame;
     bad[4] = slot;
     CHECK(reason(bad, bad.size()) == "bad_slot");
@@ -191,7 +191,7 @@ void TestRelayFramesEncodeAndDecode() {
   const std::vector<uint8_t> over(kRelayMaxPayload + 1, 0x5A);
   CHECK(EncodeRelayFrame(1, 2, 1, 1, over.data(), over.size()).empty());
   CHECK(EncodeRelayFrame(1, 2, 1, 1, over.data(), 0).empty());
-  CHECK(EncodeRelayFrame(0, 2, 1, 1, largest.data(), 4).empty() && EncodeRelayFrame(1, 5, 1, 1, largest.data(), 4).empty());
+  CHECK(EncodeRelayFrame(0, 2, 1, 1, largest.data(), 4).empty() && EncodeRelayFrame(1, 17, 1, 1, largest.data(), 4).empty());
   std::vector<uint8_t> forged(kRelayHeaderBytes + kRelayMaxPayload + 1, 0);
   std::memcpy(forged.data(), full.data(), kRelayHeaderBytes);
   forged[14] = uint8_t((kRelayMaxPayload + 1) >> 8);
@@ -205,7 +205,7 @@ void TestRelayEndpointsAreOnePerSlot() {
     CHECK(RelayPeerEndpoint(slot).address >> 24 == 127);
   }
   CHECK(RelayPeerSlot({kLoopback, 1}) == 0 && RelayPeerSlot({RelayPeerEndpoint(2).address, 2}) == 0);
-  CHECK(RelayPeerSlot({0x7F0000F0u, 1}) == 0 && RelayPeerSlot({0x7F0000F0u + 5, 1}) == 0);
+  CHECK(RelayPeerSlot({0x7F0000E0u, 1}) == 0 && RelayPeerSlot({0x7F0000F0u + 5, 1}) == 0);
   CHECK(RelayPeerEndpoint(2) != RelayPeerEndpoint(3));
 }
 
@@ -435,25 +435,25 @@ void TestFourParticipantsExchangeDatagramsThroughTheRelay() {
   OnlineGameSocket sockets[kMaxSlot + 1];
   std::array<OnlineGameSocket*, kMaxSlot + 1> by_slot{};
   ServiceStandIn service;
-  for (int slot = 1; slot <= kMaxSlot; ++slot) {
+  for (int slot = 1; slot <= 4; ++slot) {
     CHECK(sockets[slot].Open({ports[slot]}, true));
     sockets[slot].OpenRelay(kToken, slot, service.From(slot));
     by_slot[slot] = &sockets[slot];
   }
-  for (int slot = 1; slot <= kMaxSlot; ++slot) {
-    for (int peer = 1; peer <= kMaxSlot; ++peer) {
+  for (int slot = 1; slot <= 4; ++slot) {
+    for (int peer = 1; peer <= 4; ++peer) {
       if (peer != slot) sockets[slot].SelectRelay(peer);
     }
   }
-  for (int from_slot = 1; from_slot <= kMaxSlot; ++from_slot) {
-    for (int to_slot = 1; to_slot <= kMaxSlot; ++to_slot) {
+  for (int from_slot = 1; from_slot <= 4; ++from_slot) {
+    for (int to_slot = 1; to_slot <= 4; ++to_slot) {
       if (from_slot == to_slot) continue;
       const std::vector<uint8_t> data = {uint8_t(from_slot), uint8_t(to_slot), 0x42};
       CHECK(sockets[from_slot].Send(RelayPeerEndpoint(to_slot), data.data(), data.size()));
     }
   }
   service.Deliver(by_slot);
-  for (int slot = 1; slot <= kMaxSlot; ++slot) {
+  for (int slot = 1; slot <= 4; ++slot) {
     std::set<int> senders;
     uint8_t buffer[16];
     Endpoint from;

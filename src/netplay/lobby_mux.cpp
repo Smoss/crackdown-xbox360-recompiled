@@ -118,13 +118,26 @@ bool LobbyMux::SendLobby(int slot, const LobbyDatagram& datagram) {
   return true;
 }
 
+void LobbyMux::ReservePort(uint16_t port) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  reserved_ = port;
+}
+
 bool LobbyMux::TakeLobby(int& slot, LobbyDatagram& out) {
+  return TakePort(0, slot, out);
+}
+
+bool LobbyMux::TakePort(uint16_t port, int& slot, LobbyDatagram& out) {
   std::lock_guard<std::mutex> lock(mutex_);
   DrainLocked();
-  if (lobby_.empty()) return false;
-  slot = lobby_.front().first;
-  out = std::move(lobby_.front().second);
-  lobby_.pop_front();
+  const auto next = std::find_if(lobby_.begin(), lobby_.end(), [&](const auto& entry) {
+    const auto dest = entry.second.to_port;
+    return port ? dest == port : !reserved_ || dest != reserved_;
+  });
+  if (next == lobby_.end()) return false;
+  slot = next->first;
+  out = std::move(next->second);
+  lobby_.erase(next);
   return true;
 }
 

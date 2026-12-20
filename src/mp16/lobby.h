@@ -1,0 +1,110 @@
+#pragma once
+
+#include <algorithm>
+#include <bit>
+#include <optional>
+#include "lockstep16/engine.h"
+
+namespace crackdown::mp16 {
+// The directory owns membership. Only the host can freeze it and the
+// settings for launch. Before launch each guest owns just its own row.
+class Lobby {
+ public:
+  explicit Lobby(int local) : local_(local) {}
+  Start settings;
+  uint16_t ready = 0;
+  uint16_t loaded = 0;
+
+  void Roster(uint16_t mask) {
+    if (locked_) return;
+    const auto removed = settings.mask & ~mask;
+    for (int s = 1; s <= kSeats; ++s) if (removed & Bit(s)) settings.presets[s - 1] = 0;
+    settings.mask = mask;
+    ready &= mask;
+  }
+  void Select(uint8_t preset, bool is_ready) {
+    if (preset >= 8 || locked_ || !(settings.mask & Bit(local_))) return;
+    settings.presets[local_ - 1] = preset;
+    if (is_ready) ready |= Bit(local_);
+    else ready &= ~Bit(local_);
+  }
+  bool Launch(uint32_t epoch, uint32_t seed) {
+    if (local_ != 1 || locked_ || ready != settings.mask) return false;
+    settings.epoch = epoch;
+    settings.seed = seed;
+    locked_ = settings.Valid();
+    return locked_;
+  }
+  bool locked() const { return locked_; }
+  bool CanRun() const { return locked_ && loaded == settings.mask; }
+  void MarkLoaded() { if (locked_) loaded |= Bit(local_); }
+
+  // Repeated at 5 Hz until the game's first input. An acknowledgement
+  // includes the epoch so old packets cannot start another match.
+  Bytes Announcement() const {
+    if (local_ == 1) {
+      if (locked_) {
+        auto b = settings.Encode();
+        b.push_back(CanRun());
+        return b;
+      }
+      Bytes b{1, uint8_t(settings.mask >> 8), uint8_t(settings.mask), uint8_t(ready >> 8), uint8_t(ready),
+              settings.bubbles, uint8_t(settings.pvp)};
+      b.insert(b.end(), settings.presets.begin(), settings.presets.end());
+      return b;
+    }
+    if (!(settings.mask & Bit(local_))) return {};
+    if (locked_) {
+      auto b = settings.Encode();
+      b[0] = 4;
+      b.push_back(bool(loaded & Bit(local_)));
+      return b;
+    }
+    return {3, settings.presets[local_ - 1], uint8_t(bool(ready & Bit(local_)))};
+  }
+  bool Receive(int from, Bytes b) {
+    if (from == local_ || !(settings.mask & Bit(from)) || b.empty()) return false;
+    if (local_ == 1) {
+      if (!locked_) {
+        if (b.size() != 3 || b[0] != 3 || b[1] >= 8 || b[2] > 1) return false;
+        settings.presets[from - 1] = b[1];
+        if (b[2]) ready |= Bit(from);
+        else ready &= ~Bit(from);
+        return true;
+      }
+      if (b[0] != 4 || b.back() != 1) return false;
+      b.pop_back();
+      if (b.empty()) return false;
+      b[0] = 2;
+      if (settings.Encode() != b) return false;
+      loaded |= Bit(from);
+      return true;
+    }
+    if (from != 1) return false;
+    if (!locked_ && b[0] == 1 && b.size() == 7 + kSeats) {
+      if ((b[1] * 256 + b[2]) != settings.mask || !b[5] || b[5] > kSeats || b[6] > 1) return false;
+      if (std::any_of(b.begin() + 7, b.end(), [](uint8_t p) { return p >= 8; })) return false;
+      ready = (ready & Bit(local_)) | ((b[3] * 256 + b[4]) & settings.mask & ~Bit(local_));
+      settings.bubbles = b[5];
+      settings.pvp = b[6] != 0;
+      for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
+      return true;
+    }
+    if (b[0] != 2 || b.back() > 1 || !(ready & Bit(local_))) return false;
+    const bool run = b.back() != 0;
+    b.pop_back();
+    auto start = Start::Decode(b);
+    if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1] ||
+        (locked_ && settings != *start)) return false;
+    settings = *start;
+    ready = settings.mask;
+    locked_ = true;
+    if (run) loaded = settings.mask;
+    return true;
+  }
+
+ private:
+  int local_;
+  bool locked_ = false;
+};
+}  // namespace crackdown::mp16

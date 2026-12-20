@@ -131,6 +131,10 @@ export class MatchRoom {
     return this.host.sql.get(`${MEMBER_SQL} WHERE m.slot = ?`, slot) ?? null;
   }
 
+  allowedEdge(a, b) {
+    return a !== b && (a === 1 || b === 1 || this.getMeta('star') !== '1');
+  }
+
   pair(a, b) {
     return this.host.sql.get('SELECT * FROM pairs WHERE a = ? AND b = ?', Math.min(a, b), Math.max(a, b)) ?? null;
   }
@@ -553,6 +557,7 @@ export class MatchRoom {
       }
       if (spec.rev <= this.num('apply_rev')) return;
       this.setMeta('apply_rev', spec.rev);
+      this.setMeta('star', spec.star ? 1 : 0);
       let changed = false;
       const wanted = new Set(spec.members.map((m) => m.slot));
       for (const existing of this.members()) {
@@ -655,7 +660,7 @@ export class MatchRoom {
     const me = this.member(att.slot);
     if (!me || me.generation !== att.generation) return this.drop('stale');
     if (frame.src !== att.slot) return this.senderFault(conn, att, 'src_mismatch', frame);
-    if (frame.dst === me.slot || !isInt(frame.dst, 1, ROOM_SLOTS)) return this.senderFault(conn, att, 'dst_invalid', frame);
+    if (!this.allowedEdge(me.slot, frame.dst) || !isInt(frame.dst, 1, ROOM_SLOTS)) return this.senderFault(conn, att, 'dst_invalid', frame);
     const dst = this.member(frame.dst);
     if (!dst) return this.drop('dst_invalid', att, frame);
     const target = dst.seen && dst.grace === null ? this.socketOf(dst) : null;
@@ -670,7 +675,7 @@ export class MatchRoom {
       budget = {};
       this.budgets.set(att.cid, budget);
     }
-    if (!takeRelayBudget(budget, RELAY.connection, now, bytes.length) ||
+    if (!takeRelayBudget(budget, me.slot === 1 && this.num('star') ? RELAY.host : RELAY.connection, now, bytes.length) ||
         !takeRelayBudget(this.shared, RELAY.match, now, bytes.length)) {
       this.drop('rate_limit', att, frame);
       const overruns = (this.overruns.get(key) ?? 0) + 1;
@@ -775,7 +780,7 @@ const HANDLERS = {
     if (this.getMeta('ended') !== null || hello.match !== this.id) fail('not_found');
     const roster = this.members();
     const member = roster.find((m) => m.slot === hello.slot);
-    if (!member) fail(roster.length >= ROOM_SLOTS ? 'party_full' : 'not_found');
+    if (!member) fail(roster.length >= (this.num('star') ? ROOM_SLOTS : 4) ? 'party_full' : 'not_found');
     if (member.hash !== joinTokenHash(hello.token)) fail('unauthorized');
     this.limitResume(att, member.slot);
     const generation = member.generation + 1;
@@ -803,7 +808,7 @@ const HANDLERS = {
       if (wasLost) this.broadcast({ ev: 'match.peer_back', slot: member.slot }, att.cid);
       this.broadcastMembers(att.cid);
       for (const other of this.members()) {
-        if (other.slot === member.slot || !other.endpoint_gen || other.endpoint_gen !== other.generation) continue;
+        if (!this.allowedEdge(member.slot, other.slot) || !other.endpoint_gen || other.endpoint_gen !== other.generation) continue;
         if (this.socketOf(other)) this.send(conn, this.peerEvent(other, { ip: att.ip, pub_ip: member.pub_ip }));
       }
       this.reportState(member.slot);
@@ -827,7 +832,7 @@ const HANDLERS = {
     this.later(() => {
       const fresh = this.member(member.slot);
       for (const s of this.liveSockets()) {
-        if (s.att.slot === member.slot) continue;
+        if (!this.allowedEdge(member.slot, s.att.slot)) continue;
         const other = this.member(s.att.slot);
         this.send(s.conn, this.peerEvent(fresh, { ip: s.att.ip, pub_ip: other?.pub_ip }));
         // Its LAN addresses were held back until this member's public address showed they share a network.
@@ -843,7 +848,7 @@ const HANDLERS = {
     const member = this.current(att);
     const peer = slotArg(msg.peer);
     if (msg.transport !== 'direct' && msg.transport !== 'relay') fail('bad_request', 'transport expected');
-    if (peer === member.slot) fail('bad_request', 'own slot');
+    if (!this.allowedEdge(member.slot, peer)) fail('bad_request', 'invalid edge');
     const other = this.member(peer);
     if (!other) fail('not_found');
     if (member.slot > peer) fail('not_owner');
@@ -867,7 +872,7 @@ const HANDLERS = {
     const member = this.current(att);
     const peer = slotArg(msg.peer);
     if (!LINK_STATES.includes(msg.state)) fail('bad_request', 'state expected');
-    if (peer === member.slot) fail('bad_request', 'own slot');
+    if (!this.allowedEdge(member.slot, peer)) fail('bad_request', 'invalid edge');
     if (!this.member(peer)) fail('not_found');
     const known = this.host.sql.get('SELECT state FROM links WHERE slot = ? AND peer = ?', member.slot, peer);
     if (known?.state === msg.state) return {};

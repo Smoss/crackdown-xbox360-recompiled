@@ -1,3 +1,5 @@
+crackdown_add_test(lockstep16_tests SOURCES lockstep16_tests.cpp ../src/lockstep16/engine.cpp)
+
 set(CRACKDOWN_ONLINE_TEST_SOURCES
     ../src/netplay/guest_sockets.cpp
     ../src/netplay/lobby_mux.cpp
@@ -40,7 +42,7 @@ crackdown_add_test(online_identity_tests SOURCES online_identity_tests.cpp ${CRA
 crackdown_add_test(online_service_tests SOURCES online_service_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
 crackdown_add_test(online_rendezvous_tests SOURCES online_rendezvous_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
 crackdown_add_test(online_connection_tests SOURCES online_connection_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
-crackdown_add_test(online_integration_tests SOURCES online_integration_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
+crackdown_add_test(online_integration_tests SOURCES online_integration_tests.cpp ../src/lockstep16/engine.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
 crackdown_add_test(online_peer_ping_tests SOURCES online_peer_ping_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
 crackdown_add_test(online_telemetry_tests SOURCES online_telemetry_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
 crackdown_add_test(online_match_session_tests SOURCES online_match_session_tests.cpp ${CRACKDOWN_ONLINE_TEST_SOURCES})
@@ -147,6 +149,8 @@ if(EXISTS "${CRACKDOWN_REPO_ROOT}/generated/tu6/crackdown_pch.h")
     crackdown_use_guest(invite_guest_tu6_tests invite_tu6 "${CRACKDOWN_REPO_ROOT}/generated/tu6")
     crackdown_add_test(friend_refresh_guest_tu6_tests SOURCES friend_refresh_guest_tests.cpp ../src/live_calls.cpp SDK_HEADERS)
     crackdown_use_guest(friend_refresh_guest_tu6_tests friends_tu6 "${CRACKDOWN_REPO_ROOT}/generated/tu6")
+    crackdown_add_test(mp16_guest_tu6_tests SOURCES mp16_guest_tests.cpp SDK_HEADERS)
+    crackdown_use_guest(mp16_guest_tu6_tests mp16_tu6 "${CRACKDOWN_REPO_ROOT}/generated/tu6")
     crackdown_add_test(sync_guest_tu6_tests SOURCES sync_guest_tests.cpp SDK_HEADERS)
     crackdown_use_guest(sync_guest_tu6_tests sync_tu6 "${CRACKDOWN_REPO_ROOT}/generated/tu6")
 endif()

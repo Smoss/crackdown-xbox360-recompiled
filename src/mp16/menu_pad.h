@@ -1,0 +1,44 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+
+namespace crackdown::mp16 {
+// One local controller per isolated window. The MP16 panel is the only
+// producer. Short presses are latched across guest polls and expire on load.
+class MenuPad {
+ public:
+  enum Motion : uint32_t { Forward = 1, Reverse = 2, Left = 4, Right = 8, Accelerate = 16, Brake = 32, PanLeft = 64, PanRight = 128, TiltUp = 256, TiltDown = 512 };
+  void Move(uint32_t motion, int duration) {
+    motion_ = motion;
+    motion_until_ = Now() + duration;
+  }
+  uint32_t Moving() const { return motion_until_ && Now() < motion_until_ ? motion_.load() : 0; }
+  static int64_t Now() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+  }
+  void Press(uint16_t key, uint16_t buttons) {
+    buttons_ = buttons;
+    until_ = Now() + 160;
+    stroke_ = key | 0x10000u;
+  }
+  uint16_t Buttons() const { return until_ && Now() < until_ ? buttons_.load() : 0; }
+  uint32_t Take() {
+    auto value = stroke_.load();
+    if (!value) return 0;
+    const auto left = until_.load() - Now();
+    if (left > 0 && value >> 16 == 2) return 0;
+    const auto next = left > 0 ? (value & 0xffffu) | 0x20000u : 0u;
+    return stroke_.compare_exchange_strong(value, next) && left > -500 ? value : 0;
+  }
+ private:
+  std::atomic<int64_t> motion_until_{0};
+  std::atomic<uint32_t> motion_{0};
+  std::atomic<uint16_t> buttons_{0};
+  std::atomic<int64_t> until_{0};
+  std::atomic<uint32_t> stroke_{0};
+};
+inline MenuPad menu_pad;
+}  // namespace crackdown::mp16

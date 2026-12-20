@@ -32,6 +32,11 @@ void PumpOnlineService();
 
 // Online play is on and the service is configured and not stopped: only then may the game's hooks use Online().
 bool OnlineRunning();
+bool Mp16Enabled();
+bool Mp16StreamingTest();
+bool Mp16StreetTest();
+bool Mp16DriverTest();
+bool Mp16TunnelTest();
 
 // Clean shutdown: leaves any match and closes the service connection; the service is not pumped again.
 void StopOnline();

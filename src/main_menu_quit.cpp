@@ -129,6 +129,8 @@ void SetQuitHandler(std::function<void()> handler) {
   g_quit_handler = std::move(handler);
 }
 
+bool InMainMenu() { return g_state.InMainMenu() && !g_state.Confirming(); }
+
 void MarkMainMenuActive() { g_state.EnterMainMenu(); }
 
 void LeaveMainMenu(uint8_t* base) {
