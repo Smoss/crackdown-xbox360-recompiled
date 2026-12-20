@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <mutex>
+#include <map>
 #include <limits>
 #include <set>
 #include <tuple>
@@ -186,6 +187,85 @@ struct WorldFrame {
 };
 static_assert(23 + WorldFrame::kCars*97 + WorldFrame::kBlasts*28 <= 1400);
 
+// Offline TU6 checkpoint supplement. The live world packet stays unchanged.
+// Only the four-wheel garage class has a verified layout here.
+struct ParkedCar {
+  static constexpr uint32_t type = 0xbd790;
+  float interpolation = 0;
+  Point forward{}, previous{};
+  std::array<float, 32> wheel_history{};
+  bool operator==(const ParkedCar&) const = default;
+
+  bool Valid() const {
+    return std::abs(interpolation) <= 1.f && Bounded(forward, 1.01f) && Bounded(previous, 1.01f) &&
+           std::all_of(wheel_history.begin(), wheel_history.end(),
+                       [](float x) { return std::abs(x) < 32768.f; });
+  }
+};
+
+struct ParkedFrame {
+  uint32_t tick = 0;
+  uint64_t checksum = 0;
+  std::map<uint32_t, ParkedCar> cars;
+  bool operator==(const ParkedFrame&) const = default;
+
+  bool Matches(const WorldFrame& boundary) const {
+    if (tick != boundary.frame || checksum != boundary.checksum) return false;
+    for (const auto& [id, state] : cars) {
+      if (!std::any_of(boundary.cars.begin(), boundary.cars.end(), [&](const Car& car) {
+            return car.id == id && car.type == ParkedCar::type && BothParked(car, car);
+          })) return false;
+    }
+    return true;
+  }
+
+  Bytes Encode() const {
+    if (!tick || tick % 30 || cars.empty() || cars.size() > WorldFrame::kCars) return {};
+    Bytes b{'P','A','R','1'};
+    auto put = [&](uint32_t word) {
+      const auto offset = b.size();
+      b.resize(offset + 4);
+      StoreBE32(b.data(), offset, word);
+    };
+    put(tick);
+    put(uint32_t(checksum >> 32));
+    put(uint32_t(checksum));
+    for (const auto& [id, state] : cars) {
+      if (!id || !state.Valid()) return {};
+      put(id);
+      put(std::bit_cast<uint32_t>(state.interpolation));
+      for (auto point : {state.forward, state.previous})
+        for (float x : point) put(std::bit_cast<uint32_t>(x));
+      for (float x : state.wheel_history) put(std::bit_cast<uint32_t>(x));
+    }
+    return b;
+  }
+
+  static std::optional<ParkedFrame> Decode(std::span<const uint8_t> b) {
+    constexpr size_t stride = 40 * 4;
+    if (b.size() <= 16 || b.size() > 16 + WorldFrame::kCars * stride ||
+        (b.size() - 16) % stride || LoadBE32(b.data(), 0) != 0x50415231) return {};
+    ParkedFrame result{LoadBE32(b.data(), 4), LoadBE64(b.data(), 8), {}};
+    if (!result.tick || result.tick % 30) return {};
+    b = b.subspan(16);
+    while (!b.empty()) {
+      const auto id = LoadBE32(b.data(), 0);
+      if (!id || result.cars.contains(id)) return {};
+      auto& state = result.cars[id];
+      auto get = [&](size_t i) { return std::bit_cast<float>(LoadBE32(b.data(), 4*i)); };
+      state.interpolation = get(1);
+      for (int i = 0; i < 3; ++i) {
+        state.forward[i] = get(2+i);
+        state.previous[i] = get(5+i);
+      }
+      for (size_t i = 0; i < state.wheel_history.size(); ++i) state.wheel_history[i] = get(8+i);
+      if (!state.Valid()) return {};
+      b = b.subspan(stride);
+    }
+    return result;
+  }
+};
+
 using TrafficRequest = std::array<uint8_t, 3>;
 
 // TU6 subtracts existing vehicles from 32 at 82579114. Limit only
@@ -284,6 +364,7 @@ struct WorldChannel {
   std::deque<Bytes> outgoing;
   std::deque<WorldCheck> checks;
   std::map<uint32_t, WorldFrame> incoming;
+  std::optional<ParkedFrame> parked;
   std::atomic<int> test{0};
   std::atomic<uint32_t> verified{0}, mismatch{0}, leaders{0};
   uint32_t waiting_frame = 0;
@@ -295,6 +376,7 @@ struct WorldChannel {
     outgoing.clear();
     checks.clear();
     incoming.clear();
+    parked.reset();
     test = 0;
     verified = mismatch = leaders = 0;
   }

@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. At frame 1500 all objects were present but four agents and two parked cars differed. This path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. At frame 1500 all nine parked cars matched. The four agents still differed. This path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2574,3 +2574,39 @@ still differed. Retain the exact comparison. The next investigation
 should separate the character animation and equipment contributions
 from the remaining transform differences. All 13 selected tests
 passed, including a 16-seat CP17 round trip with fractional health.
+
+### 2C · Parked vehicle history at the restore boundary
+
+TU6 logs 1448 and 1449 traced individual guest contributions at
+tick 1500. The two parked cars differed in the common object float
+at +228, the two cached direction vectors and the filtered wheel
+vectors. The per-part contributions matched. Temporary probes were
+removed before the release runs.
+
+The offline exporter now waits for the complete world step and
+captures these values before normal packet smoothing. A 14-byte
+metadata record indicates an extra PAR1 record before the input
+prefix. The record binds up to 12 entries to a frame and guest sum.
+Each entry uses the host car ID and 39 floats. It contains no object
+addresses. Only stationary, intact TU6 BD790 cars with initialized
+wheel history qualify. Both the current local body and recorded
+world packet must match. Older tails and the live transport are
+unchanged.
+
+Full replay 1450 matched all 70 samples of the four-player recording.
+Log 1451 stayed in the launcher. Restore 1452 applied all nine entries
+from the 1456-byte record. Every vehicle contribution matched exactly,
+including cars 27 and 28. The original verification rejected the
+four agent differences before advancing the replay. This establishes
+vehicle parity at the boundary only.
+
+The largest remaining agent differences in the trace were inside
+8230F2C0 (agent+4368, including 82239A88) and 82303F68 (agent+3200).
+All four also differed at the indirect call via agent+1260. Seats
+3 and 4 differed in the transform and 8214EED0 contributions. Seat 2
+had a one-unit difference at the end of 822C7DB0.
+
+Log 1453 exported tick 150. Log 1454 restored 9/9 cars and matched
+943 individual checks through 2100, including the original movement
+and input hash. All 13 selected tests passed. Live admission still
+uses replay from launch.

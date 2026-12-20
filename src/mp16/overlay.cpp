@@ -558,6 +558,7 @@ struct Session {
 // the recorded launch without creating a room or sending any live pads.
 struct ReplayTest {
   std::optional<jip::Checkpoint> checkpoint;
+  std::optional<ParkedFrame> parked_preview;
   std::streampos tail_offset = -1;
   bool exported = false;
   jip::SetupInputs prefix;
@@ -567,13 +568,20 @@ struct ReplayTest {
     source.seekg(tail_offset);
     if (!source || !prefix.Complete(capture)) return false;
     std::ofstream out(Mp16ReplayPath().parent_path() / "mp16.tail", std::ios::binary);
+    Bytes parked;
+    {
+      std::lock_guard guard(world.mutex);
+      if (world.parked && world.parked->tick == capture.tick) parked = world.parked->Encode();
+    }
     Bytes length(13);
+    if (!parked.empty()) length.push_back(1);
     StoreBE32(length.data(), 0, limit);
     // A new campaign and a loaded save can have identical campaign
     // records but different vehicle activation and agent initialization.
     length[4] = start->campaign.records.empty();
     StoreBE64(length.data(), 5, prefix.hash);
     if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
+    if (!parked.empty() && !WriteRecord(out, parked)) return false;
     for (const auto& input : prefix.frames)
       if (!WriteRecord(out, input.Bundle(start->settings.epoch))) return false;
     out << source.rdbuf();
@@ -610,7 +618,7 @@ struct ReplayTest {
       if (checkpoint) start = checkpoint->resume;
       else start = ReplayStart::Decode(header, {Layout().campaign_version});
       const auto length = ReadRecord(file);
-      if (!start || (checkpoint ? length.size() != 5 && length.size() != 13 : length.size() != 4))
+      if (!start || (checkpoint ? length.size() != 5 && length.size() != 13 && length.size() != 14 : length.size() != 4))
         return Finish("invalid-header");
       if (checkpoint) {
         if (length[4] > 1) return Finish("invalid-campaign");
@@ -620,7 +628,12 @@ struct ReplayTest {
       if (!limit || limit > 18000 || limit % 30) return Finish("invalid-length");
       if (checkpoint && (checkpoint->tick < jip::setup_ticks || checkpoint->tick >= limit || Mp16ExportCheckpoint()))
         return Finish("invalid-checkpoint");
-      if (checkpoint && length.size() == 13) {
+      if (checkpoint && length.size() == 14) {
+        parked_preview = ParkedFrame::Decode(ReadRecord(file));
+        if (length[13] != 1 || !parked_preview || parked_preview->tick != checkpoint->tick ||
+            Layout().campaign_version != 6) return Finish("invalid-parked");
+      }
+      if (checkpoint && length.size() >= 13) {
         for (unsigned i = 0; i < jip::setup_ticks; ++i) {
           const auto f = Frame::Decode(start->settings.epoch, ReadRecord(file));
           if (!f || !prefix.Append(*f, start->settings.mask)) return Finish("invalid-prefix");
@@ -643,10 +656,15 @@ struct ReplayTest {
       SetInputSession(cursor->epoch, 1);
       if (checkpoint) {
         std::vector<Car> cars;
-        if (checkpoint->tick > jip::setup_ticks) {
+        if (parked_preview || checkpoint->tick > jip::setup_ticks) {
           auto sample = jip::PreviewBoundary(file, *checkpoint);
           if (!sample) return Finish("invalid-boundary");
-          cars = std::move(sample->cars);
+          if (parked_preview) {
+            if (!parked_preview->Matches(*sample)) return Finish("invalid-parked");
+            std::lock_guard guard(world.mutex);
+            world.parked = std::move(parked_preview);
+          }
+          if (checkpoint->tick > jip::setup_ticks) cars = std::move(sample->cars);
         }
         if (!jip::StageRestore(*checkpoint, std::move(cars))) return Finish("invalid-setup");
         cursor->tick = checkpoint->tick;
@@ -658,7 +676,8 @@ struct ReplayTest {
     const auto applied = AppliedTicks();
     if (world.mismatch) return Finish("mismatch");
     if (campaign_error) return Finish("restore-failed");
-    if (!exported && Mp16ExportCheckpoint()) {
+    // Capture finishes in StepWorld after the input snapshot is staged.
+    if (!exported && Mp16ExportCheckpoint() && applied > Mp16ExportCheckpoint()) {
       if (auto capture = jip::TakeCheckpoint(cursor->epoch, applied)) {
         if (capture->tick == Mp16ExportCheckpoint()) {
           if (!ExportTail(*capture)) return Finish("export-failed");

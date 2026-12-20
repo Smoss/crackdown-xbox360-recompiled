@@ -209,6 +209,64 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
   }
 }
 
+// TU6 8253F7F8 updates the filtered wheel vectors only while the
+// vehicle is active. A parked chassis can retain them indefinitely.
+bool HasParkedHistory(uint8_t* base, const Vehicle& v, const Car& goal) {
+  return Layout().campaign_version == 6 && goal.type == ParkedCar::type &&
+         v.state.type == goal.type && BothParked(goal, v.state) &&
+         CheckedMemory::ForGuestThread().Writable(v.object, 6272) &&
+         Load32(base, v.object) == 0x82000000u + goal.type && Load8(base, v.object + 6128) == 1 &&
+         Load32(base, v.object + 676) == v.body && Load32(base, v.body + 80) == v.motion;
+}
+
+void CaptureParked(uint8_t* base, const WorldFrame& packet) {
+  ParkedFrame saved{packet.frame, packet.checksum, {}};
+  for (const auto& goal : packet.cars) {
+    const auto* v = Match(goal);
+    if (!v || !HasParkedHistory(base, *v, goal)) continue;
+    const auto object = v->object;
+    ParkedCar state;
+    state.interpolation = LoadFloat(base, object + 228);
+    state.forward = ReadPoint(base, object + 2032);
+    state.previous = ReadPoint(base, object + 2176);
+    for (uint32_t i = 0; i < state.wheel_history.size(); ++i)
+      state.wheel_history[i] = LoadFloat(base, object + 6144 + 4*i);
+    if (state.Valid()) saved.cars.emplace(goal.id, state);
+  }
+  if (saved.cars.empty()) return;
+  std::lock_guard guard(world.mutex);
+  if (world.epoch == sim.session) world.parked = std::move(saved);
+}
+
+void RestoreParked(uint8_t* base, const WorldFrame& packet) {
+  std::optional<ParkedFrame> saved;
+  {
+    std::lock_guard guard(world.mutex);
+    if (world.epoch == sim.session) saved = std::exchange(world.parked, {});
+  }
+  if (!saved || !saved->Matches(packet)) return;
+  unsigned restored = 0;
+  for (const auto& goal : packet.cars) {
+    const auto it = saved->cars.find(goal.id);
+    if (it == saved->cars.end()) continue;
+    const auto* v = Match(goal);
+    if (!v || v->last != packet.frame || !HasParkedHistory(base, *v, goal) ||
+        Distance(v->state.position, goal.position) > .01f) continue;
+    const auto object = v->object;
+    const auto& state = it->second;
+    StoreFloat(base, object + 228, state.interpolation);
+    for (int i = 0; i < 3; ++i) {
+      StoreFloat(base, object + 2032 + 4*i, state.forward[i]);
+      StoreFloat(base, object + 2176 + 4*i, state.previous[i]);
+    }
+    for (uint32_t i = 0; i < state.wheel_history.size(); ++i)
+      StoreFloat(base, object + 6144 + 4*i, state.wheel_history[i]);
+    ++restored;
+  }
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint parked tick={} restored={}/{}",
+      packet.frame, restored, saved->cars.size());
+}
+
 void DispatchBlasts(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet) {
   for (const auto& b : packet.blasts) {
     if (b.id <= sim.dispatched.last) continue;
@@ -620,8 +678,12 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
     Publish(ctx,base,scratch,driven,traffic,agents,occupied);
   else if (auto packet = world.Take(frame)) {
-    if (restoring) Apply(ctx,base,scratch,*packet,true);
+    if (restoring) {
+      Apply(ctx,base,scratch,*packet,true);
+      RestoreParked(base, *packet);
+    }
     Checksum(ctx,base,*packet,false,agents);
+    if (Mp16ReplayTest() && frame && frame == Mp16ExportCheckpoint()) CaptureParked(base, *packet);
     if (!restoring) Apply(ctx,base,scratch,*packet,false);
     DispatchBlasts(ctx,base,scratch,*packet);
   }

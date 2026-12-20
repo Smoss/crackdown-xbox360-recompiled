@@ -464,6 +464,48 @@ void TestTraffic() {
     CHECK(NeedsMotionUpdate(goal, local, true));
     CHECK(!NeedsMotionUpdate(goal, local, false));
   }
+  {
+    ParkedFrame parked{1500, 0xfeed012345abcdefull, {}};
+    WorldFrame boundary;
+    boundary.frame = parked.tick;
+    boundary.checksum = parked.checksum;
+    CHECK(parked.Encode().empty());
+    for (uint32_t id = 1; id <= WorldFrame::kCars; ++id) {
+      auto& car = boundary.cars.emplace_back();
+      car.id = id;
+      car.type = ParkedCar::type;
+      auto& state = parked.cars[id];
+      state.forward = state.previous = {.6f, 0.f, -.8f};
+      state.interpolation = .5f;
+      state.wheel_history[31] = float(id) / 128.f;
+    }
+    const auto data = parked.Encode();
+    CHECK(parked.Matches(boundary));
+    CHECK(!data.empty() && data.size() <= 4096 && ParkedFrame::Decode(data) == parked);
+    if (data.size() >= 336) {
+      auto duplicate = data;
+      crackdown::StoreBE32(duplicate.data(), 176, 1);
+      CHECK(!ParkedFrame::Decode(duplicate));
+      auto invalid = data;
+      crackdown::StoreBE32(invalid.data(), invalid.size() - 4, 0x7f800000);
+      CHECK(!ParkedFrame::Decode(invalid));
+      invalid.pop_back();
+      CHECK(!ParkedFrame::Decode(invalid));
+    }
+    boundary.cars[0].velocity[1] = .01f;
+    CHECK(!parked.Matches(boundary));
+    boundary.cars[0].velocity = {};
+    ++boundary.cars[0].type;
+    CHECK(!parked.Matches(boundary));
+    --boundary.cars[0].type;
+    ++boundary.checksum;
+    CHECK(!parked.Matches(boundary));
+    --boundary.checksum;
+    ++boundary.frame;
+    CHECK(!parked.Matches(boundary));
+    parked.cars[99] = {};
+    CHECK(parked.Encode().empty());
+  }
   // Repeated spawns on the same lane. Car 88 is already 21.6 m
   // ahead when it first appears in a packet next to car 89.
   {
