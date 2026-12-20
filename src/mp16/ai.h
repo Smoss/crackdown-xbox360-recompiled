@@ -216,6 +216,30 @@ struct AgentDistances {
   }
 };
 
+// The native facing test searches the two entries at streaming +608.
+// Use the same tracker centers and squared range, retaining its owner
+// reference for the subsequent virtual calls.
+template<class Read>
+uint32_t FacingTracker(const CombatRoster& roster, const GuestLayout& layout,
+                       const Pose& subject, float limit, float inactive, Read read) {
+  AgentDistances centers;
+  std::array<uint32_t, kSeats> trackers{};
+  for (int i = 0; i < kSeats; ++i) {
+    const auto controller = roster.controllers[i];
+    if (!controller || !(roster.leaders & Bit(i + 1))) continue;
+    const auto tracker = read(controller + layout.controller_tracker);
+    if (!tracker || tracker > UINT32_MAX - 104 || read(tracker + 36) != controller + 32) continue;
+    const float x = std::bit_cast<float>(read(tracker + 96));
+    const float y = std::bit_cast<float>(read(tracker + 100));
+    const float z = std::bit_cast<float>(read(tracker + 104));
+    if (x == inactive && y == inactive && z == inactive) continue;
+    centers.agents[i] = {x, y, z, 1};
+    trackers[i] = tracker;
+  }
+  const auto best = centers.Nearest(subject, roster.leaders, limit);
+  return best.slot ? trackers[best.slot - 1] : 0;
+}
+
 // TU6's inline crowd list has 18 entries. At capacity, allow
 // districts to borrow unused places, then reclaim from the most
 // populated district with eligible members before disturbing a sparse one.

@@ -90,6 +90,18 @@ static uint8_t* facing_base;
 static const crackdown::GuestLayout* facing_layout;
 static uint32_t facing_subject, facing_owner;
 static unsigned facing_calls;
+bool crackdown_mp16_facing_search(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!(facing_roster.leaders & ~3u)) return false;
+  auto read = [](uint32_t address) { return LoadBE32(facing_base + address, 0); };
+  const auto origin = ctx.r3.u32 & ~15u;
+  CHECK(origin == facing_subject + 128);
+  const mp16::Pose subject{std::bit_cast<float>(read(origin)), std::bit_cast<float>(read(origin + 4)),
+                           std::bit_cast<float>(read(origin + 8))};
+  ctx.r28.u64 = mp16::FacingTracker(facing_roster, *facing_layout, subject,
+                                   float(ctx.f31.f64), float(ctx.f30.f64), read);
+  return true;
+}
 bool crackdown_mp16_nearest_tracker_owner(PPCRegister& tracker, PPCRegister& controller) {
   using namespace crackdown;
   const auto owner = mp16::TrackerOwner(facing_roster, tracker.u32, *facing_layout,
@@ -160,6 +172,44 @@ static void CheckTrackerOwner(uint8_t* base, const crackdown::GuestLayout& layou
     face_tracker(ctx, base);
     CHECK(!ctx.r3.u32 && facing_calls == 1);
   }
+  // Only the first two entries fit before the manager's count byte.
+  // Each additional seat must be selectable without modifying this list.
+  const auto region = [](int i) { return manager + 0x30000 + i * 192; };
+  word(manager + 608, region(0));
+  word(manager + 612, region(1));
+  base[manager + 616] = 2;
+  facing_roster.session = 1;
+  facing_roster.leaders = 0xffff;
+  for (int i = 0; i < mp16::kSeats; ++i) {
+    const auto controller = facing_roster.controllers[i];
+    word(controller + layout.controller_tracker, region(i));
+    word(region(i) + 36, controller + 32);
+    word(region(i) + 96, std::bit_cast<uint32_t>(float(100 + i * 10)));
+  }
+  auto select = [&](int i) {
+    facing_owner = facing_roster.controllers[i];
+    facing_calls = 0;
+    auto ctx = Registers(ai);
+    face_tracker(ctx, base);
+    CHECK(facing_calls == 1);
+    CHECK(base[manager + 616] == 2 && LoadBE32(base + manager, 612) == region(1));
+  };
+  for (int i = 0; i < mp16::kSeats; ++i) {
+    word(facing_subject + 128, std::bit_cast<uint32_t>(float(101 + i * 10)));
+    select(i);
+  }
+  word(facing_subject + 128, std::bit_cast<uint32_t>(245.f));
+  select(14);  // Equal distances favor the lower slot.
+  facing_roster.leaders &= ~mp16::Bit(15);
+  select(15);
+  word(region(15) + 36, 0);
+  select(13);
+  word(kFacingLimit, std::bit_cast<uint32_t>(225.f));  // Strict range boundary.
+  facing_calls = 0;
+  auto outside = Registers(ai);
+  face_tracker(outside, base);
+  CHECK(!outside.r3.u32 && !facing_calls);
+  facing_roster = {};
   word(layout.network, 0);
   word(layout.streaming, 0);
   facing_base = nullptr;

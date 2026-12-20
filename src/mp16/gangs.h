@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <optional>
 
 namespace crackdown::mp16 {
 
@@ -97,6 +98,18 @@ struct GangTable {
   std::array<uint32_t, kSeats> controllers{};
   std::array<GangRatings, capacity> gangs{};
   size_t count = 0;
+
+  // A missing entry falls back to the guest. A known inactive agent
+  // must stay inactive even if another guest has raised the shared flag.
+  std::optional<bool> Alert(const CombatRoster& roster, uint32_t controller, uint32_t gang) const {
+    if (!controller || !gang || !session || session != roster.session) return {};
+    const int slot = roster.Slot(controller);
+    if (!slot || controllers[slot - 1] != controller || roster.controllers[slot - 1] != controller)
+      return {};
+    for (size_t i = 0; i < count; ++i)
+      if (gangs[i].address == gang) return gangs[i].agents[slot - 1].active;
+    return {};
+  }
 
   void Sync(const CombatRoster& roster, uint8_t* base, const std::array<uint32_t, capacity>& list,
             size_t size, const GuestLayout& layout) {

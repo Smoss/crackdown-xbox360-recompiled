@@ -197,6 +197,16 @@ static void TestGangBanks(uint8_t* base) {
   gang[12193] = 0xa0;
   g.Route(gang, regions, 4);
   CHECK(g.owners[1] == 16 && gang[12193] == 0xa2 && gang[89] == 1);
+  for (int i = 1; i < kSeats; ++i)
+    CHECK(table.Alert(roster, roster.controllers[i], address) == (i == 15));
+  CHECK(!table.Alert(roster, roster.controllers[15], address + 4).has_value());
+  auto replacement = roster;
+  replacement.controllers[15] = 999;
+  CHECK(!table.Alert(replacement, 999, address).has_value());
+  CHECK(!table.Alert(replacement, roster.controllers[15], address).has_value());
+  replacement = roster;
+  ++replacement.session;
+  CHECK(!table.Alert(replacement, roster.controllers[15], address).has_value());
   CHECK(LoadBE32(gang, 84) == std::bit_cast<uint32_t>(2.f));
   StoreBE32(base + kLayoutBase.gang_manager, 0, 0);
 }

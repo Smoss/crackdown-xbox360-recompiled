@@ -73,10 +73,17 @@ void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster)
       }
     }
     const auto& a = g.agents[seat - 1];
+    uint16_t alerts = 0;
+    for (int i = 0; i < kSeats; ++i) {
+      if (!roster.controllers[i]) continue;
+      const auto alert = gang_table.Alert(roster, roster.controllers[i], g.address);
+      if (!alert.has_value()) return;
+      if (*alert) alerts |= Bit(i + 1);
+    }
     static LogBudget budgets[3];
     WriteOnlineLog(budgets[seat - 2], "[MP16]",
-        std::format("gang probe frame={} gang={} seat={} limit={} rating={} elapsed={} active={} owner={}",
-            tick, gang, seat, limit, a.rating, a.elapsed, a.active, g.Remote() + 1), OnlineLogKind::kDetail);
+        std::format("gang probe frame={} gang={} seat={} limit={} rating={} elapsed={} active={} owner={} alerts={}",
+            tick, gang, seat, limit, a.rating, a.elapsed, a.active, g.Remote() + 1, alerts), OnlineLogKind::kDetail);
   }
 }
 
@@ -521,6 +528,64 @@ void crackdown_mp16_crowd_controller(PPCRegister& controller) {
   controller.u64 = crowd_controller;
   crowd_controller = 0;
   if (Mp16StreamingTest()) mp16::observations.crowd_sources.fetch_or(mp16::Bit(crowd_seat));
+}
+
+namespace {
+// The two single-gang branches still have the nearest controller in
+// r3. The all-gangs loop keeps it in r28 and the current gang in r11.
+// Jump directly to the comparison, leaving both native banks untouched.
+bool AgentGangAlert(PPCContext& ctx, uint32_t controller, uint32_t gang) {
+  using namespace crackdown;
+  const auto roster = mp16::combat.load();
+  std::lock_guard lock(hooks::gang_mutex);
+  const auto active = hooks::gang_table.Alert(roster, controller, gang);
+  if (!active.has_value()) return false;
+  ctx.r29.u64 = controller != roster.controllers[0];
+  ctx.r11.u64 = *active;
+  return true;
+}
+}
+
+bool crackdown_mp16_gang_actor(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return false;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto actor = mem.Load32(ctx.r31.u32 + 152).value_or(0);
+  return actor && AgentGangAlert(ctx, ctx.r3.u32, mem.Load32(actor + 276).value_or(0));
+}
+
+bool crackdown_mp16_gang_scan(PPCContext& ctx) {
+  return crackdown::mp16::fixed_step && AgentGangAlert(ctx, ctx.r28.u32, ctx.r11.u32);
+}
+
+bool crackdown_mp16_gang_response(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return false;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  return AgentGangAlert(ctx, ctx.r3.u32, mem.Load32(ctx.r28.u32 + 276).value_or(0));
+}
+
+// At the first distance comparison r3 still points to the subject's
+// virtual position result. Resume at the native null test on r28.
+bool crackdown_mp16_facing_search(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return false;
+  const auto roster = mp16::combat.load();
+  if (!roster.session || !(roster.leaders & ~3u)) return false;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto origin = ctx.r3.u32 & ~15u;
+  if (!mem.Readable(origin, 12)) return false;
+  auto read = [&](uint32_t address) { return mem.Load32(address).value_or(0); };
+  const mp16::Pose subject{std::bit_cast<float>(read(origin)), std::bit_cast<float>(read(origin + 4)),
+                           std::bit_cast<float>(read(origin + 8))};
+  ctx.r28.u64 = mp16::FacingTracker(roster, Layout(), subject, float(ctx.f31.f64), float(ctx.f30.f64), read);
+  if (Mp16StreamingTest() && ctx.r28.u32) {
+    static LogBudget budget(32, 1);
+    const int seat = roster.Slot(read(ctx.r28.u32 + 36) - 32);
+    WriteOnlineLog(budget, "[MP16]", std::format("AI facing slot={} frame={}", seat, mp16::AppliedTicks()),
+                   OnlineLogKind::kDetail);
+  }
+  return true;
 }
 
 // The native search accepts an arbitrary tracker but resolves its owner

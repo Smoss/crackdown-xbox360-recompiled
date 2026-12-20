@@ -697,6 +697,32 @@ name = "crackdown_mp16_district_location_index"
 registers = ["r11"]
 after_instruction = true
 
+# Query the nearest controller's own alert instead of the shared remote byte.
+[[midasm_hook]]
+address = 0x821A40AC
+name = "crackdown_mp16_gang_actor"
+registers = ["ctx"]
+jump_address_on_true = 0x821A411C
+
+[[midasm_hook]]
+address = 0x821AD210
+name = "crackdown_mp16_gang_scan"
+registers = ["ctx"]
+jump_address_on_true = 0x821AD218
+
+[[midasm_hook]]
+address = 0x821AF018
+name = "crackdown_mp16_gang_response"
+registers = ["ctx"]
+jump_address_on_true = 0x821AF08C
+
+# Use the subject position returned by its virtual getter to search all active trackers.
+[[midasm_hook]]
+address = 0x821AB9C4
+name = "crackdown_mp16_facing_search"
+registers = ["ctx"]
+jump_address_on_true = 0x821AB9F0
+
 # Resolve the selected tracker before testing the owner's facing direction.
 [[midasm_hook]]
 address = 0x821ABA68

@@ -1772,3 +1772,52 @@ tracker lookup was recorded. The caller first checks both network
 members at +1048 and +1052 and compares two tracker radii. Extending
 the lookup alone does not establish that the caller considers every
 region or that enemies engage the third player.
+
+### 2A · Search all active trackers in the facing test
+
+The old owner hook at TU6 821C19B0 could resolve an external tracker,
+but 821C17E8 selected candidates from only two pointers at streaming
++608 and +612. The next byte at +616 is the count. The new hook at
+821C190C (retail 821AB9C4) runs after the subject position getter.
+When an external region is active it searches the active roster's
+tracker centers, checks the owner reference, ignores the inactive
+sentinel and applies the original squared range. Exact ties go to the
+lower seat. The original code resumes at its null check and performs
+the facing test.
+
+Both guest tests keep the manager's list at two entries and execute
+the original routine with each of 16 owners nearest in turn. They
+also cover a tie, a disabled tracker, a broken back reference and the
+strict distance cutoff. Retail logs 1136 to 1139 repeated the slot 3
+route for 60 seconds with eight vehicle arrivals, 11 nearby NPCs and
+all 12 observer paths matching. No facing selection or NPC hit on
+slot 3 was logged on this route.
+
+### 2A · Individual gang alerts in AI decisions
+
+Three checks previously selected the host or guest alert byte after
+finding the nearest player. Two use the actor's gang and one scans
+every gang before the facing check. They now read the active flag for
+the selected controller and gang in the current session. An unknown
+controller, replaced seat or missing gang preserves the guest path.
+The two shared bytes stay in place for the original game.
+
+Use four `-AutoRoom -StreetLevel -GangTest` launches on the local
+Worker. Add `-Base` to all four for retail. The parity checker with
+`--street-level --npc-hits --population --gang-events --skills --seconds 70`
+now requires an alert mask at each of the ten samples for each gang.
+Older logs that omit these masks cannot prove isolation. The probes
+trigger the original event routine after regrouping. They verify
+ratings and dispatch ownership independently of natural NPC attacks.
+
+Retail logs 1140 to 1143 matched all 70 seconds, nine timers, three
+activations, all 12 observer paths, five NPC hits on slot 2 and its
+respawn at 830. At 1860 the alert masks were 2, 4 and 8 for gangs
+4, 5 and 6. The checker rejected an in-memory copy that changed the
+second mask to 6, which would also alert slot 2.
+
+TU6 logs 1144 to 1147 passed the same 70-second command. All four
+observed the same alert masks and dispatch owners, four NPC hits on
+slot 2 and its respawn at 781. All 12 observer paths agreed. The
+controlled alert reads do not demonstrate natural enemy acquisition
+of an external seat. No natural facing selection was logged.

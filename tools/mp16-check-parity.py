@@ -1051,9 +1051,11 @@ def check_gangs(paths, end, events):
         if events:
             for row in re.findall(
                     r"gang probe frame=(\d+) gang=(\d+) seat=(\d+) limit=(\d+) rating=([.\d]+) "
-                    r"elapsed=(\d+) active=(\w+) owner=(\d+)", log):
+                    r"elapsed=(\d+) active=(\w+) owner=(\d+) alerts=(\d+)", log):
                 frame, gang, seat, limit = map(int, row[:4])
                 rating, elapsed, active, owner = float(row[4]), int(row[5]), row[6], int(row[7])
+                if int(row[8]) != (0 if frame == 1830 else 1 << (seat - 1)):
+                    raise ValueError(f"{path}: gang alert leaked or missing for slot {seat} at {frame}")
                 if (owner != seat or gang != seat + 2 or not 0 < rating <= limit or
                         (frame == 1830 and (rating != limit or elapsed or active != "false")) or
                         (frame > 1830 and (active != "true" or elapsed <= 0))):

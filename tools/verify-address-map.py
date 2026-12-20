@@ -213,6 +213,21 @@ def check_ai(image, column, records):
     if (word("MP16 gang rating", 10) & 65535) * 4 != expected["mp16_gang_rating"]:
         print("MISMATCH %s: gang setter and decay use different ratings" % column)
         failures += 1
+    # Each AI branch resumes at the comparison after reading the same
+    # two active bytes that gang decay updates. Check the source registers
+    # as well as the per-build flag offset.
+    for site, resume in (("actor", 28), ("scan", 2), ("response", 29)):
+        key = "crackdown_mp16_gang_" + site
+        if (word(key, resume - 2) != 0x7D6BEA14 or
+                word(key, resume - 1) != (0x896B0000 | expected["mp16_gang_active"]) or
+                word(key, resume) != 0x2B0B0000):
+            print("MISMATCH %s: expected gang alert comparison at %s" % (column, key))
+            failures += 1
+    if (word("crackdown_mp16_gang_actor", 24) != 0x817F0098 or
+            word("crackdown_mp16_gang_actor", 25) != 0x816B0114 or
+            word("crackdown_mp16_gang_response", 24) != 0x817C0114):
+        print("MISMATCH %s: expected actor and gang references" % column)
+        failures += 1
     if event != (0x83F90000 | expected["mp16_controller_bank"]):
         print("MISMATCH %s: expected bank load from controller in r25" % column)
         failures += 1

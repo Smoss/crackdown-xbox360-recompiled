@@ -200,6 +200,32 @@ name = "crackdown_mp16_entity_region"
 registers = ["ctx"]
 after_instruction = false
 
+# Query the nearest controller's own alert instead of the shared remote byte.
+[[midasm_hook]]
+address = 0x821B8114
+name = "crackdown_mp16_gang_actor"
+registers = ["ctx"]
+jump_address_on_true = 0x821B8184
+
+[[midasm_hook]]
+address = 0x821C3430
+name = "crackdown_mp16_gang_scan"
+registers = ["ctx"]
+jump_address_on_true = 0x821C3438
+
+[[midasm_hook]]
+address = 0x821C51E0
+name = "crackdown_mp16_gang_response"
+registers = ["ctx"]
+jump_address_on_true = 0x821C5254
+
+# Use the subject position returned by its virtual getter to search all active trackers.
+[[midasm_hook]]
+address = 0x821C190C
+name = "crackdown_mp16_facing_search"
+registers = ["ctx"]
+jump_address_on_true = 0x821C1938
+
 # The closest streaming tracker may belong to any MP16 controller.
 [[midasm_hook]]
 address = 0x821C19B0
