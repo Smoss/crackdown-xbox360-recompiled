@@ -437,6 +437,29 @@ void TestTraffic() {
       (changed.*field)[1] += 1.f;
       CHECK(NeedsMotionUpdate(changed, local, false));
     }
+    CHECK(BothParked(goal, local));
+    local.type = goal.type = 1;
+    auto parked = goal;
+    parked.position[1] += .053f;
+    CHECK(CanPreloadParked(parked, local));
+    ++parked.type;
+    CHECK(!CanPreloadParked(parked, local));
+    parked.type = local.type;
+    parked.origin[0] += .51f;
+    CHECK(!CanPreloadParked(parked, local));
+    parked.origin = local.origin;
+    parked.position[1] += .5f;
+    CHECK(!CanPreloadParked(parked, local));
+    for (auto field : {&Car::velocity, &Car::spin}) {
+      auto moving = goal;
+      (moving.*field)[2] = .001f;
+      CHECK(!BothParked(moving, local));
+      CHECK(!BothParked(local, moving));
+    }
+    auto wreck = goal;
+    wreck.wreck = true;
+    CHECK(!BothParked(wreck, local));
+    CHECK(!BothParked(local, wreck));
     goal.basis[2][1] += .001f;
     CHECK(NeedsMotionUpdate(goal, local, true));
     CHECK(!NeedsMotionUpdate(goal, local, false));
@@ -855,6 +878,30 @@ void TestReplay() {
   CHECK(restored && restored->agents[15] && restored->agents[15]->x == 15);
   Frame boundary{full.tick, start.settings.mask, start.settings.pvp, start.settings.bubbles, full.hash};
   CHECK(restored && restored->Matches(boundary));
+  {
+    WorldFrame sample;
+    sample.frame = full.tick;
+    sample.counted = kSeats;
+    for (int i = 0; i < 6; ++i) {
+      std::stringstream tail;
+      auto input = boundary;
+      auto packet = sample;
+      if (i == 1) ++input.checksum;
+      if (i == 2) input.mask ^= 2;
+      if (i == 3) ++packet.frame;
+      if (i == 4) packet.counted = 0;
+      CHECK(WriteRecord(tail, input.Bundle(start.settings.epoch)));
+      if (i != 5) CHECK(WriteRecord(tail, packet.Encode(start.settings.epoch)));
+      const auto preview = jip::PreviewBoundary(tail, full);
+      CHECK(bool(preview) == (i == 0));
+      if (preview) {
+        CHECK(*preview == sample);
+        CHECK(ReadRecord(tail) == boundary.Bundle(start.settings.epoch));
+        CHECK(ReadRecord(tail) == sample.Encode(start.settings.epoch));
+      }
+    }
+  }
+
   for (int field = 0; field < 7; ++field) {
     auto wrong = boundary;
     switch (field) {

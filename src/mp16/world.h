@@ -51,6 +51,18 @@ inline bool NeedsMotionUpdate(const Car& goal, const Car& local, bool restoring)
   return false;
 }
 
+// Moving vehicles have separate simulation and presentation poses.
+// Only settled, intact cars can use the chassis as their game pose.
+inline bool BothParked(const Car& goal, const Car& local) {
+  return !goal.wreck && !local.wreck && goal.velocity == Point{} && goal.spin == Point{} &&
+         local.velocity == Point{} && local.spin == Point{};
+}
+
+inline bool CanPreloadParked(const Car& goal, const Car& local) {
+  return goal.type == local.type && BothParked(goal, local) &&
+         Distance(goal.origin, local.origin) <= .5f && Distance(goal.position, local.position) <= .5f;
+}
+
 // Multiple cars can enter through the same lane before either makes
 // the replication budget. Compare live positions for equal origins,
 // then use creation order so guest heap addresses never decide a tie.

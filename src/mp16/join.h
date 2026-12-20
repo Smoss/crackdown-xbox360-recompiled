@@ -181,7 +181,20 @@ struct SetupInputs {
            (cp.tick != setup_ticks || cp.hash == hash);
   }
 };
-bool StageRestore(const Checkpoint& checkpoint);
+// Inspect the first authoritative pair before simulating setup. Leave
+// both records in the stream for the regular replay and world checks.
+inline std::optional<WorldFrame> PreviewBoundary(std::istream& file, const Checkpoint& cp) {
+  const auto offset = file.tellg();
+  ReplayCursor preview(cp.resume.settings);
+  preview.tick = cp.tick;
+  preview.hash = cp.hash;
+  const auto input = Frame::Decode(preview.epoch, ReadRecord(file));
+  auto sample = WorldFrame::Decode(1, preview.epoch, ReadRecord(file));
+  if (!input || !sample || !cp.Matches(*input) || !preview.Accept(*input, *sample) ||
+      !file.seekg(offset)) return {};
+  return sample;
+}
+bool StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars);
 std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
 
 // Ordinary replays may only lose seats. A live catch-up can grow by

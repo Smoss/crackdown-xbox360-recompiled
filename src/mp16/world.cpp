@@ -188,7 +188,19 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
     if (lag > 3 && Distance(c.velocity,{}) > .1f && !destroyed) continue;
     for (int i = 0; i < 3; ++i) goal.position[i] += c.velocity[i] * (std::min(3u,lag)/30.f);
     const bool move = NeedsMotionUpdate(goal, local, restoring);
-    if (move) Move(ctx,base,scratch,*v,goal);
+    if (move) {
+      Move(ctx,base,scratch,*v,goal);
+      // A sleeping body can skip the vehicle pass that copies its pose
+      // into the game object. Preserve the fourth lane of each column.
+      if (restoring && BothParked(goal, local) &&
+          Load32(base, v->object + 676) == v->body && Load32(base, v->body + 80) == v->motion) {
+        for (int column = 0; column < 4; ++column) {
+          const auto& point = column == 3 ? goal.position : goal.basis[column];
+          for (int axis = 0; axis < 3; ++axis)
+            StoreFloat(base, v->object + 272 + 16*column + 4*axis, point[axis]);
+        }
+      }
+    }
     if (destroyed) Destroy(ctx,base,*v);
     if (!local.wreck && !c.wreck && c.health > 0 && local.health > 0)
       StoreFloat(base,v->object+400,c.health);
@@ -520,6 +532,27 @@ static void DriveRoadTest(const Car& car, uint32_t frame, unsigned next, float e
     static LogBudget actions(200, 200);
     WriteOnlineLog(actions, "[MP16]", std::format("road input tick={} next={} dist={} error={} spin={} motion={}",
         frame, next+1, distance, error, car.spin[1], motion), OnlineLogKind::kDetail);
+  }
+}
+
+void PreloadParked(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session,
+                   const std::vector<Car>& cars) {
+  if (!Mp16ReplayTest() || sim.session != session) return;
+  std::set<uint32_t> moved;
+  for (const auto& car : cars) {
+    Vehicle* match = nullptr;
+    for (auto& [key, v] : sim.vehicles) {
+      if (moved.contains(key) || !ReadVehicle(base, v) || !CanPreloadParked(car, v.state)) continue;
+      if (match) {
+        match = nullptr;
+        break;
+      }
+      match = &v;
+    }
+    if (!match || !NeedsMotionUpdate(car, match->state, true)) continue;
+    moved.insert(match->object);
+    Move(ctx, base, scratch, *match, car);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "preload car={} local={}", car.id, match->state.id);
   }
 }
 

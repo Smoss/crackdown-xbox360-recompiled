@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. At frame 1500 all objects were present but four agents and two parked cars differed. This path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2505,3 +2505,39 @@ $logs = 1419..1422 | ForEach-Object { "build/mp16-evidence/1419/crackdown_$_.log
 python tools/mp16-check-parity.py --seconds 45 --driver --drive-motion --skills @logs
 python tools/mp16-check-agents.py --presets @logs
 ```
+
+### 2C · Settling parked cars before an offline restore
+
+TU6 logs 1423 to 1426 ran four seats in one StreetLevel room.
+All 70 samples matched, including the docks fight, respawn at 805,
+tracker transitions and individual skills. Full playback in log 1427
+exported tick 1500 and matched through 2100 with input hash
+`6162DFD075FC9DB2`.
+
+On a restore past the setup prefix, preview the first input and
+world records and validate them against the checkpoint before
+starting setup. Rewind for the normal replay checks. At setup tick
+30, move only stationary intact cars with a unique local match by
+type and proximity within half a metre at spawn and at rest. This
+gives the suspension four seconds of simulation. During the final
+correction, update the parked vehicle's game transform as well as
+the chassis. The preview does not dispatch events or assign IDs.
+
+Log 1428 found all 13 objects but cars 27 and 28 were still in
+their original spawn poses. Correcting the transforms alone in
+1429 left stale wheel state. Waking the cars at spawn in 1433
+produced larger errors than starting at the saved position.
+With the saved positions, the chassis and game transforms agreed
+for car 27 in log 1434. The wheel contacts and cached forward
+directions still differed. In release log 1435 the absolute differences
+in the individual guest sums fell from about 0.636 each to 0.000050
+and 0.000674. The strict comparison still rejected tick 1500 for
+all four agents and two cars. The seven other cars matched.
+The four agents' positions alone do not recreate their animation,
+view and combat state. Live joins continue replaying from launch.
+
+Release log 1436 matched the full recording and exported tick 150.
+Log 1437 stayed in the launcher. A fresh profile in log 1438 loaded
+the tick 150 tail, matched all 943 individual checks across 66 samples
+and finished with the original hash. This control skips no simulation
+ticks. All 13 selected headless tests passed.

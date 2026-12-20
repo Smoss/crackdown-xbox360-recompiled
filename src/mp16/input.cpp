@@ -466,6 +466,7 @@ std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
 std::optional<Start> checkpoint_start;
 std::optional<jip::Checkpoint> pending_checkpoint, staged_restore;
+std::vector<Car> staged_cars;
 SupplyPoints last_supplies;
 Bytes starting_supplies;
 bool new_agent = false;
@@ -587,6 +588,7 @@ void SetInputSession(uint32_t next, int seat) {
     checkpoint_start.reset();
     pending_checkpoint.reset();
     staged_restore.reset();
+    staged_cars.clear();
     last_supplies = {};
     staged_join.reset();
     catching_up = false;
@@ -797,11 +799,12 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   pending_checkpoint = std::move(*restored);
 }
 
-bool jip::StageRestore(const Checkpoint& checkpoint) {
+bool jip::StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars) {
   std::lock_guard lock(mutex);
   if (!Mp16ReplayTest() || checkpoint.resume.settings.epoch != epoch ||
       !checkpoint.Valid() || staged_restore || applied || !pending.empty()) return false;
   staged_restore = checkpoint;
+  staged_cars = std::move(cars);
   checkpoint_start.reset();
   return true;
 }
@@ -1442,11 +1445,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool preload = f.tick == 30;
     if (fixed_step && (preload || applied == jip::setup_ticks) && Mp16ReplayTest()) {
       std::optional<jip::Checkpoint> cp;
+      std::vector<Car> cars;
       {
         std::lock_guard lock(mutex);
-        if (preload) cp = staged_restore;
-        else cp = std::exchange(staged_restore, {});
+        if (preload) {
+          cp = staged_restore;
+          cars.swap(staged_cars);
+        } else cp = std::exchange(staged_restore, {});
       }
+      // Give the suspension and wheel contacts the same settling time
+      // as the district trackers. Checks still use the actual boundary.
+      if (cp && !cars.empty()) PreloadParked(ctx, base, scratch + 256, wanted, cars);
       if (cp && !preload) {
         CampaignWorld actual;
         actual.supplies = AvailableSupplies();

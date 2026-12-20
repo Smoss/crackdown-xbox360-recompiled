@@ -642,7 +642,13 @@ struct ReplayTest {
       began = now;
       SetInputSession(cursor->epoch, 1);
       if (checkpoint) {
-        if (!jip::StageRestore(*checkpoint)) return Finish("invalid-setup");
+        std::vector<Car> cars;
+        if (checkpoint->tick > jip::setup_ticks) {
+          auto sample = jip::PreviewBoundary(file, *checkpoint);
+          if (!sample) return Finish("invalid-boundary");
+          cars = std::move(sample->cars);
+        }
+        if (!jip::StageRestore(*checkpoint, std::move(cars))) return Finish("invalid-setup");
         cursor->tick = checkpoint->tick;
         cursor->hash = checkpoint->hash;
       }
