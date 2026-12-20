@@ -27,6 +27,8 @@ run tracker_fade sub_82147058
 value kFadeScale 0x82C3972C
 value kFadeRadius 0x82C3B438
 run tracker_contains sub_82140258
+run advance_grid sub_82148090
+value kStreamingGrid 0x82E79780
 value kTrackerRadiusSquared 0x82E7DA68
 run make_tracker sub_821458E0
 run release_tracker sub_82145D18

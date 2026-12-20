@@ -142,6 +142,13 @@ inline void ConfigureTracker(uint8_t* base, uint32_t manager, uint32_t tracker, 
   StoreBE32(base + tracker, 20, index);
 }
 
+template<class Remotes>
+uint32_t TrackerGridRecord(const Remotes& remotes, uint32_t tracker, uint32_t native) {
+  for (const auto& r : remotes)
+    if (r.storage && r.tracker() == tracker) return r.grid();
+  return native;
+}
+
 struct Clusters {
   uint16_t leaders = 0;
   std::array<int, kSeats> leader{};

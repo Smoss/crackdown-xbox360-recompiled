@@ -226,6 +226,17 @@ registers = ["r29"]
 after_instruction = true
 
 [[midasm_hook]]
+address = 0x8214818C
+name = "crackdown_mp16_grid_cache"
+registers = ["r24", "r25"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82141C9C
+name = "crackdown_mp16_stream_step"
+registers = ["ctx"]
+
+[[midasm_hook]]
 address = 0x82365AA4
 name = "crackdown_crowd_anim_step"
 registers = ["f0"]

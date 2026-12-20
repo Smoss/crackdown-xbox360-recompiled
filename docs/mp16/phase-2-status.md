@@ -140,3 +140,51 @@ four clients selected slot 3 during the first split, covered slots
 Checksums and all 12 agent paths passed through frame 1800. The city
 query totals were identical to 335–338. The docks vehicle and combat
 checks still failed.
+
+## 2A · Streaming grid and vehicle activation
+
+TU6 initializes 18 bytes at grid offset 61952 for records of six
+bytes each. The radius at 61970 and coordinate scales at 61972 and
+61976 immediately follow them. Using tracker ID 3 as an array index
+overlaps the radius. MP16 supplies a private record per external
+tracker at 8214818C. The tracker ID still selects the membership bit.
+The guest test runs 82148090 on an empty grid for IDs 0–15 with
+synthetic coordinates. It checks each cell and its four bounds, then
+verifies the radius and both scale factors.
+
+Temporary diagnostics showed that slot 3 had eight road candidates
+and a persistent request for traffic. In log 363, 39 attempts returned
+a car from 8257D2C8 over ticks 299–360. Vehicle updates ran without
+a physics body. During the slot 2 comparison (355), three cars
+entered the tracker and became active on frame 308.
+
+Logs 367–370 tested only the grid change. Slot 3 still had no active
+cars at the docks. Moving the external updates to the native streaming
+pass in 371–374 produced three active cars. At frame 330 a new car
+was already present locally but had no host ID when the guests
+computed their checksums. MP16 now pairs vehicles in packet order
+before hashing. Corrections still run after the checksum.
+
+The final hook at 82141C9C runs each enabled external tracker through
+its remaining entity classes before the manager processes activation
+requests. It stops at the list sentinel, on a stalled iterator or at
+16 steps. An inactive tracker advances once. Processing a single class
+per turn in 375–378 and 379–382 left slot 4 without traffic.
+
+Logs 383 and 385–387 passed the slot 4 streaming and vehicle checks,
+all 12 directed position checks and 60 checksum comparisons through
+frame 1800. All four processes observed seven vehicles at the docks.
+The first arrived on tick 307. The failed profile launch in log 384
+was replaced before play. Slot 4 took no damage.
+
+Logs 388–391 repeated those checks for slot 3. All peers matched
+eight arrivals, all 12 directed paths and all checksums through 1800.
+Frame 330 had 16 objects and none missing on every peer. Slot 3
+also took no damage. These runs establish vehicle activation for both
+external trackers. Enemy acquisition remains unverified.
+
+Logs 392–395 passed the slot 2 control run through frame 1800,
+including all 12 directed paths, 12 vehicle arrivals, the water
+entry at 685–697, four linked NPC hits, explosive damage and the
+respawn at frame 781. The nearest-controller probes excluded slot 2
+at 720, 750 and 780 and included it again at 810.

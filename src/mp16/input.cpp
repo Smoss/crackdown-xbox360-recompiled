@@ -53,6 +53,9 @@ struct Remote {
   uint32_t events() const { return event_manager() + 36; }
   uint32_t temp() const { return storage + 736; }
   uint32_t idle() const { return storage + 768; }
+  static constexpr uint32_t kGridOffset = 768 + InputPool::kStride;
+  static constexpr uint32_t kGridBytes = 6;
+  uint32_t grid() const { return storage + kGridOffset; }
 };
 std::array<Remote, kSeats> remotes;
 thread_local Remote* creating = nullptr;
@@ -179,6 +182,7 @@ void RegisterExtra(PPCContext& ctx, uint8_t* base, Remote& r) {
   // constructor. Its sector query at +24 is pure on the base tracker.
   const auto streaming = guest::Load32(base, kTu6Streaming);
   ConfigureTracker(base, streaming, tracker, r.index);
+  std::memset(base + r.grid(), 0, Remote::kGridBytes);
   Call(ctx, base, calls.bind_tracker, tracker, controller, 0, 0);
   // Attach controller's intrusive reference to the tracker, exactly as
   // the title does after allocating a tracker from the two-element list.
@@ -597,7 +601,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       // The title owns the controller, so keep its backing member across
       // lobby changes until the controller is destroyed.
       if (!remote.storage) {
-        remote.storage = runtime->GetGuestHeap().SystemHeapAlloc(768 + InputPool::kStride);
+        remote.storage = runtime->GetGuestHeap().SystemHeapAlloc(Remote::kGridOffset + Remote::kGridBytes);
         if (!remote.storage) return;
         invoke(calls.make_member, remote.member());
         const auto idle = remote.idle();
@@ -1085,18 +1089,6 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             observations.districts[2].exchange(0), observations.crowd_sources.exchange(0));
       }
     }
-    // TU6 only cycles the two embedded trackers. Advance one external
-    // tracker per frame using its normal sector iterator.
-    if (physical_mask) {
-      static int cursor = 0;
-      for (int n = 0; n < kSeats; ++n) {
-        auto& r = remotes[cursor];
-        cursor = (cursor + 1) % kSeats;
-        if (r.session != wanted || !r.tracking) continue;
-        invoke(calls.tick_tracker, r.tracker());
-        break;
-      }
-    }
     if (fixed_step && wanted == epoch) {
       uint32_t driven = 0;
       if (current_slot == 1 && world.test == 3) {
@@ -1306,6 +1298,43 @@ void crackdown::hooks::Mp16CostumePool(PPCContext& ctx, uint8_t* base, GuestFunc
   original(ctx, base);
   CRACKDOWN_ONLINE_EVENT("[MP16]", "costume pool stock={} presets={} slots={} bytes/slot={}",
       stock, count, guest::Load32(base, pool + 4), guest::Load32(base, pool + 8));
+}
+
+// Run in TU6's streaming pass before its activation queues drain.
+// An active remote region needs to visit the vehicle class before a
+// newly spawned car can be culled without ever getting a physics body.
+void crackdown_mp16_stream_step(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return;
+  auto* base = guest::Membase();
+  const auto session = mp16::epoch.load();
+  if (!base || !session || ctx.r28.u32 != guest::Load32(base, kTu6Streaming)) return;
+  const auto end = guest::Load32(base, ctx.r28.u32 + 276);
+  for (const auto& r : mp16::remotes) {
+    if (r.session != session || !r.tracking) continue;
+    const auto p = r.tracker();
+    const bool enabled = (guest::Load8(base, p + 136) & 14) == 14;
+    // +140 walks the manager's class list. Stop at the sentinel and
+    // bound work if the list stalls or cycles. Inactive trackers only
+    // need one update to keep their position and membership current.
+    constexpr int maxClassSteps = 16;
+    for (int i = 0; i < maxClassSteps; ++i) {
+      const auto cursor = guest::Load32(base, p + 140);
+      mp16::Call(ctx, base, SelectedGuest().calls->tick_tracker, p);
+      const auto next = guest::Load32(base, p + 140);
+      if (!enabled || next == end || next == cursor) break;
+    }
+  }
+}
+
+// 82140918 zeroes 18 bytes at grid+61952. The radius is at +61970.
+// 82148090 computes grid+61952+6*id before reading or updating the
+// previous cell and its four bounds. Give every external tracker its own
+// record, preserving its ID for the sector membership bit operations.
+void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return;
+  record.u64 = mp16::TrackerGridRecord(mp16::remotes, tracker.u32, record.u32);
 }
 
 void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFunction original) {

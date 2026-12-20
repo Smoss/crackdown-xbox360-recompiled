@@ -48,7 +48,53 @@ constexpr uint32_t kPhysicsMove = 0x82200004;
 static uint32_t moved_body = 0;
 constexpr uint32_t kTestCars = kHeap + 0x360000;
 static unsigned type_checks = 0;
+struct GridRemote {
+  uint32_t storage = 0;
+  uint32_t tracker() const { return storage; }
+  uint32_t grid() const { return storage + 160; }
+};
+static std::array<GridRemote, kSeats> grid_remotes;
+void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
+  record.u64 = TrackerGridRecord(grid_remotes, tracker.u32, record.u32);
+}
+
+static void TestGrid(uint8_t* base) {
+  constexpr uint32_t grid = kHeap + 0x600000, manager = grid + 0x11000;
+  StoreBE32(base + kStreamingManager, 0, manager);
+  StoreBE32(base + kStreamingGrid, 0, grid);
+  StoreBE32(base + kPlayerTrackerVtable, 24, 0x821402E8);
+  StoreBE32(base + kPlayerTrackerVtable, 32, 0x82140308);
+  StoreBE32(base + manager, 288, kPlayerTrackerVtable);
+  StoreBE32(base + 0x820F7FD0, 0, std::bit_cast<uint32_t>(87.f));
+  StoreBE64(base + 0x820F7FD8, 0, std::bit_cast<uint64_t>(87.));
+  base[grid + 61970] = 3;
+  for (unsigned offset : {61972u, 61976u})
+    StoreBE32(base + grid, offset, std::bit_cast<uint32_t>(1.f));
+  for (unsigned i = 0; i < kSeats; ++i) {
+    const auto tracker = manager + 288 + 192 * i;
+    if (i >= 2) grid_remotes[i].storage = tracker;
+    ConfigureTracker(base, manager, tracker, i);
+    StoreBE32(base + tracker, 96, std::bit_cast<uint32_t>(10.f + i));
+    StoreBE32(base + tracker, 104, std::bit_cast<uint32_t>(40.f + i));
+    auto ctx = Registers(grid, tracker);
+    advance_grid(ctx, base);
+  }
+  for (unsigned i = 0; i < kSeats; ++i) {
+    const auto p = i < 2 ? grid + 61952 + i * 6 : grid_remotes[i].grid();
+    CHECK(base[p] == 10 + i && base[p+1] == 40 + i);
+    CHECK(base[p+2] == 7 + i && base[p+3] == 37 + i);
+    CHECK(base[p+4] == 13 + i && base[p+5] == 43 + i);
+  }
+  CHECK(base[grid + 61970] == 3);
+  for (unsigned offset : {61972u, 61976u})
+    CHECK(LoadBE32(base + grid, offset) == std::bit_cast<uint32_t>(1.f));
+}
+
 void GuestIndirectCall(PPCContext& ctx, u8*, u32 target) {
+  if (target == 0x821402E8 || target == 0x82140308) {
+    ctx.f1.f64 = 150.;
+    return;
+  }
   if (target == 0x8220000C) {
     CHECK(ctx.r4.u32 == 1234);
     const auto offset = ctx.r3.u32 - kTestCars - 52;
@@ -78,6 +124,7 @@ void GuestUnexpected(const char* name) {
 int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
+  TestGrid(base);
   StoreBE32(base + kActionCount, 0, 80);
   // Compare the external tracker curve with the actual TU6 routine.
   // The synthetic guest heap doesn't include the image constants.

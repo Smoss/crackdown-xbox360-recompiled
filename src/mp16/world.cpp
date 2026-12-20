@@ -293,6 +293,11 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   } else {
     for (auto agent : agents)
       if (agent && !collect(agent)) ++dump.unreadable;
+    // A car can first appear on the checksum tick. Establish its identity
+    // in packet order, just as Apply does, before sorting by host ID. Keep
+    // the local transforms untouched until after the guest checksum.
+    if (!publish)
+      for (const auto& car : sample.cars) Match(car);
     auto cars = sample.cars;
     std::sort(cars.begin(),cars.end(),[](auto& a,auto& b){ return a.id < b.id; });
     for (const auto& car : cars) {
