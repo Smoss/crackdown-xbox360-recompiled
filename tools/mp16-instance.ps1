@@ -30,6 +30,8 @@ param(
     [switch]$FreeForAll,
     [switch]$KeysTest,
     [switch]$KeysSmoke,
+    [switch]$KeysDamage,
+    [switch]$KeysXp,
     [switch]$TagTest,
     [switch]$GangTest,
     [switch]$EncounterTest,
@@ -60,6 +62,15 @@ if ($FreeForAll -and $Base) { throw 'FreeForAll requires TU6.' }
 if ($RaceTie) {
     if ($RoadTest -or $DriverTest) { throw 'RaceTie requires the rooftop StreetLevel route.' }
     $RaceTest = [switch]$true
+}
+if ($KeysXp) {
+    if ($AutoSeats -ne 4 -or $KeysDamage -or $KeysSmoke) { throw 'KeysXp needs four seats and its own menu route.' }
+    $KeysTest = [switch]$true
+}
+if ($KeysDamage) {
+    if ($AutoSeats -ne 4 -or $DocksSlot -notin 2,3) { throw 'KeysDamage requires four seats with slot 3 at the docks.' }
+    $DocksSlot = 3
+    $KeysSmoke = [switch]$true
 }
 if ($KeysSmoke) { $KeysTest = [switch]$true }
 if ($KeysTest -and ($Base -or $Worker -or -not $AutoRoom -or -not $StreetLevel -or
@@ -284,6 +295,8 @@ $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest 
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
+$start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
 $start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
 $start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent

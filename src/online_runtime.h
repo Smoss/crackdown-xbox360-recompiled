@@ -50,6 +50,8 @@ bool Mp16RaceTie();
 bool Mp16RoadTest();
 bool Mp16KeysTest();
 bool Mp16KeysSmoke();
+bool Mp16KeysDamage();
+bool Mp16KeysXp();
 bool Mp16TagTest();
 bool Mp16GangTest();
 bool Mp16TrafficTest();

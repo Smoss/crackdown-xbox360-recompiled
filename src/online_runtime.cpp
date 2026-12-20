@@ -283,6 +283,16 @@ bool Mp16KeysSmoke() {
   return enabled && Mp16KeysTest();
 }
 
+bool Mp16KeysXp() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_XP") == "1";
+  return enabled && Mp16KeysTest() && Mp16AutoSeats() == 4 && !Mp16KeysSmoke();
+}
+
+bool Mp16KeysDamage() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_DAMAGE") == "1";
+  return enabled && Mp16KeysSmoke() && Mp16AutoSeats() == 4 && Mp16DocksSlot() == 3;
+}
+
 bool Mp16RoadTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "2";
   return enabled && Mp16DriverTest() && Mp16AutoRoom();

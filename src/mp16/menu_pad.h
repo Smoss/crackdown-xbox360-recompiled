@@ -25,7 +25,14 @@ class MenuPad {
     if (buttons & 32768) pad[77] = 1;
   }
   // Exercise the native TU6 menu through ordinary lockstep actions.
-  static uint16_t KeysSmokeButtons(unsigned tick, int slot, int seats) {
+  static uint16_t KeysXpButtons(unsigned tick, int slot) {
+    if (slot != 4 || tick < 240 || tick >= 300 || tick % 15 >= 4) return 0;
+    constexpr uint16_t actions[] = {32, 2, 32768, 32};
+    return actions[(tick - 240) / 15];
+  }
+  static uint16_t KeysSmokeButtons(unsigned tick, int slot, int seats, bool damage = false) {
+    // Repeat the same menu action under fire to turn God Mode back off.
+    if (damage && slot == 3 && tick >= 1200) tick -= 1080;
     if (tick < 120 || (tick - 120) % 15 >= 4) return 0;
     const unsigned step = (tick - 120) / 15;
     if (slot == 3) return step == 0 || step == 2 ? 32 : step == 1 ? 32768 : 0;

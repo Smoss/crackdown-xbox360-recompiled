@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns and stat toggles | Simultaneous road finishes in live vehicles and Keys damage and XP effects |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Simultaneous road finishes in live vehicles |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2247,4 +2247,53 @@ that sample's sorted vehicle list. Older logs can lack these rows.
 $logs = 1315..1318 | ForEach-Object { "build/mp16-evidence/1315/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 70 --street-level --skills @logs
 python tools/mp16-check-parity.py --seconds 70 --resume-objects --resume-from build/mp16-evidence/1323/crackdown_1325.log --replay build/mp16-evidence/1323/crackdown_1327.log @logs
+```
+
+### 2D-2 · God Mode under guard fire
+
+Launch four fresh TU6 profiles with `-KeysDamage -StreetLevel -AutoRoom`
+and deploy each to The Keep. This extends KeysSmoke with a dock visit
+for seat 3 at 300, an approach to the guards at 480 and a second
+God Mode menu action beginning at 1200. The test moves the agent.
+The guards choose whether and when to shoot.
+
+In logs 1329 to 1332 the first route switched off protection after
+101 hits. Logs 1333 to 1336 extended the protected interval to cover
+more incoming damage than the lethal interval. All four games saw
+the same 237 unblocked NPC bullet hits while seat 3 stayed at 100
+health. At 1230 both the menu and character flags were off. Health
+reached zero at the 1500 sample. Seat 3 regenerated at 1589 and all
+four worlds matched through 1800. The checker compares ordered hits,
+health and flag samples and the respawn tick across peers.
+
+```powershell
+$logs = 1333..1336 | ForEach-Object { "build/mp16-evidence/1333/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 60 --keys-damage @logs
+```
+
+### 2D-2 · Personal Keys awards and the second agent
+
+Use `-KeysXp -StreetLevel -AutoRoom` on four fresh TU6 profiles.
+Deploy everyone to The Keep. The test places seat 2 and then seat 3
+at the same agility orb. Between visits seat 4 selects Fast Skill
+Development. The TU6 pickup collision, XP award and skill table
+selection run normally.
+
+Logs 1337 to 1340 matched world checks but only seat 3 got credit.
+The second physical controller can exist without a second native
+network member. The MP16 pickup hook now routes seat 2 through
+the same remote availability bank as the other guests while keeping
+the actual collecting controller for the award.
+
+In logs 1341 to 1344 every peer credited orb 496 to seat 2 at 182
+and seat 3 at 362. The native menu changed the shared skill table
+between the 270 and 300 samples. By 480 each collector had 20 raw
+agility XP and the two other agents had zero. The HUD showed 20
+progress for seat 2 and 40 for seat 3. The HUD comparison was
+visual. The checker verifies the table, both pickups, personal XP
+and exact world samples through 900. It rejects logs 1337 to 1340.
+
+```powershell
+$logs = 1341..1344 | ForEach-Object { "build/mp16-evidence/1341/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 30 --keys-xp @logs
 ```

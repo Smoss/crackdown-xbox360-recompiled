@@ -1309,19 +1309,74 @@ def check_keys_saves(paths, sessions, baselines):
     print("All four Keys campaign copies match the original saves byte for byte.")
 
 
-def check_keys(paths, runs, end):
+def check_keys_xp(paths, runs, end):
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        if ("Keys load ready=1 bytes=10453 version=4" not in log or
+                f"orb catalog bound=true slot={slot}" not in log or
+                re.findall(r"Keys activate slot=(\d+) index=(\d+)", log) != [("4", "1")]):
+            raise ValueError(f"{path}: missing Keys setup or incorrect Fast Skill Development selection")
+        awards = re.findall(r"orb collected slot=(\d+) index=(\d+) type=(\d+) first=(\w+) frame=(\d+)", log)
+        if awards != [("2", "496", "1", "true", "182"), ("3", "496", "1", "true", "362")]:
+            raise ValueError(f"{path}: expected the same orb for both agents, got {awards}")
+        for tick in range(30, end + 1, 30):
+            fast = int(tick >= 300)
+            state = (f"Keys tick={tick} local={slot} valid=15 open={8 if tick == 270 else 0} "
+                     f"god=0 fast={fast} menu_god=0 menu_fast={8 * fast}")
+            if log.count(state) != 1:
+                raise ValueError(f"{path}: incorrect Keys settings at {tick}")
+        # Awards arrive over multiple simulation ticks. Check the settled
+        # values before the next pickup and again at each later sample.
+        for tick in [30, 180, 300, 360, *range(480, min(end, 900) + 1, 60)]:
+            rows = re.findall(rf"skill sample frame={tick} seat=(\d+) valid=true base=1 level=1 xp=(\S+)", log)
+            expected = [(1, 0), (2, 20 if tick >= 300 else 0), (3, 20 if tick >= 480 else 0), (4, 0)]
+            if [(int(s), float(x)) for s, x in rows] != expected:
+                raise ValueError(f"{path}: unexpected personal agility awards at {tick}: {rows}")
+    print("All four games awarded 20 raw agility XP to slots 2 and 3 only. Compare the two HUDs for progress.")
+
+
+def keys_damage(log, path, slot, end):
+    if "guard approach slot=3 frame=480 " not in log:
+        raise ValueError(f"{path}: missing dock guards")
+    health = [(int(t), float(h), flag == "true") for t, h, flag in re.findall(
+        rf"Keys health tick=(\d+) local={slot} seat=3 hp=(\S+) god=(true|false)", log)
+        if 480 <= int(t) <= end]
+    if ([t for t, _, _ in health] != list(range(480, end+1, 30)) or
+            any(not math.isfinite(h) or flag != (t <= 1200) or (flag and h != 100)
+                for t, h, flag in health)):
+        raise ValueError(f"{path}: incomplete health history or God Mode failed")
+    deaths = [t for t, h, _ in health if h == 0]
+    respawns = [int(t) for t in re.findall(r"ring respawn slot=3 frame=(\d+) state=1", log) if int(t) <= end]
+    if (not deaths or len(respawns) != 1 or not 1230 < deaths[0] <= deaths[-1] < respawns[0] < end
+            or health[-1][1] != 100):
+        raise ValueError(f"{path}: missing death and recovery after disabling God Mode")
+    hits = [(int(t), float(a)) for a, t in re.findall(
+        r"damage from=0 to=3 amount=(\S+) blocked=false type=9 npc=true frame=(\d+)", log)
+        if 480 <= int(t) <= deaths[0]]
+    protected = [a for t, a in hits if t <= 1200]
+    exposed = [a for t, a in hits if t >= 1230]
+    if (not exposed or any(not math.isfinite(a) or a <= 0 for _, a in hits)
+            or sum(protected) <= sum(exposed)):
+        raise ValueError(f"{path}: require more incoming damage while protected than during the lethal interval")
+    return health, hits, respawns[0]
+
+
+def check_keys(paths, runs, end, damage=False):
     """Check the TU6 KeysSmoke selections, stat effects, car and movement."""
     seats = len(paths)
     mask = (1 << seats) - 1
     expected = [(3, 0), (seats, 1), (seats, 13), (seats, 20)]
+    reference = None
+    if damage:
+        expected.append((3, 0))
     car = None
     for path, (slot, _, _, _) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
         if "Keys load ready=1 bytes=10453 version=4" not in log:
             raise ValueError(f"{path}: missing stock Keys save")
         actions = [(int(s), int(i)) for s, i in re.findall(r"Keys activate slot=(\d+) index=(\d+)", log)]
-        if actions[:4] != expected:
-            raise ValueError(f"{path}: unexpected Keys actions {actions[:4]}")
+        if actions[:len(expected)] != expected:
+            raise ValueError(f"{path}: unexpected Keys actions {actions}")
         samples = {int(t): tuple(map(int, state)) for t, local, *state in re.findall(
             r"Keys tick=(\d+) local=(\d+) valid=(\d+) open=(\d+) god=(\d+) fast=(\d+) menu_god=(\d+) menu_fast=(\d+)",
             log) if int(local) == slot}
@@ -1330,10 +1385,16 @@ def check_keys(paths, runs, end):
                 continue  # The two toggles straddle this sample.
             active = tick >= 180
             last = 1 << (seats - 1) if active else 0
-            god = 4 if active else 0
-            state = (mask, last if tick <= 480 else 0, god, int(active), god, last)
+            god = 4 if active and (not damage or tick <= 1200) else 0
+            opened = 4 if damage and tick == 1230 else last if tick <= 480 else 0
+            state = (mask, opened, god, int(active), god, last)
             if samples.get(tick) != state:
                 raise ValueError(f"{path}: Keys frame {tick} expected {state}, saw {samples.get(tick)}")
+        if damage:
+            observation = keys_damage(log, path, slot, end)
+            if reference is not None and reference != observation:
+                raise ValueError(f"{path}: slot 3 hit, health or respawn history differs")
+            reference = observation
         cars = re.findall(rf"\[WORLD\] local={slot} car=(\d+) type=BDEE8 spawn=(\S+) hp=700\.00", log)
         if not cars or (car is not None and cars[0] != car):
             raise ValueError(f"{path}: missing or inconsistent Agency Supercar")
@@ -1343,6 +1404,10 @@ def check_keys(paths, runs, end):
                 r"sector slot=2 frame=(150|300) .*? xyz=(\S+)", log)}
             if len(poses) != 2 or math.dist(poses[150], poses[300]) < 3:
                 raise ValueError(f"{path}: no slot 2 movement")
+    if reference:
+        _, hits, respawn = reference
+        print(f"Slot 3 held 100 health through {sum(t <= 1200 for t, _ in hits)} protected hits, "
+              f"then died and respawned at {respawn} on every peer.")
     print(f"Keys actions, stat settings and supercar {car} agreed. Check the barrel visually.")
 
 
@@ -1564,6 +1629,8 @@ def main():
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
     parser.add_argument("--keys-baselines", nargs=4, metavar=("A", "B", "C", "D"),
                         help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
+    parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
+    parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
     parser.add_argument("--race-tie", action="store_true", help="require four simultaneous rooftop finishes")
@@ -1765,10 +1832,16 @@ def main():
         if not args.keys_smoke or slots != {1, 2, 3, 4}:
             parser.error("--keys-baselines requires --keys-smoke with four seats")
         check_keys_saves(args.logs, runs, args.keys_baselines)
-    if args.keys_smoke:
+    if args.keys_xp:
+        if slots != {1, 2, 3, 4} or end < 600 or args.keys_damage or args.keys_smoke:
+            parser.error("--keys-xp requires a separate four-seat run of at least 20 seconds")
+        check_keys_xp(args.logs, runs, end)
+    if args.keys_damage and (slots != {1, 2, 3, 4} or end < 1350):
+        parser.error("--keys-damage requires four seats and at least 45 seconds")
+    if args.keys_smoke or args.keys_damage:
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
-        check_keys(args.logs, runs, end)
+        check_keys(args.logs, runs, end, args.keys_damage)
     if args.road_test:
         if slots != {1, 2, 3, 4} or args.driver or args.race_test:
             parser.error("--road-test requires four slots without staged race or wreck tests")

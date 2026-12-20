@@ -140,6 +140,17 @@ void TestKeys() {
   CHECK(!pad[73] && !pad[76] && pad[kRoomSave] == 2);
   MenuPad::ApplyKeys(pad, 1 | 8);
   CHECK(pad[73] && pad[76]);
+  for (unsigned tick = 0; tick < 420; ++tick) {
+    const auto button = MenuPad::KeysXpButtons(tick, 4);
+    CHECK(!MenuPad::KeysXpButtons(tick, 3));
+    if (tick < 240 || tick >= 300 || tick % 15 >= 4) CHECK(!button);
+    else CHECK(button == (tick < 255 || tick >= 285 ? 32 : tick < 270 ? 2 : 32768));
+  }
+  for (unsigned tick = 1200; tick <= 1260; ++tick) {
+    CHECK(!MenuPad::KeysSmokeButtons(tick, 3, 4));
+    CHECK(MenuPad::KeysSmokeButtons(tick, 3, 4, true) == MenuPad::KeysSmokeButtons(tick-1080, 3, 4));
+    CHECK(!MenuPad::KeysSmokeButtons(tick, 4, 4, true));
+  }
   for (int seats : {4, 6}) {
     int index = 0;
     std::vector<int> used;

@@ -1563,7 +1563,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // With the DLC crowd the dock fight can last beyond frame 1200.
     const unsigned regroup = profiling ? 1050 : Mp16TagTest() ? 1260 : 1200;
     const bool returning = f.tick == regroup;
-    const bool approach = f.tick == 480 && Mp16EncounterTest();
+    const bool keys_damage = Mp16KeysDamage();
+    const bool approach = f.tick == 480 && (Mp16EncounterTest() || keys_damage);
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || approach || f.tick % interval == 0;
@@ -1612,9 +1613,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         invoke(calls.position_agent, guest::Load32(base, c + 292) - 32, xyz);
       }
     }
-    if (fixed_step && placed && f.mask == 15 && Mp16OrbTest() &&
-        (f.tick == 180 || f.tick == 270 || f.tick == 360)) {
-      const int s = f.tick == 270 ? 4 : 3;
+    const bool keys_xp = Mp16KeysXp();
+    const bool approach_orb = keys_xp ? (f.tick == 180 || f.tick == 360)
+        : Mp16OrbTest() && (f.tick == 180 || f.tick == 270 || f.tick == 360);
+    if (fixed_step && placed && f.mask == 15 && approach_orb) {
+      const int s = keys_xp ? (f.tick == 180 ? 2 : 3) : (f.tick == 270 ? 4 : 3);
       const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
       uint32_t object = 0;
       float best = std::numeric_limits<float>::max();
@@ -1642,7 +1645,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
     }
     if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
-        !Mp16KeysTest() && !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
+        (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();
@@ -1650,6 +1653,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       for (int s = 2; s <= (profiling ? 6 : 4); ++s) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
+        if (keys_damage && (s != docks || (!approach && f.tick != interval))) continue;
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
@@ -1966,6 +1970,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               !mem.Readable(body, 7073)) continue;
           valid |= Bit(i + 1);
           const auto flags = guest::Load8(base, body + 7072);
+          if (keys_damage && i == 2)
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys health tick={} local={} seat=3 hp={} god={}",
+                f.tick, current_slot, guest::LoadFloat(base, body + 400), bool(flags & 32));
           if (flags & 32) god |= Bit(i + 1);
           if (guest::Load8(base, c + 6116)) menu_god |= Bit(i + 1);
           if (guest::Load8(base, c + 6580)) menu_fast |= Bit(i + 1);
@@ -2050,14 +2057,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       PublishRegions(base, roster);
-      if (Mp16StreamingTest() && f.mask == 15 && (f.tick == 30 || f.tick == 300 || f.tick == 1800)) {
+      if (Mp16StreamingTest() && f.mask == 15 && (f.tick == 30 || f.tick == 300 || f.tick == 1800 ||
+          (keys_xp && f.tick % 60 == 0 && f.tick <= 900))) {
         for (int i = 0; i < 4; ++i) {
           const auto skills = SkillsOf(roster.controllers[i]);
           if (!skills) continue;
           const auto profile = AgentSkills::Read(base + skills);
-          CRACKDOWN_ONLINE_EVENT("[MP16]", "skill sample frame={} seat={} valid={} base={} level={} xp={}",
+          static LogBudget skill_samples(128, 100);
+          WriteOnlineLog(skill_samples, "[MP16]", std::format(
+              "skill sample frame={} seat={} valid={} base={} level={} xp={}",
               f.tick, i + 1, profile.Valid(), profile.data[1], profile.data[2],
-              std::bit_cast<float>(LoadBE32(profile.data.data(), 3)));
+              std::bit_cast<float>(LoadBE32(profile.data.data(), 3))), OnlineLogKind::kEvent);
         }
       }
       if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 &&
@@ -2797,7 +2807,10 @@ void crackdown_mp16_orb_owner(PPCContext& ctx) {
   collecting_slot = fixed_step ? combat.load().Slot(collecting_controller) : 0;
 }
 void crackdown_mp16_orb_remote(PPCContext& ctx) {
-  if (crackdown::mp16::collecting_slot > 2) OrbControllerRegister(ctx).u64 = ctx.r11.u32;
+  // A campaign room can have a physical seat 2 without a second
+  // network member. Every non-host seat needs the remote bank in that
+  // case. The owner hook already retained the real controller for XP.
+  if (crackdown::mp16::collecting_slot > 1) OrbControllerRegister(ctx).u64 = ctx.r11.u32;
 }
 void crackdown_mp16_orb_controller(PPCContext& ctx) {
   using namespace crackdown::mp16;

@@ -471,8 +471,10 @@ struct Session {
                        (ImGui::IsKeyDown(ImGuiKey_Space) << 4));
       if (lobby.settings.keys) {
         MenuPad::ApplyKeys(pad, menu_pad.Buttons());
+        if (Mp16KeysXp())
+          MenuPad::ApplyKeys(pad, MenuPad::KeysXpButtons(engine->tick(), slot));
         if (Mp16KeysSmoke())
-          MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats()));
+          MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats(), Mp16KeysDamage()));
       }
       if (missing) pad = {};
       if (awaiting_respawn && !missing) {
