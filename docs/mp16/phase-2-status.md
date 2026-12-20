@@ -13,6 +13,13 @@ The member furthest from its nearest leader is selected. This only changes
 recycling. The placement and traffic loops in 8236B390 and 8236D428
 still contain paired reads.
 
+The city update at 8221EF28 calls 82222518 to set or clear a byte on
+controllers whose agents occupy vehicles. MP16 broadcasts that flag
+in seat order. The guest test compares six controllers with three calls
+to the original two-member function, then checks that detached and
+reassigned controllers are skipped. The follow-up vehicle update at
+822225A0 still uses the original two-member path.
+
 ### Four-player regression
 
 Build Release and run the local in-memory Worker as described in

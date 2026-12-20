@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mp16/presence.h"
+#include "mp16/combat.h"
 #include <limits>
 
 namespace crackdown::mp16 {
@@ -15,6 +16,18 @@ struct AiObservations {
 };
 inline AiObservations observations;
 inline thread_local bool probing_ai = false;
+
+// TU6 8221EF28 broadcasts a byte to occupied controllers before updating
+// the vehicles themselves. On-foot controllers keep their existing byte.
+template<class Load, class Store>
+void CityVehicleFlag(const CombatRoster& roster, uint32_t vehicle_offset,
+                     uint8_t value, Load load, Store store) {
+  for (int i = 0; i < kSeats; ++i) {
+    const auto controller = roster.controllers[i], body = roster.characters[i];
+    if (controller && body && load(controller + 292) == body + 32 && load(body + vehicle_offset))
+      store(controller + 7804, value);
+  }
+}
 
 struct AgentDistances {
   std::array<Pose, kSeats> agents{};

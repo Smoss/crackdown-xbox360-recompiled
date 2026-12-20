@@ -7,6 +7,7 @@
 #include "check.h"
 #include "guest/guest_world.h"
 #include "mp16/players.h"
+#include "mp16/ai.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -351,6 +352,46 @@ int main() {
     CHECK(LoadBE32(base + table, 44) == 3);
   }
   CHECK(nodes.size() == 24);
+  // Compare each pair with the guest broadcast, then run a single
+  // six-controller update without swapping the network's member slots.
+  CombatRoster city;
+  for (int i = 0; i < 6; ++i) {
+    const auto controller = city.controllers[i] = controller_at(i + 1);
+    const auto character = city.characters[i] = kHeap + 0x350000 + i * 4096;
+    StoreBE32(base + controller, 292, character + 32);
+    StoreBE32(base + character, 3588, i % 3 == 1 ? 0 : kSector);
+    base[controller + 7804] = 7;
+  }
+  for (uint8_t value : {1, 0}) {
+    std::array<uint8_t, 6> expected{};
+    for (int i = 0; i < 6; i += 2) {
+      StoreBE32(base + network, 1048, member(i + 1));
+      StoreBE32(base + network, 1052, member(i + 2));
+      call(city_vehicle_flag, 0, value);
+      for (int j : {i, i + 1}) {
+        auto& flag = base[city.controllers[j] + 7804];
+        expected[j] = flag;
+        CHECK(flag == (j % 3 == 1 ? 7 : value));
+        flag = 7;
+      }
+    }
+    CityVehicleFlag(city, 3588, value,
+        [&](uint32_t p) { return LoadBE32(base + p, 0); },
+        [&](uint32_t p, uint8_t byte) { base[p] = byte; });
+    for (int i = 0; i < 6; ++i) CHECK(base[city.controllers[i] + 7804] == expected[i]);
+  }
+  StoreBE32(base + network, 1048, 0);
+  StoreBE32(base + network, 1052, 0);
+  // A released seat and a controller that changed characters since
+  // the roster snapshot must not receive a stale broadcast.
+  city.characters[2] = 0;
+  StoreBE32(base + city.controllers[5], 292, city.characters[0] + 32);
+  CityVehicleFlag(city, 3588, 1,
+      [&](uint32_t p) { return LoadBE32(base + p, 0); },
+      [&](uint32_t p, uint8_t byte) { base[p] = byte; });
+  CHECK(base[city.controllers[0] + 7804] == 1);
+  CHECK(base[city.controllers[2] + 7804] == 0);
+  CHECK(base[city.controllers[5] + 7804] == 0);
   for (int s : {4, 1, 6, 3, 5, 2}) {
     const auto table = events(s);
     StoreBE32(base + kEventManager, 0, table);

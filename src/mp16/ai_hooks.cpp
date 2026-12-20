@@ -29,6 +29,18 @@ AgentDistances Positions(const guest::CheckedMemory& mem, uint8_t* base, const C
 }
 }  // namespace
 
+void Mp16CityVehicleFlag(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return original(ctx, base);
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  mp16::CityVehicleFlag(roster, Layout().character_vehicle, uint8_t(ctx.r4.u32),
+      [&](uint32_t p) { return mem.Load32(p).value_or(0); },
+      [&](uint32_t p, uint8_t value) {
+        if (mem.Writable(p, 1)) guest::Store8(base, p, value);
+      });
+}
+
 void Mp16NearestAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();
