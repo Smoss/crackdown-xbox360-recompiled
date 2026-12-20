@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, two 100-second four-car tie runs with post-finish driving and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Verify the earlier divergence after combat respawns and longer drives |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2431,5 +2431,77 @@ for the pedal correction comes from TU6.
 ```powershell
 $logs = 1397..1402 | ForEach-Object { "build/mp16-evidence/1397/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 38 --bubbles --drop 4 @logs
+python tools/mp16-check-agents.py --presets @logs
+```
+
+### 2D-2 · Driving and regeneration under guard fire
+
+Use `-RoadCombat -AutoRoom` with four fresh TU6 profiles. This
+variant of RoadTie leaves the cars exposed after the finish and
+sends two seconds of throttle at tick 2880. It does not inject
+damage, explosions or deaths. Each game samples all four agents
+every 15 ticks from 1890 to 3300.
+
+In logs 1403 to 1406, seat 2 regenerated at 2445. Seats 3 and 4
+each drove more than four metres before explosions at 2917, 2919
+and 2920. The other three respawn events occurred at 3007 and 3009
+on all four machines. The last matching pose sample was 3120.
+Seats 2 and 3 saw the returning agents move slightly earlier at
+3135. At 3150 the checksums differed for all four agents and two
+parked vehicles. This occurred after the agents returned to the
+Agency, beyond the previous frame 2940 failure.
+
+TU6 `825646A0` and retail `82500E20` start a 4,000 ms timer at
+controller spawn state +4 when the first local resource check
+passes. They compare the level clock at +628 then +32 to that
+timestamp plus 4,000 before a second resource check. The native
+comparison is strict. The MP16 harness checks for driver movement
+while alive, so an explosion carrying a dead driver cannot satisfy
+the driving check.
+
+MP16 now measures the four-second delay from the shared respawn
+event. After 120 ticks it makes the strict time comparison pass
+on the next controller update. Both native readiness checks still
+apply. An agent whose resources remain unavailable can still be
+delayed. Initial character creation and ordinary solo play do not
+use the new timer.
+
+In logs 1407 to 1410 all four games recorded activation for seat 2
+at 2567, seats 1 and 4 at 3129 and seat 3 at 3131. Each was 122
+ticks after the matching event. Three explosions and all 380
+samples of health, position and driving state per process agreed.
+Seats 3 and 4 drove before the blasts. After all four agents
+returned on foot, I used Run in each window. The four agents each
+travelled about 16 metres as seen on the roster. The games matched
+through 4950, including 6,192 individual object comparisons.
+
+```powershell
+$logs = 1407..1410 | ForEach-Object { "build/mp16-evidence/1407/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 165 --road-tie --road-combat @logs
+```
+
+In logs 1411 to 1414 the isolated host launcher reported a save
+version switch failure before gameplay. I closed the instances
+and repeated with fresh profiles. In 1415 to 1418 the same three
+explosions, four respawn events and four activation ticks matched
+the first successful run. All 4,707 individual object comparisons
+passed through 3300. The checker rejected the original failure
+and in-memory changes to health, activation age, explosion type
+and missing pose samples.
+
+```powershell
+$logs = 1415..1418 | ForEach-Object { "build/mp16-evidence/1415/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 110 --road-tie --road-combat @logs
+```
+
+Retail logs 1419 to 1422 used `-Base -DriverTest -AutoRoom`.
+All four matched 108 samples of car 4, the wreck at 900, the
+explosion at 901 and seat 3's respawn at 990. The controller
+returned to state 0 on tick 1112 on all four machines. The
+45-second comparison, skills and all 12 observer paths passed.
+
+```powershell
+$logs = 1419..1422 | ForEach-Object { "build/mp16-evidence/1419/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 45 --driver --drive-motion --skills @logs
 python tools/mp16-check-agents.py --presets @logs
 ```

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lockstep16/engine.h"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <map>
@@ -13,6 +14,17 @@ namespace crackdown::mp16 {
 struct RespawnTimer {
   static constexpr unsigned delay = 90;
   unsigned down = 0;
+  uint32_t event_tick = 0;
+
+  // The guest releases state 2 when now > start + 4000. The native
+  // resource check still runs on release. Count from the common event,
+  // since local resource completion can differ by a simulation tick.
+  static uint32_t ActivationStart(uint32_t now, uint32_t age) {
+    constexpr uint32_t wait_ms = 4000;
+    if (age > 120 && now > wait_ms) return now - wait_ms - 1;
+    return std::min(now, UINT32_MAX - wait_ms);
+  }
+
   bool Advance(bool fallen, unsigned duration = delay) {
     if (!fallen) down = 0;
     return fallen && down < duration && ++down == duration;

@@ -363,6 +363,10 @@ void TestAgentDistances() {
 }
 
 void TestCombat() {
+  for (const uint32_t now : {0u, 4000u, 4001u, 101337u, UINT32_MAX}) {
+    CHECK(RespawnTimer::ActivationStart(now, 120) + 4000u >= now);
+    CHECK((RespawnTimer::ActivationStart(now, 121) + 4000u < now) == (now > 4000u));
+  }
   std::array<RespawnTimer, kSeats> timers{};
   for (int i = 1; i <= 180; ++i) {
     CHECK(timers.front().Advance(true) == (i == 90));

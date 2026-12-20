@@ -1411,6 +1411,71 @@ def check_keys(paths, runs, end, damage=False):
     print(f"Keys actions, stat settings and supercar {car} agreed. Check the barrel visually.")
 
 
+def check_road_combat(paths, end):
+    """All four simulations must agree on drivers under fire and regeneration."""
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = re.findall(r"road combat tick=(\d+) seat=(\d+) hp=(\d+) driving=(true|false) xyz=(\S+)", log)
+        poses = {}
+        for tick, seat, hp, driving, xyz in rows:
+            key = int(tick), int(seat)
+            position = tuple(map(float, xyz.split(",")))
+            if key in poses or int(hp) > 100 or len(position) != 3 or not all(abs(v) < 32768 for v in position):
+                raise ValueError(f"{path}: invalid combat sample {key}")
+            poses[key] = int(hp), driving == "true", position
+        seats = range(1, 5)
+        ticks = range(1890, 3301, 15)
+        if list(poses) != [(t, s) for t in ticks for s in seats]:
+            raise ValueError(f"{path}: incomplete road combat samples")
+        respawns = [(int(t), int(s)) for s, t in re.findall(
+            r"ring respawn slot=(\d+) frame=(\d+) state=1", log) if 1890 <= int(t) <= end]
+        active = {}
+        for s, t, age, state in re.findall(r"respawn active seat=(\d+) tick=(\d+) age=(\d+) state=(\d+)", log):
+            if not 1890 <= int(t) <= end:
+                continue
+            event = int(t) - int(age), int(s)
+            if event not in respawns or event in active or int(age) < 122 or state != "0":
+                raise ValueError(f"{path}: invalid activation for seat {s} at {t}")
+            active[event] = int(t)
+        if not respawns or set(active) != set(respawns):
+            raise ValueError(f"{path}: missing activation after respawn")
+        blasts = [(int(t), event, kind, xyz) for event, kind, xyz, t in re.findall(
+            r"explosion=(\d+) type=(\d+) xyz=(\S+) frame=(\d+)", log) if 1890 <= int(t) <= end]
+        if not blasts:
+            raise ValueError(f"{path}: no explosion after the finish")
+        evidence = poses, respawns, active, blasts
+        if reference is not None and evidence != reference:
+            raise ValueError(f"{path}: driver states, explosions or respawn timing differ")
+        reference = evidence
+        hits = {(int(s), int(t)) for s, amount, t in re.findall(
+            r"damage from=0 to=(\d+) amount=(\S+) blocked=false type=\d+ npc=true frame=(\d+)", log)
+            if 1890 <= int(t) <= 3300 and float(amount) > 0}
+        recovered = set()
+        for tick, seat in respawns:
+            if seat not in seats or not any(s == seat and t < tick for s, t in hits):
+                continue
+            dead = any(poses[t, seat][0] == 0 for t in ticks if tick - 90 <= t < tick)
+            standing = any(poses[t, seat][0] and not poses[t, seat][1] for t in ticks if t >= active[tick, seat])
+            if dead and standing:
+                recovered.add(seat)
+        if len(recovered) < 2:
+            raise ValueError(f"{path}: fewer than two agents recovered on foot after NPC damage")
+        # Stop counting movement when the driver dies. The blast can
+        # launch a wreck with the body still attached.
+        moving = set()
+        for seat in seats:
+            for tick in range(2880, 2941, 15):
+                hp, driving, position = poses[tick, seat]
+                if not hp or not driving:
+                    break
+                if math.dist(poses[2880, seat][2], position) > 3:
+                    moving.add(seat)
+        if not moving:
+            raise ValueError(f"{path}: no driver moved after the delayed throttle")
+    print(f"NPC combat, regeneration on foot for {sorted(recovered)} and driving for {sorted(moving)} agreed.")
+
+
 def check_road_exit(paths, runs):
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
@@ -1696,6 +1761,7 @@ def main():
     parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
     parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
+    parser.add_argument("--road-combat", action="store_true", help="verify post-race NPC damage, respawns and delayed throttle")
     parser.add_argument("--road-exit", action="store_true", help="also require all four drivers moving after a RoadTie finish")
     parser.add_argument("--road-tie", action="store_true", help="require four simultaneous finishes on staged Road 9")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
@@ -1908,6 +1974,8 @@ def main():
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
         check_keys(args.logs, runs, end, args.keys_damage)
+    if args.road_combat and (not args.road_tie or args.road_exit or end < 3300):
+        parser.error("--road-combat requires --road-tie, no --road-exit and at least 110 seconds")
     if args.road_exit and (not args.road_tie or end < 2010):
         parser.error("--road-exit requires --road-tie and at least 67 seconds")
     if args.road_tie:
@@ -1916,6 +1984,9 @@ def main():
         check_road_tie(args.logs, runs, end)
         if args.road_exit:
             check_road_exit(args.logs, runs)
+        if args.road_combat:
+            check_road_combat(args.logs, end)
+        if args.road_exit or args.road_combat:
             source = next(p for p, run in zip(args.logs, runs) if run[0] == 1).read_text(encoding="utf8", errors="replace")
             for path, (slot, *_) in zip(args.logs, runs):
                 if slot != 1:

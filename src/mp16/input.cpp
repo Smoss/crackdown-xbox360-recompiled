@@ -1538,6 +1538,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     for (int s = 1; s <= kSeats; ++s) {
       auto& r = remotes[s - 1];
       if (!f.launchers || !(f.mask & Bit(s))) gear[s-1].Restore(ctx, base, s);
+      if (!(f.mask & Bit(s))) respawns[s-1] = {};
       if ((f.mask & Bit(s)) || r.session != wanted) continue;
       r.session = 0;
       physical_mask.fetch_and(uint16_t(~Bit(s)));
@@ -1752,6 +1753,25 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         auto& r = remotes[i];
         if (i + 1 != current_slot && r.session != wanted) continue;
         const auto controller = i + 1 == current_slot ? local_controller : r.controller;
+        if (respawns[i].event_tick && guest::Plausible(controller)) {
+          const auto mem = guest::CheckedMemory::ForGuestThread();
+          const auto state = controller + Layout().controller_spawn_state;
+          const auto phase = mem.Load32(state);
+          const auto age = f.tick - respawns[i].event_tick;
+          if (phase == 2) {
+            // Both builds use level->clock->milliseconds at +628/+32.
+            const auto level = guest::Load32(base, Layout().level);
+            const auto clock = guest::Plausible(level) ? mem.Load32(level + 628).value_or(0) : 0;
+            if (guest::Plausible(clock)) {
+              if (auto now = mem.Load32(clock + 32))
+                mem.Store32(state + 4, RespawnTimer::ActivationStart(*now, age));
+            }
+          } else if (phase && *phase != 1) {
+            if (Mp16StreamingTest())
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "respawn active seat={} tick={} age={} state={}", i+1, f.tick, age, *phase);
+            respawns[i].event_tick = 0;
+          }
+        }
         auto pose = SamplePose(base, controller);
         if (supply_test && f.tick == 300 && i >= 2 && pose && pose->health && !pose->driving) {
           const auto body = guest::Load32(base, controller + 292) - 32;
@@ -1800,6 +1820,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         guest::Store32(base, event + 4, transform);
         invoke(calls.respawn_agent, body + 24, event);
         r.spawned = applied.load();
+        respawns[i].event_tick = f.tick;
         CRACKDOWN_ONLINE_EVENT("[MP16]", "ring respawn slot={} frame={} state={}",
             i+1, applied.load(), guest::Load32(base, controller + Layout().controller_spawn_state));
       }
@@ -2034,7 +2055,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         races.shown = f.race;
         races.bearing.reset();
         if (f.race.course) races.local = SamplePose(base, local_controller).value_or(Pose{});
-        if (road_tie && f.tick >= 1950 && f.tick <= 2010 && f.tick % 15 == 0) {
+        if (Mp16RoadCombat() && f.tick >= 1890 && f.tick <= 3300 && f.tick % 15 == 0) {
+          static LogBudget snapshots(500, 5);
+          for (int i = 0; i < 4; ++i) {
+            const auto controller = roster.controllers[i];
+            if (!controller) continue;
+            if (auto p = SamplePose(base, controller))
+              WriteOnlineLog(snapshots, "[MP16]", std::format(
+                  "road combat tick={} seat={} hp={} driving={} xyz={},{},{}",
+                  f.tick, i+1, p->health, p->driving, p->x, p->y, p->z), OnlineLogKind::kDetail);
+          }
+        }
+        if (road_tie && !Mp16RoadCombat() && f.tick >= 1950 && f.tick <= 2010 && f.tick % 15 == 0) {
           const auto& p = races.local;
           CRACKDOWN_ONLINE_EVENT("[MP16]", "road exit tick={} local={} driving={} xyz={},{},{}",
                                  f.tick, current_slot, p.driving, p.x, p.y, p.z);

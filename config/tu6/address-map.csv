@@ -377,6 +377,7 @@ layout,mp16_controller_preset,5361,5967,,,,,823893E8 and 823C9598 copy member by
 layout,mp16_vehicle_wreck,3056,3040,,,,,Byte checked and set by vehicle wreck transition
 note,MP16 wreck transition,824D6868,82534E68,,,,,Read and write wreck byte
 layout,mp16_controller_spawn_state,5912,8052,,,,,Controller state after respawn
+note,MP16 respawn delay,82500E20,825646A0,,,,,State 2 compares level+628 clock+32 against spawn state+4 plus 4000 ms before resource recheck
 note,MP16 respawn state,82504940,82568530,,,,,Controller takes respawn transform and sets state 1
 layout,mp16_controller_spawn,4912,5296,,,,,82503788 and 82567020 controller spawn transform
 layout,mp16_member_ready,405,413,,,,,8238982C and 823C99A4 remote data ready

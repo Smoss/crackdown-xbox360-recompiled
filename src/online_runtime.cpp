@@ -298,8 +298,14 @@ bool Mp16RoadTest() {
   return enabled && Mp16DriverTest() && Mp16AutoRoom();
 }
 
+bool Mp16RoadCombat() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "5";
+  return enabled && Mp16DriverTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
 bool Mp16RoadTie() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "4";
+  if (Mp16RoadCombat()) return true;
   return enabled && Mp16DriverTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
 }
 
