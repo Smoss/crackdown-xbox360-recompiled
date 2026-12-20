@@ -2,6 +2,7 @@
 
 #include "lockstep16/engine.h"
 #include "mp16/supply.h"
+#include "mp16/orbs.h"
 #include <atomic>
 
 namespace crackdown::mp16 {
@@ -12,11 +13,12 @@ namespace crackdown::mp16 {
 inline std::atomic<bool> launching{false};
 inline std::atomic<uint32_t> campaign_controller{0};
 inline std::atomic<unsigned> hud_frames{0};
-void ConfigureSpawn(const Start& settings, int slot);
+void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs = nullptr);
+bool OrbCollected(uint32_t pickup, int slot = 0);
 struct CampaignWorld;
 void PrepareCampaign(const CampaignWorld& world, int slot);
 inline std::atomic<bool> campaign_error{false};
-std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons);
+std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons, OrbProfile& orbs);
 inline std::atomic<int> preview_slot{0};
 inline std::atomic<int> preview_status{0};
 inline std::atomic<uint16_t> physical_mask{0};

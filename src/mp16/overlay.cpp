@@ -107,20 +107,26 @@ struct Session {
         }
         if (hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
           WeaponUnlocks weapons{};
-          if (auto profile = LoadedSkills(weapons)) lobby.MarkLoaded(*profile, weapons);
+          OrbProfile orbs;
+          if (auto profile = LoadedSkills(weapons, orbs)) lobby.MarkLoaded(*profile, weapons, orbs);
         }
       }
       if (now >= announce) {
         const auto bytes = lobby.Announcement();
+        const auto low = lobby.OrbPage(0), high = lobby.OrbPage(1);
         for (int s = 1; s <= kSeats; ++s) {
           if (!(mask & Bit(s)) || s == slot || (slot != 1 && s != 1)) continue;
-          if (!engine || (slot == 1 && !(acknowledged & Bit(s)))) send(s, bytes);
+          if (!engine || (slot == 1 && !(acknowledged & Bit(s)))) {
+            if (!low.empty()) send(s, low);
+            if (!high.empty()) send(s, high);
+            send(s, bytes);
+          }
         }
         announce = now + 0.2;
       }
       if (!lobby.CanRun()) return;
       if (!engine) {
-        ConfigureSpawn(lobby.settings, slot);
+        ConfigureSpawn(lobby.settings, slot, &lobby.Orbs());
         SetInputSession(lobby.settings.epoch, slot);
         engine.emplace(lobby.settings, slot, ms);
       }

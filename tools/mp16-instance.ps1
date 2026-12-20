@@ -21,6 +21,8 @@ param(
     [switch]$EndRoomTest,
     [switch]$SkillTest,
     [switch]$WeaponTest,
+    [switch]$OrbTest,
+    [switch]$HiddenOrbTest,
     [ValidateRange(2,4)][int]$DocksSlot = 2,
     [switch]$TunnelTest,
     [switch]$DriverTest,
@@ -42,6 +44,10 @@ if (($LeaveTest -or $EndRoomTest) -and (-not $StreetLevel -or -not $AutoRoom -or
 }
 if ($SkillTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'SkillTest requires StreetLevel and AutoRoom.' }
 if ($WeaponTest -and -not $SkillTest) { throw 'WeaponTest requires a fresh SkillTest sandbox.' }
+if ($OrbTest -and $HiddenOrbTest) { throw 'Choose one orb route.' }
+if (($OrbTest -or $HiddenOrbTest) -and (-not $StreetLevel -or -not $AutoRoom -or $SupplyTest -or $GangTest)) {
+    throw 'OrbTest requires the loopback AutoRoom street route.'
+}
 if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $TunnelTest)) {
     throw 'Choose only one scripted route.'
 }
@@ -140,6 +146,8 @@ $start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPres
 $start.Environment['CRACKDOWN_MP16_END_ROOM_TEST'] = [string][int]$EndRoomTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SKILL_TEST'] = [string][int]$SkillTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_WEAPON_TEST'] = [string][int]$WeaponTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_ORB_TEST'] = [string][int]$OrbTest.IsPresent
+if ($HiddenOrbTest) { $start.Environment['CRACKDOWN_MP16_ORB_TEST'] = '2' }
 $start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
 $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
 $start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"

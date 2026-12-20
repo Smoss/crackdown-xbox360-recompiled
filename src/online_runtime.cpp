@@ -268,6 +268,12 @@ bool Mp16GangTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+int Mp16OrbTest() {
+  static const auto mode = EnvironmentValue("CRACKDOWN_MP16_ORB_TEST");
+  if (!Mp16StreetTest() || !Mp16AutoRoom()) return 0;
+  return mode == "2" ? 2 : mode == "1" ? 1 : 0;
+}
+
 bool Mp16WeaponTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_WEAPON_TEST") == "1";
   return enabled && Mp16SkillTest();

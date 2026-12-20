@@ -307,6 +307,15 @@ fn,startup save steps,826739B8,826EFBD8,,,588,588,new save write and close steps
 fn,online mute list query,829297D0,829B28A0,,,80,80,XUserMuteListQuery: XMsgInProcessCall 0x5800E; identical code; ratio 1.00
 fn,online network error raised,823C49A0,82406A78,,,152,168,sets the network manager error byte; TU6 adds error states; ratio 0.80
 data,mp16_network,,82E79C44,,,,,TU6 82406CC8 network member table owner
+data,mp16_orbs,,82E7B3D4,,,,,TU6 pickup manager ordered table used by type 12
+fn,MP16 orb collected,,8254F710,,7D8802A6,,196,TU6 pickup effect after a successful collision
+site,crackdown_mp16_orb_owner,,82346A54,,7F085840,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_remote,,82346A80,,7F085840,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_walk,,8254E330,,7D7BF0AE,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_drive,,8254E17C,,7D7DF0AE,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_controller,,8254E384,,816309D4,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_visible,,8254E040,,7D6540AE,,,TU6 per-agent pickup filter
+site,crackdown_mp16_orb_nearby,,8254E4F4,,7D4858AE,,,TU6 per-agent pickup filter
 data,mp16_armory,,835FB7EC,,,,,TU6 Agency weapon catalog singleton from 82574C80
 data,mp16_level,,82E79AD0,,,,,TU6 824C3198 level instance
 data,mp16_streaming,,82E79778,,,,,TU6 82566D60 streaming manager

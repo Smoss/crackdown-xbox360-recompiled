@@ -76,6 +76,7 @@ void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16UnlockSupply(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16LoadWorld(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16ReadCampaign(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16OrbCollected(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16FinishCampaign(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16SaveCompleted(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16RequestSave(PPCContext&, uint8_t*, GuestFunction original);

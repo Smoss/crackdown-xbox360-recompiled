@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "lockstep16/engine.h"
 #include "mp16/supply.h"
+#include "mp16/orbs.h"
 
 namespace crackdown::mp16 {
 // TU6's writer caps the complete container at 0x19000 bytes.
@@ -180,6 +181,36 @@ inline std::optional<size_t> SkillRecord(std::span<const uint8_t> data, bool com
     pos += kRecordHeader + length;
   }
   return complete ? std::nullopt : found;
+}
+
+// Normalize native availability for both load passes. The logical masks
+// are exchanged before frame zero and restored only in the local save.
+inline bool TransferOrbs(std::span<uint8_t> campaign, OrbProfile& profile, bool loading) {
+  bool found = false;
+  while (!campaign.empty()) {
+    if (campaign.size() < kRecordHeader) return false;
+    auto p = campaign.data();
+    const auto length = LoadBE32(p, 16);
+    if (length > campaign.size() - kRecordHeader) return false;
+    if (LoadBE32(p, 8) == 12) {
+      if (found || length != 4*OrbProfile::count) return false;
+      found = true;
+      auto data = campaign.subspan(kRecordHeader, length);
+      uint32_t check = 0;
+      if (loading) {
+        for (auto byte : data) check ^= byte;
+        if (check != LoadBE32(p, 12) || !profile.Read(data)) return false;
+        OrbProfile{}.Write(data.data());
+        check = 0;
+      } else {
+        profile.Write(data.data());
+        for (auto byte : data) check ^= byte;
+      }
+      StoreBE32(p, 12, check);
+    }
+    campaign = campaign.subspan(kRecordHeader + length);
+  }
+  return found || loading;
 }
 
 // Reading a type 3 record triggers a second stat refresh (82567928)

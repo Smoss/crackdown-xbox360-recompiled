@@ -627,3 +627,37 @@ Logs 618–621 repeated the 60-second street route with older saves from
 the stock unlocks and selections. The prior records survived. All 60
 world comparisons and 12 paths passed, including the 14 vehicle arrivals,
 151 NPC hits and seat 2's respawn at frame 1128.
+
+### 2B · Personal orb collection (TU6)
+
+The lobby exchanges one 100-byte collection per agent. Opening version
+10 requires the host's orb pages before the final acknowledgement.
+Each page covers up to eight seats and fits in 808 bytes. A 16-seat
+headless test delivers page two first and rejects conflicting repeats.
+
+The load hook stages type 12 outside TU6's two native pickup banks.
+All peers index the same 800 permanent pickups in native save order.
+Walking and driving queries use the collecting controller's availability.
+Rendering and the orb map use the local agent's collection. The effect
+hook restores the native availability byte before XP and autosave.
+End-of-room saves write the local collection back to type 12.
+
+Logs 622–625 used four fresh profiles with `-AutoRoom -StreetLevel
+-EndRoomTest -OrbTest`. The test positions agents at the pickup and
+lets TU6 handle collision and rewards. Seats 3 and 4 collected agility
+orb 496 at frames 182 and 272. Seat 3 returned at frame 360 without
+another award. Only those two saves had the collected flag and 20 XP.
+Logs 626–629 replayed the route with copies of those saves. No new
+awards occurred. Both runs matched all 17 world samples through frame
+510. Verify with `--skills --seconds 17` and either `--orbs` or
+`--orb-reload`.
+
+Logs 630–633 and 634–637 repeated the fresh and returning tests with
+`-HiddenOrbTest` and the verifier's `--hidden` flag. Both matched for
+17 seconds. Only seats 3 and 4 collected hidden orb 793, with one
+10-point award in each skill. All four files retained their expected
+type 3 and type 12 contents on replay.
+
+These routes exercise on-foot collection. Vehicle pickup, visible
+effects, lifetime statistics and the achievement UI remain unverified.
+The session uses per-player collection with no shared-mode toggle.

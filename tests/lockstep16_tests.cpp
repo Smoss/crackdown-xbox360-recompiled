@@ -493,6 +493,41 @@ void TestSupplies() {
   for (unsigned i = 1; i <= 260; ++i) CHECK(timer.Advance(true, 240) == (i == 240));
 }
 
+void TestOrbPages() {
+  Lobby host(1);
+  host.Roster(0xffff);
+  host.Select(0, true);
+  std::vector<Lobby> guests;
+  for (int slot = 2; slot <= 16; ++slot) {
+    auto& peer = guests.emplace_back(slot);
+    peer.Roster(0xffff);
+    peer.Select(0, true);
+    CHECK(host.Receive(slot, peer.Announcement()));
+  }
+  CHECK(host.Launch(1, 2, TestWorldRecords()));
+  host.MarkLoaded(TestSkills(1));
+  for (int slot = 2; slot <= 16; ++slot) {
+    auto& peer = guests[slot-2];
+    CHECK(peer.Receive(1, host.Announcement()));
+    OrbProfile orbs;
+    CHECK(orbs.Collect(slot*50-1));
+    peer.MarkLoaded(TestSkills(2), {}, orbs);
+    CHECK(host.Receive(slot, peer.Announcement()));
+  }
+  auto high = host.OrbPage(1);
+  auto low = host.OrbPage(0);
+  CHECK(high.size() == 808 && low.size() == 808);
+  auto& last = guests.back();
+  CHECK(last.Receive(1, host.Announcement()));
+  CHECK(last.Receive(1, high) && last.Receive(1, high));
+  CHECK(!host.Receive(16, last.Announcement()));
+  high[8] ^= 1;
+  CHECK(!last.Receive(1, high));
+  CHECK(last.Receive(1, low));
+  CHECK(host.Receive(16, last.Announcement()));
+  CHECK(last.Orbs() == host.Orbs() && last.Orbs()[15].Has(799));
+}
+
 void TestLobby() {
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);
@@ -510,11 +545,13 @@ void TestLobby() {
   auto world = TestWorldRecords();
   world.supplies = {(uint64_t{1} << 39) | 3, 40};
   CHECK(host.Launch(1, 2, world));
-  host.MarkLoaded(TestSkills(1));
+  OrbProfile personal;
+  CHECK(personal.Collect(799) && !personal.Collect(799) && !personal.Collect(800));
+  host.MarkLoaded(TestSkills(1), {}, personal);
   CHECK(!host.CanRun());
   for (Lobby* p : {&two, &four}) {
     auto legacy = host.Announcement();
-    legacy[0] = 8;
+    legacy[0] = 9;
     CHECK(!p->Receive(1, legacy) && !p->locked());
     auto invalid = host.Announcement();
     invalid[30 + 20] ^= 1;
@@ -555,6 +592,18 @@ void TestLobby() {
   wrong[30 + AgentSkills::bytes] ^= 1;
   CHECK(!two.Receive(1, wrong));
   CHECK(two.Receive(1, host.Announcement()));
+  CHECK(!host.Receive(2, two.Announcement()));
+  auto page = host.OrbPage(0);
+  CHECK(page.size() == 308 && host.OrbPage(1).empty());
+  CHECK(!two.Receive(4, page));
+  page[7] ^= 1;
+  CHECK(!two.Receive(1, page));
+  page[7] ^= 1;
+  page[108] ^= 1;
+  CHECK(!two.Receive(1, page));
+  CHECK(two.Receive(1, host.OrbPage(0)));
+  CHECK(two.Orbs()[0] == personal && !two.Orbs()[1].Has(799));
+  CHECK(four.Receive(1, host.OrbPage(0)));
   CHECK(!two.Receive(1, initial));
   CHECK(!two.CanRun());
   CHECK(host.Receive(2, two.Announcement()));
@@ -724,6 +773,23 @@ void WorldChecks() {
   CHECK(!host.Receive(16, packet, 91, ignore));
 }
 
+void TestOrbs() {
+  OrbProfile original, loaded;
+  CHECK(original.Collect(0) && original.Collect(499) && original.Collect(799));
+  Bytes file(kRecordHeader + 3200);
+  crackdown::StoreBE32(file.data(), 8, 12);
+  crackdown::StoreBE32(file.data(), 16, 3200);
+  CHECK(TransferOrbs(file, original, false));
+  const auto saved = file;
+  CHECK(TransferOrbs(file, loaded, true) && loaded == original);
+  CHECK(file[15] == 0 && file[23] == 1 && file.back() == 1);
+  CHECK(TransferOrbs(file, loaded, false) && file == saved);
+  file.back() = 2;
+  CHECK(!TransferOrbs(file, loaded, true));
+  file.pop_back();
+  CHECK(!TransferOrbs(file, loaded, true));
+}
+
 void TestRoomSave() {
   RoomSave host, guest;
   Frame frame{};
@@ -768,7 +834,9 @@ int main() {
   TestAgentDistances();
   TestWorld();
   TestLobby();
+  TestOrbPages();
   TestRoomSave();
+  TestOrbs();
   TestSkillsManifest();
   TestGuestSave();
   TestCampaignWorld();

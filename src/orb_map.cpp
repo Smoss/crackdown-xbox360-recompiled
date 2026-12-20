@@ -171,7 +171,8 @@ bool ShowOnMap(cheats::Cheat cheat) { return cheats::Value(cheat) == cheats::kMa
 
 // Whether `orb` is a live, uncollected orb of a type the player asked to see; `hidden` says which type.
 bool Wanted(uint8_t* base, uint32_t orb, bool show_agility, bool show_hidden, bool& hidden) {
-  if (Load32(base, orb) != Layout().orb_pickup_vtable || !(guest::Load8(base, orb + kOrbStateOffset) & kOrbAvailableBit)) {
+  if (Load32(base, orb) != Layout().orb_pickup_vtable || !(guest::Load8(base, orb + kOrbStateOffset) & kOrbAvailableBit) ||
+      mp16::OrbCollected(orb)) {
     return false;
   }
   hidden = Load32(base, orb + kOrbTypeOffset) == kHiddenOrbType;

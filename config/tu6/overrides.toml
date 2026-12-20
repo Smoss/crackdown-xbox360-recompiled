@@ -98,6 +98,48 @@ registers = ["ctx"]
 after_instruction = false
 
 [[midasm_hook]]
+address = 0x82346A54
+name = "crackdown_mp16_orb_owner"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82346A80
+name = "crackdown_mp16_orb_remote"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8254E330
+name = "crackdown_mp16_orb_walk"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E17C
+name = "crackdown_mp16_orb_drive"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E384
+name = "crackdown_mp16_orb_controller"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8254E040
+name = "crackdown_mp16_orb_visible"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E4F4
+name = "crackdown_mp16_orb_nearby"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
 address = 0x8236B8F0
 name = "crackdown_mp16_crowd_center_0"
 registers = ["ctx"]

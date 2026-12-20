@@ -10,6 +10,7 @@
 #include <mutex>
 #include <limits>
 #include <utility>
+#include <unordered_map>
 #include <rex/kernel/heap.h>
 #include <rex/ppc/recompiled_code.h>
 #include <rex/kernel/title_runtime.h>
@@ -264,6 +265,48 @@ std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
 std::optional<AgentSkills> loaded_skills;
 WeaponUnlocks loaded_weapons{};
+OrbProfile loaded_orbs;
+struct PickupTable {
+  uint32_t session = 0;
+  std::array<uint32_t, OrbProfile::count> objects{};
+  std::unordered_map<uint32_t, size_t> index;
+  OrbProfiles profiles{};
+};
+std::mutex pickup_mutex;
+PickupTable pickups;
+thread_local int collecting_slot = 0;
+thread_local uint32_t collecting_controller = 0;
+
+bool BindPickups(uint8_t* base, uint32_t session) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto manager = guest::Load32(base, kTu6Orbs);
+  if (!guest::Plausible(manager) || !mem.Readable(manager, 4016)) return false;
+  const auto count = guest::Load32(base, manager + 4012);
+  if (count < OrbProfile::count || count > 1000) return false;
+  PickupTable next;
+  next.session = session;
+  for (unsigned i = 0; i < count; ++i) {
+    const auto object = guest::Load32(base, manager + 12 + 4*i);
+    if (!guest::Plausible(object) || !mem.Readable(object, 290)) return false;
+    if (guest::Load32(base, object + 264) == 5) continue;
+    const auto id = next.index.size();
+    if (id >= next.objects.size() || guest::Load32(base, object) != kLayoutTitleUpdate6.orb_pickup_vtable ||
+        !next.index.emplace(object, id).second) return false;
+    next.objects[id] = object;
+  }
+  if (next.index.size() != OrbProfile::count) return false;
+  std::lock_guard guard(pickup_mutex);
+  if (session != epoch || session != pickups.session) return false;
+  next.profiles = pickups.profiles;
+  pickups = std::move(next);
+  return true;
+}
+
+void WriteOrbs(std::span<uint8_t> data, int slot) {
+  std::lock_guard guard(pickup_mutex);
+  if (Bit(slot) && pickups.session && pickups.session == epoch)
+    TransferOrbs(data, pickups.profiles[slot-1], false);
+}
 std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   const auto manager = guest::Load32(base, kTu6Armory);
@@ -331,10 +374,20 @@ void ApplySkills(PPCContext& ctx, uint8_t* base, uint32_t controller, int slot, 
 }
 }  // namespace
 
-std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons) {
+bool OrbCollected(uint32_t pickup, int slot) {
+  if (!fixed_step) return false;
+  if (!slot) slot = local_slot;
+  std::lock_guard guard(pickup_mutex);
+  if (!Bit(slot) || !pickups.session || pickups.session != epoch) return false;
+  const auto it = pickups.index.find(pickup);
+  return it != pickups.index.end() && pickups.profiles[slot-1].Has(it->second);
+}
+
+std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons, OrbProfile& orbs) {
   std::lock_guard lock(mutex);
   if (campaign_error) return {};
   weapons = loaded_weapons;
+  orbs = loaded_orbs;
   return loaded_skills;
 }
 
@@ -345,11 +398,19 @@ void PrepareCampaign(const CampaignWorld& campaign, int slot) {
   CRACKDOWN_ONLINE_EVENT("[MP16]", "host campaign slot={} bytes={}", slot, campaign.records.size());
 }
 
-void ConfigureSpawn(const Start& settings, int slot) {
+void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs) {
   std::lock_guard lock(mutex);
   planned.reset();
   presets = settings.presets;
   launch_skills = settings.skills;
+  if (orbs) {
+    // Preserve the submitted collection even if the native catalog
+    // cannot be indexed on frame zero.
+    std::lock_guard guard(pickup_mutex);
+    pickups = {};
+    pickups.session = settings.epoch;
+    pickups.profiles = *orbs;
+  }
   if (settings.HasSkills() && Mp16StreamingTest()) {
     for (int s = 1; s <= kSeats; ++s) {
       if (!(settings.mask & Bit(s))) continue;
@@ -373,6 +434,7 @@ void SetInputSession(uint32_t next, int seat) {
     campaign_controller = 0;
     hud_frames = 0;
     loaded_skills.reset();
+    loaded_orbs = {};
     saved_skills.reset();
     session_campaign.reset();
     starting_supplies.clear();
@@ -1052,6 +1114,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "reconciled stationary agent slot={} frame={}", i + 1, target.applied);
   }
   for (const auto& f : batch) {
+    if (fixed_step && !f.tick) {
+      const auto ok = BindPickups(base, wanted);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "orb catalog bound={} slot={}", ok, current_slot);
+    }
     unsigned count_points = 0;
     const auto table = fixed_step ? SupplyTable(base, count_points) : 0;
     if (table && !supply_flags) {
@@ -1116,7 +1182,36 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : f.tick % 300 == 0;
-    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !supply_test &&
+    if (fixed_step && placed && f.mask == 15 && Mp16OrbTest() &&
+        (f.tick == 180 || f.tick == 270 || f.tick == 360)) {
+      const int s = f.tick == 270 ? 4 : 3;
+      const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
+      uint32_t object = 0;
+      float best = std::numeric_limits<float>::max();
+      {
+        std::lock_guard guard(pickup_mutex);
+        if (pickups.session == wanted && !pickups.index.empty()) for (auto p : pickups.objects) {
+          const float dx = guest::LoadFloat(base, p + 272) - origin.x;
+          const float dy = guest::LoadFloat(base, p + 276) - origin.y;
+          const float dz = guest::LoadFloat(base, p + 280) - origin.z;
+          const float d = dx*dx + dy*dy + dz*dz;
+          const auto type = guest::Load32(base, p + 264);
+          if (d < best && (Mp16OrbTest() == 2 ? type == 4 : type <= 3)) {
+            best = d;
+            object = p;
+          }
+        }
+      }
+      if (object && controller) {
+        const auto body = guest::Load32(base, controller + 292) - 32;
+        const auto xyz = scratch + 64;
+        std::memcpy(base + xyz, base + object + 272, 16);
+        guest::StoreFloat(base, xyz + 4, guest::LoadFloat(base, xyz + 4) - .6f);
+        invoke(calls.position_agent, body, xyz);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "orb approach slot={} frame={} object={:08X}", s, f.tick, object);
+      }
+    }
+    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !supply_test && !Mp16OrbTest() &&
         f.tick >= 300 && f.tick <= 1200 && move_agent) {
       const int docks = Mp16DocksSlot();
       for (int s = 2; s <= 4; ++s) {
@@ -1811,11 +1906,14 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
   if (!campaign) return fail();
   const auto combined = campaign->size();
   std::optional<mp16::AgentSkills> saved;
+  mp16::OrbProfile orbs;
+  if (!mp16::TransferOrbs(*campaign, orbs, true)) return fail();
   if (!mp16::StageSkills(*campaign, saved)) return fail();
   {
     std::lock_guard lock(mp16::mutex);
     if (mp16::launching) {
       mp16::saved_skills = saved;
+      mp16::loaded_orbs = orbs;
       // TU6 can initialize a missing file with just the type 1 terminator.
       mp16::new_agent = local.size() <= mp16::kRecordHeader;
     }
@@ -1861,8 +1959,14 @@ void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFun
 void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   // 825B8E28 opens type 1 after serializing all personal records. The
   // reader and writer belong to the same synchronous invocation.
-  if (uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::fixed_step &&
-      mp16::local_slot > 1) {
+  const bool finishing = uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::fixed_step;
+  if (finishing && mp16::local_slot == 1 && guest::Load8(base, ctx.r3.u32 + 84)) {
+    const auto data = guest::Load32(base, ctx.r3.u32 + 64);
+    const auto size = guest::Load32(base, ctx.r3.u32 + 72);
+    if (size && size <= mp16::kCampaignLimit && guest::CheckedMemory::ForGuestThread().Writable(data, size))
+      mp16::WriteOrbs({base + data, size}, 1);
+  }
+  if (finishing && mp16::local_slot > 1) {
     auto save = std::exchange(mp16::guest_save, {});
     const auto writer = ctx.r3.u32;
     const auto data = guest::Load32(base, writer + 64);
@@ -1887,6 +1991,7 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
       }
       // TU6 appends the end marker and commits through normal save I/O.
       if (!pending.empty()) {
+        mp16::WriteOrbs(pending, mp16::local_slot);
         const uint32_t bytes = uint32_t(pending.size());
         const auto scratch = runtime->GetGuestHeap().SystemHeapAlloc(bytes);
         if (scratch) {
@@ -1989,4 +2094,47 @@ void crackdown::hooks::Mp16Input(PPCContext& ctx, uint8_t* base, GuestFunction o
   const auto manager = ctx.r3.u32;
   original(ctx, base);
   if (Mp16Enabled()) mp16::AfterInput(ctx, base, manager);
+}
+
+// The native pickup update computes a two-bank index by comparing the
+// character's controller against the network members. Retain its owner
+// for the collision filters and route extra agents through bank one.
+void crackdown_mp16_orb_owner(PPCContext& ctx) {
+  using namespace crackdown::mp16;
+  collecting_controller = ctx.r8.u32;
+  collecting_slot = fixed_step ? combat.load().Slot(collecting_controller) : 0;
+}
+void crackdown_mp16_orb_remote(PPCContext& ctx) {
+  if (crackdown::mp16::collecting_slot > 2) ctx.r8.u64 = ctx.r11.u32;
+}
+void crackdown_mp16_orb_controller(PPCContext& ctx) {
+  using namespace crackdown::mp16;
+  if (fixed_step && collecting_slot) ctx.r3.u64 = collecting_controller;
+}
+void crackdown_mp16_orb_walk(PPCContext& ctx) {
+  using namespace crackdown::mp16;
+  if (collecting_slot && OrbCollected(ctx.r30.u32, collecting_slot)) ctx.r11.u64 = 0;
+}
+void crackdown_mp16_orb_drive(PPCContext& ctx) { crackdown_mp16_orb_walk(ctx); }
+void crackdown_mp16_orb_visible(PPCContext& ctx) {
+  if (crackdown::mp16::OrbCollected(ctx.r8.u32)) ctx.r11.u64 = 0;
+}
+void crackdown_mp16_orb_nearby(PPCContext& ctx) {
+  if (crackdown::mp16::OrbCollected(ctx.r11.u32)) ctx.r10.u64 = 0;
+}
+void crackdown::hooks::Mp16OrbCollected(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  const auto object = ctx.r3.u32;
+  if (fixed_step && uint32_t(ctx.lr) == 0x82346DBC && collecting_slot && ctx.r26.u32 <= 1) {
+    std::lock_guard guard(pickup_mutex);
+    auto it = pickups.index.find(object);
+    if (pickups.session == epoch && it != pickups.index.end()) {
+      // Undo the native two-player clear before effects, XP and autosave.
+      guest::Store8(base, object + 288 + ctx.r26.u32, 1);
+      const bool first = pickups.profiles[collecting_slot-1].Collect(it->second);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "orb collected slot={} index={} type={} first={} frame={}",
+          collecting_slot, it->second, guest::Load32(base, object + 264), first, AppliedTicks());
+    }
+  }
+  original(ctx, base);
 }

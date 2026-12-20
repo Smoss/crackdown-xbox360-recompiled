@@ -70,8 +70,20 @@ class Lobby {
   }
   bool locked() const { return locked_; }
   bool CanRun() const { return locked_ && settings.HasSkills() && confirmed_ == settings.mask; }
-  void MarkLoaded(const AgentSkills& skills, WeaponUnlocks weapons = {}) {
+  const OrbProfiles& Orbs() const { return orbs_; }
+  Bytes OrbPage(unsigned page) const {
+    if (page > 1 || local_ != 1 || !settings.HasSkills()) return {};
+    Bytes b{11, uint8_t(page), uint8_t(settings.mask >> 8), uint8_t(settings.mask)};
+    b.resize(8);
+    StoreBE32(b.data(), 4, settings.epoch);
+    for (unsigned i = page*8; i < page*8 + 8; ++i)
+      if (settings.mask & Bit(i+1))
+        b.insert(b.end(), orbs_[i].bits.begin(), orbs_[i].bits.end());
+    return b.size() == 8 ? Bytes{} : b;
+  }
+  void MarkLoaded(const AgentSkills& skills, WeaponUnlocks weapons = {}, const OrbProfile& orbs = {}) {
     if (!locked_ || (loaded & Bit(local_)) || !skills.Valid()) return;
+    orbs_[local_-1] = orbs;
     AcceptSkills(local_, skills, weapons);
   }
 
@@ -99,10 +111,12 @@ class Lobby {
         b.insert(b.end(), row.begin(), row.end());
         const auto& weapons = unlocks_[local_ - 1];
         b.insert(b.end(), weapons.begin(), weapons.end());
+        const auto& bits = orbs_[local_ - 1].bits;
+        b.insert(b.end(), bits.begin(), bits.end());
         return b;
       }
       b[0] = 4;
-      b.push_back(settings.HasSkills());
+      b.push_back(settings.HasSkills() && received_orbs_ == settings.mask);
       return b;
     }
     return {3, settings.presets[local_ - 1], uint8_t(bool(ready & Bit(local_)))};
@@ -119,14 +133,17 @@ class Lobby {
       }
       if (b[0] == 5 && !settings.HasSkills()) {
         const auto launch = Opening();
-        if (b.size() != launch.size() + kProfileBytes ||
+        if (b.size() != launch.size() + kProfileBytes + sizeof(OrbProfile) ||
             !std::equal(launch.begin() + 1, launch.end(), b.begin() + 1)) return false;
         AgentSkills row;
         std::copy_n(b.begin() + launch.size(), AgentSkills::bytes, row.data.begin());
         WeaponUnlocks weapons;
-        std::copy_n(b.end() - weapons.size(), weapons.size(), weapons.begin());
+        std::copy_n(b.begin() + launch.size() + AgentSkills::bytes, weapons.size(), weapons.begin());
+        OrbProfile orbs;
+        std::copy_n(b.begin() + launch.size() + kProfileBytes, orbs.bits.size(), orbs.bits.begin());
         if (!row.Valid() || ((loaded & Bit(from)) &&
-            (collected_[from - 1] != row || unlocks_[from - 1] != weapons))) return false;
+            (collected_[from - 1] != row || unlocks_[from - 1] != weapons || orbs_[from-1] != orbs))) return false;
+        orbs_[from-1] = orbs;
         AcceptSkills(from, row, weapons);
         return true;
       }
@@ -139,6 +156,24 @@ class Lobby {
       return true;
     }
     if (from != 1) return false;
+    if (b[0] == 11) {
+      if (!locked_ || !(loaded & Bit(local_)) || b.size() < 8 || b[1] > 1 ||
+          b[2]*256 + b[3] != settings.mask || LoadBE32(b.data(), 4) != settings.epoch) return false;
+      const uint16_t seats = settings.mask & (b[1] ? 0xff00 : 0xff);
+      if (!seats || b.size() != 8 + std::popcount(seats)*sizeof(OrbProfile)) return false;
+      auto next = orbs_;
+      size_t pos = 8;
+      for (int s = 1; s <= kSeats; ++s) {
+        if (!(seats & Bit(s))) continue;
+        auto& bits = next[s-1].bits;
+        std::copy_n(b.begin()+pos, bits.size(), bits.begin());
+        if ((s == local_ || (received_orbs_ & Bit(s))) && next[s-1] != orbs_[s-1]) return false;
+        pos += bits.size();
+      }
+      orbs_ = next;
+      received_orbs_ |= seats;
+      return true;
+    }
     if (!locked_ && b[0] == 1 && b.size() == 7 + kSeats) {
       if ((b[1] * 256 + b[2]) != settings.mask || !b[5] || b[5] > kSeats || b[6] > 1) return false;
       if (std::any_of(b.begin() + 7, b.end(), [](uint8_t p) { return p >= 8; })) return false;
@@ -150,6 +185,7 @@ class Lobby {
     }
     if ((b[0] != 2 && b[0] != kOpening) || b.back() > 1 || !(ready & Bit(local_))) return false;
     const bool run = b.back() != 0;
+    if (run && received_orbs_ != settings.mask) return false;
     b.pop_back();
     const bool opening = !b.empty() && b[0] == kOpening;
     CampaignWorld received;
@@ -192,12 +228,13 @@ class Lobby {
   }
 
  private:
-  // Earlier peers lack the per-agent weapon unlock mask.
-  static constexpr uint8_t kOpening = 9;
+  static constexpr uint8_t kOpening = 10;
+  OrbProfiles orbs_{};
+  uint16_t received_orbs_ = 0;
   // Only the initial launch and its skill reply carry the world. The
   // final sixteen-profile packet remains below the datagram limit.
   Bytes Opening() const {
-    static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + kProfileBytes <= 1400);
+    static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + kProfileBytes + sizeof(OrbProfile) <= 1400);
     auto packet = settings.Encode();
     packet[0] = kOpening;
     packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
