@@ -992,6 +992,47 @@ void TestReplay() {
     CHECK(!extended.Valid());
   }
   {
+    jip::Equipment local;
+    local.next = -3145;
+    local.seats[0][0] = {-2815, {1,2,3,4}};
+    local.seats[0][1] = {-2816, {5,6,7,8}};
+    local.seats[0][2] = {-2814, {9,10,11,12}};
+    local.seats[1][2] = {-3127, {9,10,11,12}};
+    local.seats[1][0] = {-3128, {1,2,3,4}};
+    local.seats[1][1] = {-3129, {5,6,7,8}};
+    auto saved = local;
+    saved.next = -3762;
+    saved.seats[1][0].serial = -3581;
+    saved.seats[1][1].serial = -3582;
+    saved.seats[1][2].serial = -3580;
+    CHECK(local.CanRestore(local, 3));
+    CHECK(saved.CanRestore(local, 3));
+    CHECK(!local.CanRestore(saved, 3));
+    auto bytes = saved.Encode(3, 1500, full.hash);
+    CHECK(bytes.size() == 142);
+    CHECK(jip::Equipment::Decode(bytes, 3, 1500, full.hash) == saved);
+    CHECK(!jip::Equipment::Decode(bytes, 5, 1500, full.hash));
+    CHECK(!jip::Equipment::Decode(bytes, 3, 150, full.hash));
+    CHECK(!jip::Equipment::Decode(bytes, 3, 1500, full.hash + 1));
+    if (!bytes.empty()) {
+      bytes.pop_back();
+      CHECK(!jip::Equipment::Decode(bytes, 3, 1500, full.hash));
+    }
+    auto bad = saved;
+    bad.seats[1][1].profile[3]++;
+    CHECK(!bad.CanRestore(local, 3));
+    bad = saved;
+    bad.seats[1][1].serial = -3144;
+    CHECK(!bad.CanRestore(local, 3));
+    bad.seats[1][1].serial = -3581;
+    CHECK(!bad.Valid(3));
+    bad.seats[1][1].serial = saved.next;
+    CHECK(!bad.Valid(3));
+    bad.seats[1][1].serial = 1;
+    CHECK(!bad.Valid(3));
+    CHECK(!saved.Valid(1) && !saved.Valid(7));
+  }
+  {
     jip::AgentAnimation saved;
     auto& pose = saved.root;
     pose.columns = {Point{1,0,0}, Point{0,1,0}, Point{0,0,1}, Point{1891,11,-1821}};

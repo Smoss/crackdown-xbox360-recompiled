@@ -858,6 +858,63 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
   return true;
 }
 
+// Resolve equipped and stowed weapons through the character. The tail contains
+// profile identifiers, never guest pointers or inventory list links.
+struct EquipmentView {
+  jip::Equipment state;
+  std::array<std::array<uint32_t, 3>, kSeats> weapons{};
+
+  bool Read(uint8_t* base, int i, uint32_t body) {
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    if (!AnimationOwner(base, body, false)) return false;
+    state.next = std::bit_cast<int32_t>(guest::Load32(base, kTu6OfflineSerial));
+    // Only handle the two-firearm list plus a separate thrown weapon.
+    // A respawn can move these nodes within the embedded inventory.
+    const auto inventory = body + 3616;
+    const auto head = guest::Load32(base, inventory + 24);
+    const auto tail = guest::Load32(base, inventory + 28);
+    auto node = [&](uint32_t p) {
+      return p >= inventory + 144 && p < inventory + 312 && (p - inventory) % 12 == 0;
+    };
+    if (guest::Load32(base, inventory + 32) != 2 || !node(head) || !node(tail) ||
+        guest::Load32(base, head) || guest::Load32(base, head + 4) != tail ||
+        guest::Load32(base, tail) != head || guest::Load32(base, tail + 4)) return false;
+    const auto primary = guest::Load32(base, body + Layout().character_primary_equipment);
+    const auto secondary = guest::Load32(base, body + Layout().character_secondary_equipment);
+    const auto first = guest::Load32(base, head + 8), last = guest::Load32(base, tail + 8);
+    if (primary != first && primary != last) return false;
+    int j = 0;
+    for (auto p : {primary, secondary, primary == first ? last : first}) {
+      if (!guest::Plausible(p) || !mem.Readable(p, 200) || !mem.Writable(p + 192, 4) ||
+          guest::Load32(base, p + 160) != body || guest::Load32(base, p + 196)) return false;
+      const auto profile = guest::Load32(base, p + 152);
+      if (!guest::Plausible(profile) || !mem.Readable(profile, 24)) return false;
+      auto& item = state.seats[i][j];
+      item.serial = std::bit_cast<int32_t>(guest::Load32(base, p + 192));
+      for (int k = 0; k < 4; ++k) item.profile[k] = guest::Load32(base, profile + 8 + 4*k);
+      weapons[i][j++] = p;
+    }
+    return true;
+  }
+
+  bool Restore(uint8_t* base, const jip::Equipment& saved, uint16_t mask) const {
+    if (!saved.CanRestore(state, mask) ||
+        !guest::CheckedMemory::ForGuestThread().Writable(kTu6OfflineSerial, 4)) return false;
+    guest::Store32(base, kTu6OfflineSerial, uint32_t(saved.next));
+    unsigned changed = 0;
+    for (int i = 0; i < kSeats; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        const auto serial = saved.seats[i][j].serial;
+        if (serial == state.seats[i][j].serial) continue;
+        guest::Store32(base, weapons[i][j] + 192, uint32_t(serial));
+        ++changed;
+      }
+    }
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint equipment changed={} next={}", changed, saved.next);
+    return true;
+  }
+};
+
 static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
   if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
@@ -879,6 +936,8 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   if (!clock) return;
   auto& saved = cp.combat.emplace();
   saved.milliseconds = guest::Load32(base, clock + 32);
+  EquipmentView equipment;
+  bool capture_equipment = Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   for (int i = 0; i < kSeats; ++i) {
     if (!(f.mask & Bit(i+1))) continue;
@@ -898,6 +957,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     for (int j = 0; j < 3; ++j)
       state.view[j] = guest::LoadFloat(base, body + offset + 4 + 4*j);
     if (Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6) {
+      if (capture_equipment) capture_equipment = equipment.Read(base, i, body);
       if (auto animation = CaptureAnimation(base, body)) cp.animations.emplace(i+1, *animation);
     }
     cp.agents[i] = *pose;
@@ -920,6 +980,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   last_supplies = supplies;
   if (cp.animations.size() == size_t(std::popcount(f.mask)))
     restored->animations = std::move(cp.animations);
+  if (capture_equipment && equipment.state.Valid(f.mask)) restored->equipment = equipment.state;
   pending_checkpoint = std::move(*restored);
 }
 
@@ -1603,6 +1664,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           }
         }
       }
+      EquipmentView equipment;
       if (cp) {
         for (int i = 0; i < kSeats; ++i) {
           if (!cp->agents[i]) continue;
@@ -1625,6 +1687,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             invoke(calls.position_agent, body, xyz);
           const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
           if (preload) continue;
+          if (cp->equipment && !equipment.Read(base, i, body)) {
+            campaign_error = true;
+            return;
+          }
           if (auto it = cp->animations.find(i+1); it != cp->animations.end()) {
             if (guest::Load32(base, controller + 292) != body + 32 ||
                 !RestoreAnimation(base, body, it->second, resumed)) {
@@ -1650,6 +1716,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       if (cp && !preload) {
+        if (cp->equipment && !equipment.Restore(base, *cp->equipment, f.mask)) {
+          campaign_error = true;
+          return;
+        }
         const auto timing = guest::Load32(base, Layout().timing_object);
         const auto tick = lockstep::LogicalTick(base, Layout());
         if (!cp->animations.empty())

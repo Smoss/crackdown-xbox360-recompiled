@@ -2,6 +2,7 @@
 
 #include "mp16/replay.h"
 #include "mp16/animation_checkpoint.h"
+#include "mp16/equipment_checkpoint.h"
 #include "mp16/presence.h"
 #include <string>
 
@@ -129,6 +130,7 @@ struct Checkpoint {
   std::optional<CheckpointCombat> combat{};
   // Offline tail records only. The launch and checkpoint headers stay bounded.
   std::map<int, AgentAnimation> animations{};
+  std::optional<Equipment> equipment{};
   bool Valid() const {
     if (!tick || tick % 30 || !resume.settings.HasSkills() ||
         resume.campaign.records.size() != resume.format.WorldBytes() ||
