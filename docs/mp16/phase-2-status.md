@@ -566,5 +566,34 @@ All three returning guest files matched their inputs byte for byte.
 
 This covers an explicit guest departure through the same request
 as the room button. It does not test disk faults, quitting to the
-frontend, closing the process or coordinated saves when a host ends
-the room. The disconnected world remains visible with saving disabled.
+frontend or closing the process. The disconnected world remains
+visible with saving disabled.
+
+### Coordinated host shutdown
+
+The host's Leave room action requests a save through the lockstep
+input stream. The extra control byte follows the 80 native actions
+and respawn selection. A full 16-seat bundle occupies 1,333 bytes.
+The opening packet is now type 8 so earlier builds with shorter pads
+cannot launch into this session.
+
+Only the host can initiate shutdown. Each guest keeps servicing
+inputs and repeats its acknowledgement after TU6 closes the save.
+The host waits for its own close and every active guest. A dropped
+seat leaves the waiting set on the synchronized removal frame. After
+20 seconds the UI offers an explicit exit without all confirmations.
+An abrupt loss of the host cannot use this handshake.
+
+Run four isolated clients with `-StreetLevel -AutoRoom -SkillTest
+-EndRoomTest`. Use `--seconds 17 --room-save --skills` with the parity
+checker. Logs 602–605 matched through frame 510. All four games
+observed the shutdown request at tick 424 and completed their saves
+at frame 511. The host received all three replies at tick 514 before
+closing the party. All four files held the expected personal skills.
+Every client later suppressed another autosave in the old world.
+
+Logs 606–609 repeated the shutdown with the four previous saves via
+`-FromRun` and no skill override. The same request, completion and
+confirmation frames passed with `--campaign`. All three guest files
+remained byte-identical. The host updated records 6, 7 and 14. All
+four blocked a later save attempt about 16 seconds after room closure.

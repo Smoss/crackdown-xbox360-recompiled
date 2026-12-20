@@ -495,6 +495,9 @@ void TestLobby() {
   host.MarkLoaded(TestSkills(1));
   CHECK(!host.CanRun());
   for (Lobby* p : {&two, &four}) {
+    auto legacy = host.Announcement();
+    legacy[0] = 7;
+    CHECK(!p->Receive(1, legacy) && !p->locked());
     auto invalid = host.Announcement();
     invalid[30 + 20] ^= 1;
     CHECK(!p->Receive(1, invalid) && !p->locked());
@@ -699,6 +702,31 @@ void WorldChecks() {
   CHECK(!host.Receive(16, packet, 91, ignore));
 }
 
+void TestRoomSave() {
+  RoomSave host, guest;
+  Frame frame{};
+  frame.mask = Bit(1) | Bit(2) | Bit(16);
+  CHECK(!host.CanLeave(1, true) && guest.CanLeave(2, true));
+  frame.pads[1][kRoomSave] = RoomSave::request;
+  CHECK(!host.Observe(frame) && !guest.Observe(frame));
+  host.requested = true;
+  frame.pads[0][kRoomSave] = host.Signal(1, false);
+  frame.pads[15][kRoomSave] = RoomSave::closed;
+  CHECK(host.Observe(frame) && guest.Observe(frame));
+  CHECK(host.waiting == (Bit(2) | Bit(16)) && !guest.CanLeave(2, true));
+  CHECK(!guest.Signal(2, false) && !host.CanLeave(1, true));
+  frame.pads[1][kRoomSave] = guest.Signal(2, true);
+  frame.pads[15][kRoomSave] = 0;
+  CHECK(!host.Observe(frame) && host.waiting == Bit(16));
+  CHECK(!host.Observe(frame) && !host.CanLeave(1, true));
+  auto disconnected = host;
+  frame.pads[15][kRoomSave] = guest.Signal(16, true);
+  CHECK(!host.Observe(frame) && host.CanLeave(1, true) && !host.CanLeave(1, false));
+  frame.mask &= ~Bit(16);
+  frame.pads[15][kRoomSave] = 0;
+  CHECK(!disconnected.Observe(frame) && disconnected.CanLeave(1, true));
+}
+
 void Corruption() {
   Start start{1, 2, 3};
   LockstepEngine16 host(start, 1, 0), guest(start, 2, 0);
@@ -718,6 +746,7 @@ int main() {
   TestAgentDistances();
   TestWorld();
   TestLobby();
+  TestRoomSave();
   TestSkillsManifest();
   TestGuestSave();
   TestCampaignWorld();

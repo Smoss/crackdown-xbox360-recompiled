@@ -14,6 +14,7 @@
 #include "mp16/presence.h"
 #include "mp16/world.h"
 #include "online_bridge.h"
+#include "online_log.h"
 #include "online_runtime.h"
 #include "orb_map.h"
 
@@ -37,9 +38,11 @@ struct Session {
   bool unreadable_campaign = false;
   double leave_started = 0;
   bool leaving = false;
+  RoomSave shutdown;
   void SaveAndLeave() {
     leave_started = OnlineNowSeconds();
-    leave_save = LeaveSave::Requested;
+    if (slot == 1 && !shutdown.active) shutdown.requested = true;
+    else leave_save = LeaveSave::Requested;
   }
   void Leave() {
     if (leaving) return;
@@ -180,7 +183,18 @@ struct Session {
         pad[kRespawnChoice] = respawn_choice;
         if (Mp16SupplyTest() && (slot == 3 || slot == 4)) pad[kRespawnChoice] = uint8_t(slot - 2);
       }
+      pad[kRoomSave] = shutdown.Signal(slot, leave_save == LeaveSave::Complete);
       if (auto f = engine->Poll(ms, pad, input_hash, send)) {
+        const auto previous = shutdown.waiting;
+        if (shutdown.Observe(*f)) {
+          leave_started = now;
+          auto idle = LeaveSave::Idle;
+          leave_save.compare_exchange_strong(idle, LeaveSave::Requested);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "room save start slot={} tick={} mask={}", slot, f->tick, f->mask);
+        } else if (slot == 1 && previous != shutdown.waiting) {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "room save progress tick={} mask={} waiting={}",
+                                 f->tick, f->mask, shutdown.waiting);
+        }
         for (int i = 0; i < kSeats; ++i) {
           buttons[i] = uint8_t(std::count_if(f->pads[i].begin(), f->pads[i].end(), [](uint8_t v) { return v != 0; }));
           for (auto v : f->pads[i]) input_hash = input_hash * 131 + v;
@@ -435,6 +449,12 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     if (ImGui::Button("Retry save")) state.SaveAndLeave();
     ImGui::SameLine();
     if (ImGui::Button("Leave without saving")) state.Leave();
+  } else if (state.shutdown.active || state.shutdown.requested) {
+    if (leave_save == LeaveSave::Complete && state.slot != 1)
+      ImGui::TextUnformatted("Agent saved. Waiting for the host to close the room.");
+    else ImGui::Text("Saving before shutdown. Waiting for %d guests.", std::popcount(state.shutdown.waiting));
+    if (OnlineNowSeconds() - state.leave_started > 20 && ImGui::Button("Leave without all confirmations"))
+      state.Leave();
   } else if (leave_save != LeaveSave::Idle) {
     ImGui::TextUnformatted("Saving before leaving...");
   } else if (ImGui::Button("Leave room")) {
@@ -493,11 +513,12 @@ void DrawLobby() {
     } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
     if (state.engine && !state.leaving) {
-      if (Mp16LeaveTest() && slot == 4 && AppliedTicks() >= 420 && !state.leave_started)
+      if (((Mp16LeaveTest() && slot == 4) || (Mp16EndRoomTest() && slot == 1)) &&
+          AppliedTicks() >= 420 && !state.leave_started)
         state.SaveAndLeave();
       auto status = leave_save.load();
-      if (status == LeaveSave::Complete) state.Leave();
-      else if (status != LeaveSave::Idle && status != LeaveSave::Failed &&
+      if (state.shutdown.CanLeave(slot, status == LeaveSave::Complete)) state.Leave();
+      else if ((status == LeaveSave::Requested || status == LeaveSave::Writing || status == LeaveSave::Serialized) &&
                OnlineNowSeconds() - state.leave_started > 20) {
         if (leave_save.compare_exchange_strong(status, LeaveSave::Failed)) visible = true;
       }

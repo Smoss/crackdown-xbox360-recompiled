@@ -40,6 +40,7 @@ bool Mp16StreetTest();
 bool Mp16GangTest();
 bool Mp16SupplyTest();
 bool Mp16LeaveTest();
+bool Mp16EndRoomTest();
 bool Mp16SkillTest();
 int Mp16DocksSlot();
 bool Mp16DriverTest();

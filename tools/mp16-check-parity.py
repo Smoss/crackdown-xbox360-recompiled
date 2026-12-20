@@ -551,18 +551,18 @@ def sandbox_save(path, log):
     return save, root, runs
 
 
-def check_leave_save(paths, runs):
+def check_departure_skills(paths):
     for peer in paths:
         samples = re.findall(r"skill sample frame=(30|300) seat=(\d+) valid=true base=(\d+) level=(\d+) xp=(\S+)",
                              peer.read_text(encoding="utf8", errors="replace"))
         actual = [(int(f), int(s), int(b), int(l), float(x)) for f, s, b, l, x in samples]
         if actual != [(f, s, s, s, s * .25) for f in (30, 300) for s in range(1, 5)]:
             raise ValueError(f"{peer}: incorrect skill values before departure")
-    path = next(path for path, run in zip(paths, runs) if run[0] == 4)
-    log = path.read_text(encoding="utf8", errors="replace")
-    events = ("leave save requested slot=4", "save skills local=4 source=2 selected=4",
+
+def check_save_order(path, log, slot, reason):
+    events = (f"leave save requested slot={slot}", f"save skills local={slot} source={min(slot, 2)} selected={slot}",
               "XamContentCreate ok: root=save0", "XamContentClose: root=save0 result=0x0",
-              "leave save closed slot=4", "party ended reason=left")
+              f"leave save closed slot={slot}", f"party ended reason={reason} ")
     offset = 0
     for event in events:
         pos = log.find(event, offset)
@@ -571,10 +571,35 @@ def check_leave_save(paths, runs):
         offset = pos + len(event)
     if "XamContentCreate request: root=save0" in log[offset:]:
         raise ValueError(f"{path}: departed world reopened the local campaign")
+    check_skill_save(path, log, slot, None)
+    return offset
+
+
+def check_leave_save(paths, runs):
+    check_departure_skills(paths)
+    path = next(path for path, run in zip(paths, runs) if run[0] == 4)
+    log = path.read_text(encoding="utf8", errors="replace")
+    offset = check_save_order(path, log, 4, "left")
     if "skipping retired campaign save action=2" not in log[offset:]:
         raise ValueError(f"{path}: no post-departure autosave attempt observed")
-    check_skill_save(path, log, 4, None)
     print("Slot 4 serialized its own skills and completed TU6 save I/O before leaving.")
+
+
+def check_room_save(paths, runs):
+    check_departure_skills(paths)
+    starts = set()
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = re.findall(rf"room save start slot={slot} tick=(\d+) mask=15\b", log)
+        if len(rows) != 1 or int(rows[0]) < 420:
+            raise ValueError(f"{path}: expected one four-player shutdown")
+        starts.add(int(rows[0]))
+        offset = check_save_order(path, log, slot, "left" if slot == 1 else "host_left")
+        if slot == 1 and not re.search(r"room save progress tick=\d+ mask=15 waiting=0\b", log[:offset]):
+            raise ValueError(f"{path}: host closed without all guest confirmations")
+    if len(starts) != 1:
+        raise ValueError("shutdown requests reached different ticks")
+    print(f"All four agents saved and confirmed host shutdown initiated at tick {starts.pop()}.")
 
 
 def check_first_supplies(paths, runs):
@@ -849,6 +874,7 @@ def main():
     parser.add_argument("--campaign", action="store_true", help="require a host world exchange with differing saves")
     parser.add_argument("--first-supplies", action="store_true", help="check fresh guests with extra host point 1")
     parser.add_argument("--leave-save", action="store_true", help="verify slot 4 LeaveTest with SkillTest")
+    parser.add_argument("--room-save", action="store_true", help="verify EndRoomTest with SkillTest")
     parser.add_argument("--distinct-skills", action="store_true", help="verify SkillTest levels and progress")
     parser.add_argument("--skill-saves", action="store_true", help="also read isolated SkillTest campaign saves")
     parser.add_argument("--guest-baselines", nargs=3, metavar=("B", "C", "D"),
@@ -955,6 +981,10 @@ def main():
         if not (args.street_level or args.streaming):
             parser.error("region checks require --street-level or --streaming")
         check_regions(args.logs, end, args.street_level, args.docks_slot)
+    if args.room_save:
+        if slots != {1, 2, 3, 4} or args.drop:
+            parser.error("--room-save requires four agents without dropouts")
+        check_room_save(args.logs, runs)
     if args.leave_save:
         if slots != {1, 2, 3, 4} or args.drop != [4]:
             parser.error("--leave-save requires four agents and --drop 4")

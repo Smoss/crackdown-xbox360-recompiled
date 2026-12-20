@@ -6,6 +6,37 @@
 #include "mp16/campaign.h"
 
 namespace crackdown::mp16 {
+// Only the host can initiate a coordinated save. Repeating both signals
+// in the ordered input stream gives them normal lockstep repair coverage.
+struct RoomSave {
+  static constexpr uint8_t request = 1, closed = 2;
+  bool requested = false, active = false;
+  uint16_t waiting = 0;
+
+  uint8_t Signal(int slot, bool complete) const {
+    if (slot == 1) return requested ? request : 0;
+    return active && complete ? closed : 0;
+  }
+  bool Observe(const Frame& frame) {
+    if (!active) {
+      if (!(frame.mask & Bit(1)) || frame.pads[0][kRoomSave] != request) return false;
+      active = true;
+      waiting = frame.mask & ~Bit(1);
+      return true;
+    }
+    // A disconnected seat stops blocking only at its synchronized removal.
+    waiting &= frame.mask;
+    for (int s = 2; s <= kSeats; ++s)
+      if (frame.pads[s-1][kRoomSave] == closed) waiting &= ~Bit(s);
+    return false;
+  }
+  bool CanLeave(int slot, bool complete) const {
+    if (!complete) return false;
+    if (slot == 1) return active && !waiting;
+    return !active;
+  }
+};
+
 // The directory owns membership. Only the host can freeze it and the
 // settings for launch. Before launch each guest owns just its own row.
 class Lobby {
@@ -112,10 +143,10 @@ class Lobby {
       for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
       return true;
     }
-    if ((b[0] != 2 && b[0] != 7) || b.back() > 1 || !(ready & Bit(local_))) return false;
+    if ((b[0] != 2 && b[0] != kOpening) || b.back() > 1 || !(ready & Bit(local_))) return false;
     const bool run = b.back() != 0;
     b.pop_back();
-    const bool opening = !b.empty() && b[0] == 7;
+    const bool opening = !b.empty() && b[0] == kOpening;
     CampaignWorld received;
     if (opening) {
       constexpr size_t header = 14 + kSeats;
@@ -152,12 +183,14 @@ class Lobby {
   }
 
  private:
+  // Earlier peers use shorter pads and cannot acknowledge room shutdown.
+  static constexpr uint8_t kOpening = 8;
   // Only the initial launch and its skill reply carry the world. The
   // final sixteen-profile packet remains below the datagram limit.
   Bytes Opening() const {
     static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + AgentSkills::bytes <= 1400);
     auto packet = settings.Encode();
-    packet[0] = 7;
+    packet[0] = kOpening;
     packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
     for (int i = 0; i < 5; ++i) packet.push_back(uint8_t(campaign_.supplies.mask >> (8 * i)));
     packet.push_back(campaign_.supplies.count);
