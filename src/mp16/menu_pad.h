@@ -10,6 +10,12 @@ namespace crackdown::mp16 {
 class MenuPad {
  public:
   enum Motion : uint32_t { Forward = 1, Reverse = 2, Left = 4, Right = 8, Accelerate = 16, Brake = 32, PanLeft = 64, PanRight = 128, TiltUp = 256, TiltDown = 512 };
+  // The upper half carries optional stick travel for scripted driving.
+  // Panel buttons leave it zero for a full deflection.
+  static uint16_t Stick(uint32_t motion) {
+    const uint16_t travel = motion >> 16 ? uint16_t(motion >> 16) : 32767;
+    return motion & Left ? uint16_t(-travel) : travel;
+  }
   void Move(uint32_t motion, int duration) {
     motion_ = motion;
     motion_until_ = Now() + duration;

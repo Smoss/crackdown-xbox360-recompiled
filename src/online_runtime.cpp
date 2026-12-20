@@ -273,9 +273,14 @@ bool Mp16TagAvailable() {
   return g_guest == online::kGuestTu6 && (g_content & (packs | online::kContentUnverified)) == packs;
 }
 
+bool Mp16RoadTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "2";
+  return enabled && Mp16DriverTest() && Mp16AutoRoom();
+}
+
 bool Mp16RaceTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "1";
-  return enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom();
+  return Mp16RoadTest() || (enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom());
 }
 
 bool Mp16TagTest() {

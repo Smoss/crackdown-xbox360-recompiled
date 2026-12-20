@@ -99,7 +99,7 @@ void crackdown::hooks::FilterPadState(PPCContext& ctx, uint8_t* base, GuestFunct
       StoreBE16(base, addr, LoadBE16(base, addr) | buttons);
       if (motion & Pad::Brake) packet[6] = 255;
       if (motion & Pad::Accelerate) packet[7] = 255;
-      if (motion & (Pad::Left | Pad::Right)) StoreBE16(base, addr + 4, motion & Pad::Left ? 0x8001 : 0x7fff);
+      if (motion & (Pad::Left | Pad::Right)) StoreBE16(base, addr + 4, Pad::Stick(motion));
       if (motion & (Pad::PanLeft | Pad::PanRight)) StoreBE16(base, addr + 8, motion & Pad::PanLeft ? 0x8001 : 0x7fff);
       if (motion & (Pad::TiltUp | Pad::TiltDown)) StoreBE16(base, addr + 10, motion & Pad::TiltUp ? 0x7fff : 0x8001);
       if (motion & (Pad::Forward | Pad::Reverse)) StoreBE16(base, addr + 6, motion & Pad::Forward ? 0x7fff : 0x8001);

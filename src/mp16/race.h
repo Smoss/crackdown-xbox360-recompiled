@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include "mp16/presence.h"
 #include "mp16/world.h"
 
@@ -9,6 +10,16 @@ struct Course {
   std::vector<Point> gates;
   bool Ready() const { return gates.size() >= 2 && gates.size() <= 255; }
 };
+
+// TU6 chassis forward is the third Havok basis vector. Positive
+// bearings are left of the car, regardless of the local camera yaw.
+inline std::optional<float> GateBearing(const Car& car, const Point& gate) {
+  const auto& front = car.basis[2];
+  const auto dx = gate[0] - car.position[0], dz = gate[2] - car.position[2];
+  if (car.wreck || std::hypot(front[0], front[2]) < .1f || std::hypot(dx, dz) < .1f)
+    return std::nullopt;
+  return std::atan2(front[2]*dx - front[0]*dz, front[0]*dx + front[2]*dz);
+}
 
 struct RaceState16 {
   RaceBoard board{};
@@ -66,5 +77,6 @@ inline struct Races {
   RaceState16 host{};
   RaceBoard shown{};
   Pose local{};
+  std::optional<float> bearing;
 } races;
 }  // namespace crackdown::mp16

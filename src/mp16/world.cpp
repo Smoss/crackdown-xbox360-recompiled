@@ -5,6 +5,8 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "mp16/input.h"
+#include "mp16/menu_pad.h"
+#include "mp16/race.h"
 #include "mp16/combat.h"
 #include "online_log.h"
 #include "online_runtime.h"
@@ -20,6 +22,8 @@ struct Vehicle {
 struct Simulation {
   uint32_t session = 0, frame = 0, next = 0, target = 0;
   uint16_t last_roster = 0;
+  uint32_t road_stalled = 0, reverse_until = 0;
+  Point road_origin{};
   BlastCursor dispatched;
   uint32_t batch = 0, next_blast = 0;
   int slot = 0;
@@ -393,6 +397,17 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
     traffic.leaders = 1;
     traffic.centers[0] = player;
   }
+  if (Mp16RoadTest() && sim.frame % 6 == 0 && occupied[2]) {
+    auto it = sim.vehicles.find(occupied[2]);
+    if (it != sim.vehicles.end() && ReadVehicle(base, it->second)) {
+      const auto& car = it->second.state;
+      static LogBudget samples(300, 100);
+      WriteOnlineLog(samples, "[MP16]", std::format(
+          "road sample tick={} xyz={},{},{} velocity={},{},{} xaxis={},{} zaxis={},{}", sim.frame,
+          car.position[0], car.position[1], car.position[2], car.velocity[0], car.velocity[1], car.velocity[2],
+          car.basis[0][0], car.basis[0][2], car.basis[2][0], car.basis[2][2]), OnlineLogKind::kDetail);
+    }
+  }
   traffic.candidates.reserve(sim.vehicles.size());
   for (auto& [key,v] : sim.vehicles)
     if (ReadVehicle(base,v))
@@ -439,6 +454,15 @@ bool StageRaceCar(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t veh
   const auto it = sim.vehicles.find(vehicle);
   if (it == sim.vehicles.end() || !ReadVehicle(base, it->second)) return false;
   auto target = it->second.state;
+  if (Mp16RoadTest()) {
+    std::lock_guard lock(races.mutex);
+    const auto& gates = races.courses[9].gates;
+    if (gates.size() < 2) return false;
+    const float x = gates[1][0] - gate[0], z = gates[1][2] - gate[2];
+    const float length = std::hypot(x,z);
+    if (!(length > 1)) return false;
+    target.basis = {Point{z/length,0,-x/length}, Point{0,1,0}, Point{x/length,0,z/length}};
+  }
   target.position = gate;
   target.position[1] += 1.f;
   target.velocity = target.spin = {};
@@ -448,6 +472,33 @@ bool StageRaceCar(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t veh
 
 unsigned ActiveTraffic(uint32_t session, int slot) {
   return session == sim.session && Bit(slot) ? sim.active[slot-1] : 0;
+}
+
+// Only the isolated slot 3 driver submits these local controller inputs.
+static void DriveRoadTest(const Car& car, uint32_t frame, unsigned next, float error, float distance) {
+  const float steer = error - .33f*car.spin[1];
+  const auto speed = car.velocity[0]*car.basis[2][0] + car.velocity[2]*car.basis[2][2];
+  const float limit = distance < 24 || std::abs(error) > .35f ? 7.f : 13.f;
+  unsigned motion = speed < limit ? MenuPad::Accelerate : speed > limit + 2 ? MenuPad::Brake : 0;
+  if (!sim.road_stalled || Distance(sim.road_origin, car.position) > 3.f || frame < sim.reverse_until) {
+    sim.road_origin = car.position;
+    sim.road_stalled = frame;
+  } else if (frame - sim.road_stalled >= 36) {
+    sim.reverse_until = frame + 54;
+  }
+  const bool reverse = frame < sim.reverse_until && speed > -7.f;
+  if (reverse) motion = MenuPad::Brake;
+  if (std::abs(steer) > .055f || reverse) {
+    const float travel = reverse ? .85f : std::min(1.f, .22f + .68f*std::abs(steer));
+    motion |= (steer > 0) != reverse ? MenuPad::Left : MenuPad::Right;
+    motion |= uint32_t(32767 * travel) << 16;
+  }
+  menu_pad.Move(motion, 80);
+  if (frame % 15 == 0) {
+    static LogBudget actions(200, 200);
+    WriteOnlineLog(actions, "[MP16]", std::format("road input tick={} next={} dist={} error={} spin={} motion={}",
+        frame, next+1, distance, error, car.spin[1], motion), OnlineLogKind::kDetail);
+  }
 }
 
 void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents, bool restoring) {
@@ -483,6 +534,32 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   if (traffic.leaders) {
     for (const auto& [key, vehicle] : sim.vehicles)
       ++sim.active[traffic.Region(vehicle.state.position)];
+  }
+  if (Bit(slot) && occupied[slot-1]) {
+    std::lock_guard lock(races.mutex);
+    const auto& route = races.courses[races.shown.course];
+    const auto next = races.shown.progress[slot-1];
+    auto it = sim.vehicles.find(occupied[slot-1]);
+    if (races.session == session && !route.rooftop && next < route.gates.size() &&
+        it != sim.vehicles.end() && ReadVehicle(base, it->second)) {
+      const auto& car = it->second.state;
+      const auto& gate = route.gates[next];
+      races.bearing = GateBearing(car, gate);
+      if (Mp16RoadTest() && slot == 3 && frame >= 600 && next) {
+        // Approach the underpass and narrow alleys from the open lane.
+        // These affect steering only. The host scores the original gates.
+        auto aim = gate;
+        if (next == 3) aim[2] += 4.f;
+        if (next == 4 && car.position[0] < 2156.f) aim = {2164.f, 16.f, -454.f};
+        if (next == 5) aim[0] -= 2.f;
+        if (next == 6 && car.position[2] > -543.f)
+          aim = car.position[2] > -528.f ? Point{2214.f, 16.f, -532.f} : Point{2215.f, 16.f, -551.f};
+        if (next == 14) aim = {2474.f, 16.f, -665.f};
+        if (auto turn = GateBearing(car, aim))
+          DriveRoadTest(car, frame, next, *turn,
+                        std::hypot(aim[0]-car.position[0], aim[2]-car.position[2]));
+      }
+    }
   }
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
     Publish(ctx,base,scratch,driven,traffic,agents,occupied);

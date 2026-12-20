@@ -25,6 +25,7 @@ param(
     [switch]$StreetLevel,
     [switch]$AudioProbe,
     [switch]$RaceTest,
+    [switch]$RoadTest,
     [switch]$TagTest,
     [switch]$GangTest,
     [switch]$EncounterTest,
@@ -51,6 +52,10 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($RoadTest) {
+    $RaceTest = [switch]$true
+    $DriverTest = [switch]$true
+}
 if ($MultiJoinTest) {
     if ($ReconnectTest) { throw 'MultiJoinTest and ReconnectTest use different launch rosters.' }
     $JoinTest = [switch]$true
@@ -261,7 +266,7 @@ $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = [string][int]$RaceTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent

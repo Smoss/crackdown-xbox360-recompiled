@@ -479,7 +479,7 @@ struct Session {
               slot, f->tick, f->mask, f->checksum);
         if (Mp16DriverTest() && Mp16AutoRoom() && slot == 3) {
           if (f->tick == 360) menu_pad.Press(0x5803, 32768);
-          if (f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
+          if (!Mp16RoadTest() && f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
         }
         if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {
           menu_pad.Move(MenuPad::Accelerate, 150);
@@ -1051,7 +1051,26 @@ void DrawLobby() {
               const auto metres = Distance({p.x,p.y,p.z}, g);
               if (step) ImGui::Text("Checkpoint %d   %.0f m", step, metres);
               else ImGui::Text("Start   %.0f m", metres);
-              ImGui::Text("X %+.0f   Y %+.0f   Z %+.0f", g[0]-p.x, g[1]-p.y, g[2]-p.z);
+              if (p.driving && races.bearing) {
+                const float angle = *races.bearing;
+                const float size = ImGui::GetTextLineHeight();
+                auto center = ImGui::GetCursorScreenPos();
+                center.x += size * .5f;
+                center.y += size * .5f;
+                auto point = [&](float ahead, float right) {
+                  const float dx = -std::sin(angle), dy = -std::cos(angle);
+                  return ImVec2(center.x + size*(ahead*dx - right*dy),
+                                center.y + size*(ahead*dy + right*dx));
+                };
+                ImGui::GetWindowDrawList()->AddTriangleFilled(
+                    point(.49f, 0), point(-.32f, .34f), point(-.32f, -.34f), IM_COL32(125, 230, 255, 255));
+                ImGui::Dummy({size, size});
+                ImGui::SameLine();
+                if (std::abs(angle) < .09f) ImGui::TextUnformatted("Straight ahead");
+                else ImGui::Text("%s %.0f deg", angle > 0 ? "Left" : "Right", std::abs(angle)*57.29578f);
+              } else {
+                ImGui::Text("X %+.0f   Y %+.0f   Z %+.0f", g[0]-p.x, g[1]-p.y, g[2]-p.z);
+              }
               if (p.driving == route.rooftop)
                 ImGui::TextUnformatted(route.rooftop ? "Leave vehicle" : "Enter vehicle");
             }

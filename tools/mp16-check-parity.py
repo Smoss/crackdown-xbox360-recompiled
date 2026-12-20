@@ -1246,6 +1246,67 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_road(paths, runs, end):
+    """Check a single grid placement followed by continuous driving."""
+    reference = None
+    for path, (slot, _, _, _) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        stages = re.findall(r"road driver tick=(\d+) slot=3 gate=(\d+) moved=(\w+)", log)
+        if stages != [("540", "1", "true")] or "driver wreck" in log:
+            raise ValueError(f"{path}: expected only the initial placement")
+        gates = [(int(n), tuple(map(float, xyz.split(",")))) for n,xyz in
+                 re.findall(r"road course=9 gate=(\d+) xyz=(\S+)", log)]
+        if [n for n,_ in gates] != list(range(1,31)):
+            raise ValueError(f"{path}: expected all 30 road gates")
+        boards = []
+        for tick, course, order, scores in re.findall(
+                r"race board tick=(\d+) course=(\d+) order=([\d,]+) progress=([\d,]+)", log):
+            if int(tick) > end:
+                continue
+            if (course != "9" or sorted(order.split(",")) != ["1", "2", "3", "4"] or
+                    not re.fullmatch(r"0,0,\d+,0", scores)):
+                raise ValueError(f"{path}: unexpected course, roster or on-foot credit at {tick}")
+            boards.append((int(tick), order, int(scores.split(",")[2])))
+        if reference is not None and reference != (gates, boards):
+            raise ValueError(f"{path}: different route or standings")
+        reference = gates, boards
+        progress = []
+        for t,order,step in boards:
+            if step and not order.startswith("3,"):
+                raise ValueError(f"{path}: driver did not lead at {t}")
+            if not progress or progress[-1][1] != step:
+                progress.append((t,step))
+        if [step for _,step in progress] != list(range(len(gates)+1)):
+            raise ValueError(f"{path}: incomplete road race {progress}")
+        finish = progress[-1][0]
+        if slot == 3:
+            actions = [int(m) for t,m in re.findall(r"road input tick=(\d+) .* motion=(\d+)", log)
+                       if 600 <= int(t) <= finish]
+            if not all(any(m & button for m in actions) for button in (4, 8, 16)):
+                raise ValueError(f"{path}: missing steering or throttle")
+        else:
+            observations = [(int(t), float(err), state) for t,err,state in re.findall(
+                r"slot=3 applied=(\d+) error=([\d.]+)m driving=(\S+)", log) if 540 <= int(t) <= finish]
+            times = [540, *(t for t,_,_ in observations), finish]
+            if (any(b-a > 180 for a,b in zip(times, times[1:])) or
+                    any(err > .01 or state != "true/true" for _,err,state in observations)):
+                raise ValueError(f"{path}: missing or inconsistent driver observations")
+        if slot != 1:
+            continue
+        points = {int(t): tuple(map(float, xyz.split(","))) for t,xyz in
+                  re.findall(r"road sample tick=(\d+) xyz=(\S+)", log)}
+        for tick in range(540, finish+1, 6):
+            if tick not in points or not all(map(math.isfinite, points[tick])):
+                raise ValueError(f"{path}: missing road sample at {tick}")
+            if tick > 540 and math.dist(points[tick], points[tick-6]) > 10:
+                raise ValueError(f"{path}: discontinuous driving at {tick}")
+        for tick,step in progress[1:]:
+            sample = points[(tick-2)//6*6]
+            if math.dist(sample, gates[step-1][1]) > 15:
+                raise ValueError(f"{path}: car too far from gate {step}")
+    print(f"All games matched the {len(gates)} road gates through finish at {finish}.")
+
+
 def check_race(paths, driver=False):
     reference = None
     for path in paths:
@@ -1390,6 +1451,7 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
+    parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
     parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
@@ -1575,6 +1637,10 @@ def main():
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:
         check_mixed_routes(args.logs, runs)
+    if args.road_test:
+        if slots != {1, 2, 3, 4} or args.driver or args.race_test:
+            parser.error("--road-test requires four slots without staged race or wreck tests")
+        check_road(args.logs, runs, end)
     if args.drive_motion and not args.driver:
         parser.error("--drive-motion requires --driver")
     if args.driver:

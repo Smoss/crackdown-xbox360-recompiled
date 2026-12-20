@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, race standings at controlled gates and driving | A road race driven between all gates and native Keys to the City menu actions |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings and a complete driven Road 9 race | Native Keys to the City menu actions and multiple simultaneous race finishers |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -1210,7 +1210,9 @@ are MP16 rules. The board ranks by checkpoints, then distance to the next
 gate, with earlier finishes first and seat number breaking ties. The host
 sends the course, order and per-seat progress in 33 optional bytes per
 input frame (1,366 bytes total at 16 seats). Clients display their own
-distance and offsets to the next gate even when the room panel is hidden.
+distance to the next gate even when the room panel is hidden. Drivers
+see a direction arrow relative to the chassis and a turn angle. On foot,
+or without a usable vehicle heading, the panel shows coordinate offsets.
 This is an MP16 competition over campaign routes. Native mission timers
 and local rewards remain separate.
 
@@ -2028,3 +2030,42 @@ All three survivors released seat 4 at 4079 and matched through 4380.
 $logs = 1234..1237 | ForEach-Object { "build/mp16-evidence/1234/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 129 --late-seat 4 --successive --fast-output --drop 4 @logs
 ```
+
+### 2D-2 · Driving between checkpoints
+
+Use four isolated TU6 profiles on the same loopback worker with
+`-AutoRoom -RoadTest`. Seat 3 enters an Agency car. The test places it
+at the start of Road 9 once at tick 540, facing the first checkpoint.
+From tick 600 the test sends throttle, brake, reverse and variable stick
+deflection through the driver's local controller. The other players
+receive the usual lockstep inputs. The target through the alley near
+checkpoint 5 is offset to avoid a parked obstruction. The test leaves
+the registered gate positions and the host's scoring radii unchanged.
+
+`tools/mp16-check-parity.py --road-test` requires the start and all 29
+checkpoints, the same standings on every client, no on-foot credit,
+steering in both directions, moving vehicle samples every six ticks
+and remote observations of the driver. The verifier rejects extra
+placements and checks the host car's position at each crossing. The
+older staged Road 14 run (1010–1013) and partial Road 9 run (1246–1249)
+both failed the new completion check as expected.
+
+TU6 logs 1254–1257 passed all 270 comparisons through frame 8100.
+Seat 3 finished at 8062 with order 3, 1, 2, 4 on all four screens.
+The other three seats stayed on foot. I adjusted the driver's steering
+targets in two alleys during this run. Those adjustments used controller
+input and left the physical car and scoring untouched. The largest
+six-tick displacement after initial placement was 3.32 m or less. Each
+observer recorded 51 driving samples by frame 8112 with 0.00 m reported
+error. The driver and host HUDs both showed 29 checkpoints finished.
+
+```powershell
+$logs = 1254..1257 | ForEach-Object { "build/mp16-evidence/1254/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 270 --road-test @logs
+```
+
+The scripted driver can hit traffic and spend several attempts
+reversing out of a narrow lane. The first unattended repeat (1258–1261)
+cleared the alley only after several reversals. I separated the entrance
+and exit targets for the next run. A partial run does not pass
+`--road-test` even when every world sample agrees.

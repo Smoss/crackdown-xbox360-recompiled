@@ -1564,14 +1564,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || approach || f.tick % interval == 0;
     if (fixed_step && placed && f.mask == 15 && driver && Mp16RaceTest() &&
-        f.tick >= 540 && f.tick <= 660 && f.tick % 60 == 0) {
+        f.tick >= 540 && f.tick <= (Mp16RoadTest() ? 540 : 660) && f.tick % 60 == 0) {
       const auto controller = current_slot == 3 ? local_controller : remotes[2].controller;
       const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
       const auto index = (f.tick - 540) / 60;
       std::optional<Point> gate;
       {
         std::lock_guard guard(races.mutex);
-        const auto& route = races.courses[14];
+        const auto& route = races.courses[Mp16RoadTest() ? 9 : 14];
         if (index < route.gates.size()) gate = route.gates[index];
       }
       if (pose && pose->driving && gate) {
@@ -1725,7 +1725,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           pose->health = 0;
           CRACKDOWN_ONLINE_EVENT("[MP16]", "supply test down slot={} frame={}", i+1, f.tick);
         }
-        if (driver && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
+        if (driver && !Mp16RoadTest() && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
           // Local fixture only. Reproduce a dead Agent still seated in a wreck.
           const auto body = guest::Load32(base, controller + 292) - 32;
           const auto car = guest::Load32(base, body + Layout().character_vehicle);
@@ -1961,7 +1961,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           races.shown = {};
         }
         if (Mp16RaceTest() && f.mask == 15 && f.tick < 900)
-          races.requested = f.tick < 90 ? 0 : driver ? 14 : f.tick < 720 ? 16 : 14;
+          races.requested = f.tick < 90 ? 0 : driver ? (Mp16RoadTest() ? 9 : 14) : f.tick < 720 ? 16 : 14;
         const auto id = races.requested;
         const auto& route = races.courses[id];
         if (races.shown != f.race && Mp16RaceTest()) {
@@ -1973,6 +1973,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               OnlineLogKind::kEvent);
         }
         races.shown = f.race;
+        races.bearing.reset();
         if (f.race.course) races.local = SamplePose(base, local_controller).value_or(Pose{});
         if (roster.host) {
           std::array<Pose, kSeats> racers{};
@@ -2791,6 +2792,11 @@ void crackdown::hooks::Mp16RaceGate(PPCContext& ctx, uint8_t* base, GuestFunctio
     return;
   }
   route.gates.push_back(point);
+  if (Mp16RoadTest() && index + 1 == 9) {
+    static LogBudget gates(2048, 10);
+    WriteOnlineLog(gates, "[MP16]", std::format("road course={} gate={} xyz={},{},{}",
+        index + 1, count, point[0], point[1], point[2]), OnlineLogKind::kDetail);
+  }
   if (count == 1 && Mp16RaceTest()) {
     static LogBudget budget(40, 1);
     WriteOnlineLog(budget, "[MP16]", std::format("race start course={} rooftop={} xyz={},{},{}",

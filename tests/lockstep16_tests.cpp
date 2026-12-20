@@ -3,6 +3,7 @@
 #include "mp16/campaign.h"
 #include "mp16/combat.h"
 #include "mp16/race.h"
+#include "mp16/menu_pad.h"
 #include "mp16/ai.h"
 #include "mp16/audio.h"
 #include "mp16/players.h"
@@ -131,6 +132,22 @@ void TestRocketTag() {
 }
 
 void TestRace() {
+  CHECK(MenuPad::Stick(MenuPad::Left) == 0x8001);
+  CHECK(MenuPad::Stick(MenuPad::Right) == 0x7fff);
+  CHECK(MenuPad::Stick(MenuPad::Accelerate | MenuPad::Left | (8192u << 16)) == 0xe000);
+  CHECK(MenuPad::Stick(MenuPad::Brake | MenuPad::Right | (8192u << 16)) == 0x2000);
+  Car car;
+  car.position = {5, 0, 5};
+  CHECK(!GateBearing(car, {5, 0, 10}));
+  car.basis[2] = {0, 0, 1};
+  CHECK(GateBearing(car, {5, 1, 10}) == 0.f);
+  CHECK(*GateBearing(car, {10, 1, 5}) > 1.57f);
+  CHECK(*GateBearing(car, {0, 0, 5}) < -1.57f);
+  car.basis[2] = {1, 0, 0};
+  CHECK(*GateBearing(car, {10, 0, 10}) < 0.f);
+  CHECK(!GateBearing(car, {5, 3, 5}));
+  car.wreck = true;
+  CHECK(!GateBearing(car, {10, 0, 10}));
   Course route{true, {{10,20,30}, {60,20,30}}};
   RaceState16 race;
   std::array<Pose, kSeats> players{};
