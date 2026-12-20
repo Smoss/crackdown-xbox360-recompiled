@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <optional>
-#include "lockstep16/engine.h"
+#include "mp16/campaign.h"
 
 namespace crackdown::mp16 {
 // The directory owns membership. Only the host can freeze it and the
@@ -28,8 +28,10 @@ class Lobby {
     if (is_ready) ready |= Bit(local_);
     else ready &= ~Bit(local_);
   }
-  bool Launch(uint32_t epoch, uint32_t seed) {
-    if (local_ != 1 || locked_ || ready != settings.mask) return false;
+  const CampaignWorld& campaign() const { return campaign_; }
+  bool Launch(uint32_t epoch, uint32_t seed, CampaignWorld world = {}) {
+    if (local_ != 1 || locked_ || ready != settings.mask || !world.Valid()) return false;
+    campaign_ = std::move(world);
     settings.epoch = epoch;
     settings.seed = seed;
     locked_ = settings.Valid();
@@ -47,7 +49,7 @@ class Lobby {
   Bytes Announcement() const {
     if (local_ == 1) {
       if (locked_) {
-        auto b = settings.Encode();
+        auto b = settings.HasSkills() ? settings.Encode() : Opening();
         b.push_back(CanRun());
         return b;
       }
@@ -60,6 +62,7 @@ class Lobby {
     if (locked_) {
       auto b = settings.Encode();
       if (!settings.HasSkills() && (loaded & Bit(local_))) {
+        b = Opening();
         b[0] = 5;
         const auto& row = collected_[local_ - 1].data;
         b.insert(b.end(), row.begin(), row.end());
@@ -82,7 +85,7 @@ class Lobby {
         return true;
       }
       if (b[0] == 5 && !settings.HasSkills()) {
-        const auto launch = settings.Encode();
+        const auto launch = Opening();
         if (b.size() != launch.size() + AgentSkills::bytes ||
             !std::equal(launch.begin() + 1, launch.end(), b.begin() + 1)) return false;
         AgentSkills row;
@@ -109,9 +112,19 @@ class Lobby {
       for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
       return true;
     }
-    if (b[0] != 2 || b.back() > 1 || !(ready & Bit(local_))) return false;
+    if ((b[0] != 2 && b[0] != 6) || b.back() > 1 || !(ready & Bit(local_))) return false;
     const bool run = b.back() != 0;
     b.pop_back();
+    const bool opening = !b.empty() && b[0] == 6;
+    CampaignWorld received;
+    if (opening) {
+      constexpr size_t header = 14 + kSeats;
+      if (run || b.size() < header || b.size() > header + CampaignWorld::max_bytes) return false;
+      received.records.assign(b.begin() + header, b.end());
+      if (!received.Valid() || (locked_ && received != campaign_)) return false;
+      b.resize(header);
+      b[0] = 2;
+    }
     auto start = Start::Decode(b);
     if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1])
       return false;
@@ -121,7 +134,10 @@ class Lobby {
       Start expected = settings;
       if (!expected.HasSkills()) expected.skills = start->skills;
       if (*start != expected) return false;
-    } else if (run || (locked_ && settings != *start)) return false;
+    } else {
+      if (!opening || (locked_ && settings != *start)) return false;
+      campaign_ = std::move(received);
+    }
     settings = *start;
     ready = settings.mask;
     locked_ = true;
@@ -130,6 +146,16 @@ class Lobby {
   }
 
  private:
+  // Only the initial launch and its skill reply carry the world. The
+  // final sixteen-profile packet remains below the datagram limit.
+  Bytes Opening() const {
+    static_assert(14 + kSeats + CampaignWorld::max_bytes + AgentSkills::bytes <= 1400);
+    auto packet = settings.Encode();
+    packet[0] = 6;
+    packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
+    return packet;
+  }
+  CampaignWorld campaign_;
   void AcceptSkills(int seat, const AgentSkills& skills) {
     collected_[seat - 1] = skills;
     loaded |= Bit(seat);

@@ -321,8 +321,8 @@ the MP16 representation. Event handlers, temporary modifiers and
 guest pointers are excluded.
 
 The host locks seats and presets before XUI opens the campaign. Each
-game suspends at the first ready campaign frame, reads the original
-agent and submits only its own row. The host publishes the complete
+game suspends at the first ready campaign frame and submits only
+its own row, from the staged save or the new agent. The host publishes the complete
 start packet after all rows arrive and waits for every guest to echo
 it before advancing. The largest start packet is 846 bytes before
 the acknowledgement byte. All peers need the new handshake.
@@ -371,15 +371,15 @@ Logs 453–456 used four temporary copies of the same host campaign,
 each with the complete type 3 record from that seat's prior save.
 All nine starting vehicles matched. Only the first agent differed.
 TU6 applies the loaded skills to the campaign agent before the HUD
-appears. The hook at 825AD778 stages those values for the lobby and
-restores the initial skills before TU6 derives the character stats.
+appears. The initial hook at 825AD778 staged those values for the lobby and
+restored the initial skills before TU6 derived the character stats.
 Fresh games without a record use the original agent at the HUD.
 
 Logs 457–460 passed all 60 checksums and 12 paths with that change.
 The normal damage log suppressed different hits on each machine.
 Scripted runs now use a separate budget for the exact hit comparison.
-These tests supply matching world data locally. Automatic transfer
-of a host's world to a guest with a different campaign is still open.
+These tests supplied matching world data locally. The next tests
+isolate which records the lobby needs to transfer.
 
 TU6's guest save branch in 825B8E28 copies the initial group of
 campaign records but drops later records including types 13 and 14.
@@ -397,3 +397,51 @@ route. A separate test substitutes a changed skill record and checks
 that every other byte survives. The region check uses the previous
 health sample and respawn tick to cover both the early respawn at
 781 in logs 441–444 and the later one at 1128 here.
+
+### Host campaign transfer
+
+In logs 465–468 the host loaded its original campaign. Guest 2 had
+all six world records, guest 3 had only the first three and guest 4
+only the last three. Guests 2 and 3 matched all 60 host checksums.
+Guest 4 matched none. These were diagnostic copies in separate test
+directories, made before the lobby could distribute the records.
+
+The host now reads the selected TU6 campaign at launch and sends only
+records 4, 5, 6, 15, 19 and 8 in native order. This is the group
+retained by the stock guest save loop. Type 6 lobby packets carry
+the initial settings and up to 714 bytes of records. Each guest echoes
+them with its skill row. The host rejects a different reply. The final
+skill manifest uses a separate packet. All peers need the new protocol.
+
+At 823C97D0 the game constructs the campaign controller and runs two
+load passes. The MP16 hook temporarily supplies the host world followed
+by the local personal records. It restores the original member buffer
+before returning. The shared copy never becomes the source file for
+the guest's next autosave. Unsupported layouts reject launch.
+
+Logs 469–472 repeated the failed reload in 445–448 from the same
+independent saves. Each guest combined 682 bytes from the host with
+its own 5,450 bytes. All 60 checksums, 12 physical paths, 13 docks
+vehicles, 148 NPC hits and the respawn at 1128 matched. All four
+skill profiles passed the level and XP checks. All three guest
+autosaves retained their original non-skill bytes. Add `--campaign`
+to the parity checker to require distinct local and loaded sizes
+on at least one guest, alongside the usual world checksum checks.
+
+Logs 473–476 mixed new and returning players. The two returning
+players agreed with each other but differed from both new players
+on the campaign agent. Logs 478–481 split the guest records into
+three groups. Only the game loading type 3 differed. TU6 refreshes
+character stats at 82567928 even if the level values are reset.
+The load hook at 823C97D0 now validates and removes the skill record
+from the temporary buffer, stages it for the lobby and leaves the
+original member and save intact. The earlier 825AD778 hook is gone.
+
+Logs 482–485 passed 60 seconds with a fresh host, two returning
+guests and one new guest. All checksums and 12 paths matched, with
+12 docks vehicles, four hits and respawn at 781. The two existing
+guest saves were byte-identical after autosave. Logs 486–489 on
+the same build repeated the saved host test, including the three
+guest baseline comparisons, 148 hits and respawn at 1128. These
+campaigns cover initial progression. Late-game boss flags, weapon
+unlocks and supply point changes still need dedicated live tests.

@@ -358,6 +358,71 @@ void TestSkillsManifest() {
   }
 }
 
+CampaignWorld TestWorldRecords() {
+  CampaignWorld world;
+  constexpr size_t lengths[]{2, 150, 8, 399, 2, 1};
+  for (size_t i = 0; i < world.types.size(); ++i) {
+    auto pos = world.records.size();
+    world.records.resize(pos + kRecordHeader + lengths[i]);
+    auto header = world.records.data() + pos;
+    crackdown::StoreBE32(header, 0, 0x4352414B);
+    crackdown::StoreBE32(header, 4, 6);
+    crackdown::StoreBE32(header, 8, world.types[i]);
+    crackdown::StoreBE32(header, 16, uint32_t(lengths[i]));
+  }
+  world.records[15] = world.records[20] = 1;
+  CHECK(world.Valid() && world.records.size() == 682);
+  return world;
+}
+
+void TestCampaignWorld() {
+  auto world = TestWorldRecords();
+  const auto empty = CampaignWorld{}.ForGuest({});
+  CHECK(empty && empty->size() == kRecordHeader);
+  const auto fresh = world.ForGuest({});
+  CHECK(fresh && CampaignWorld::Read(*fresh) == world);
+  CHECK(CampaignWorld{}.ForGuest(*fresh) == empty);
+  Bytes local(kRecordHeader + AgentSkills::bytes);
+  crackdown::StoreBE32(local.data(), 0, 0x4352414B);
+  crackdown::StoreBE32(local.data(), 4, 6);
+  crackdown::StoreBE32(local.data(), 8, 3);
+  crackdown::StoreBE32(local.data(), 16, AgentSkills::bytes);
+  auto skills = TestSkills(3);
+  std::copy(skills.data.begin(), skills.data.end(), local.begin() + kRecordHeader);
+  for (auto b : skills.data) local[15] ^= b;
+  local.insert(local.end(), empty->begin(), empty->end());
+  CHECK(CampaignWorld::Read(local) == CampaignWorld{});
+  const auto mixed = world.ForGuest(local);
+  CHECK(mixed && CampaignWorld::Read(*mixed) == world);
+  auto staged = *mixed;
+  std::optional<AgentSkills> saved;
+  CHECK(StageSkills(staged, saved) && saved == skills && staged == *fresh);
+  CHECK(StageSkills(staged, saved) && !saved && staged == *fresh);
+  auto damaged = local;
+  damaged[15] ^= 1;
+  CHECK(!StageSkills(damaged, saved) && !saved && damaged[20] == skills.data[0]);
+  damaged.pop_back();
+  CHECK(!StageSkills(damaged, saved) && !saved);
+  CHECK(CampaignWorld{}.ForGuest(*mixed) == local);
+  auto different = world;
+  different.records[15] = different.records[20] = 0;
+  CHECK(different.ForGuest(*mixed) == different.ForGuest(local));
+  for (size_t n = 0; n < mixed->size(); ++n)
+    CHECK(!CampaignWorld::Read(std::span(*mixed).first(n)));
+  for (size_t i = 0; i < world.records.size(); ++i) {
+    auto corrupt = world;
+    corrupt.records[i] ^= 1;
+    CHECK(!corrupt.Valid());
+  }
+  CHECK(!CampaignWorld::ValidRecord(19, Bytes{0, 1}));
+  CHECK(!CampaignWorld::ValidRecord(19, Bytes{0, 17}));
+  CHECK(CampaignWorld::ValidRecord(19, Bytes{0, 1, 0, 4}));
+  CHECK(!CampaignWorld::ValidRecord(3, skills.data));
+  Bytes bosses(399);
+  bosses[378] = 2;
+  CHECK(!CampaignWorld::ValidRecord(15, bosses));
+}
+
 void TestLobby() {
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);
@@ -372,15 +437,26 @@ void TestLobby() {
   CHECK(host.Receive(4, four.Announcement()));
   CHECK(two.Receive(1, host.Announcement()) && two.settings.presets[3] == 6);
   CHECK(!four.Launch(1, 2));
-  CHECK(host.Launch(1, 2));
+  auto world = TestWorldRecords();
+  CHECK(host.Launch(1, 2, world));
   host.MarkLoaded(TestSkills(1));
   CHECK(!host.CanRun());
   for (Lobby* p : {&two, &four}) {
+    auto invalid = host.Announcement();
+    invalid[30 + 20] ^= 1;
+    CHECK(!p->Receive(1, invalid) && !p->locked());
     CHECK(p->Receive(1, host.Announcement()));
+    CHECK(p->campaign() == world);
+    invalid[30 + 15] ^= 1;
+    CHECK(!p->Receive(1, invalid) && p->campaign() == world);
     p->MarkLoaded(TestSkills(p == &two ? 2 : 4));
     CHECK(!p->CanRun());
   }
   auto stale = two.Announcement();
+  auto wrong_world = stale;
+  wrong_world[30 + 20] ^= 1;
+  wrong_world[30 + 15] ^= 1;
+  CHECK(!host.Receive(2, wrong_world));
   stale[4] ^= 1;
   CHECK(!host.Receive(2, stale));
   CHECK(host.Receive(2, two.Announcement()));
@@ -588,6 +664,7 @@ int main() {
   TestLobby();
   TestSkillsManifest();
   TestGuestSave();
+  TestCampaignWorld();
   TestPoseFeed();
   HighestSlot();
   WorldChecks();

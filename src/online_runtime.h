@@ -33,6 +33,7 @@ void PumpOnlineService();
 // Online play is on and the service is configured and not stopped: only then may the game's hooks use Online().
 bool OnlineRunning();
 bool Mp16Enabled();
+std::filesystem::path Mp16CampaignPath();
 bool Mp16StreamingTest();
 char Mp16AutoRoom();
 bool Mp16StreetTest();

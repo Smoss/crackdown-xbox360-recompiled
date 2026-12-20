@@ -467,6 +467,34 @@ def check_regions(paths, end, street, docks):
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
 
 
+def check_campaign(paths, runs):
+    world = None
+    changed = False
+    reference = None
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        announcements = re.findall(r"host campaign slot=(\d+) bytes=(\d+)", log)
+        loads = re.findall(r"campaign load local=(\d+) world=(\d+) combined=(\d+)", log)
+        if len(loads) != 1 or "campaign member unavailable" in log:
+            raise ValueError(f"{path}: missing or failed campaign load")
+        local, size, combined = map(int, loads[0])
+        if announcements != [(str(slot), str(size))] or size > 714:
+            raise ValueError(f"{path}: inconsistent campaign announcement")
+        if world is not None and world != size:
+            raise ValueError(f"{path}: different host campaign size")
+        world = size
+        if slot > 1 and combined != (local or 20):
+            changed = True
+        samples = re.findall(r"skill sample frame=(\d+) seat=(\d+) valid=true base=(\d+) level=(\d+) xp=(\S+)", log)
+        if reference is None:
+            reference = samples
+        if not samples or samples != reference:
+            raise ValueError(f"{path}: personal levels or XP differ between campaign peers")
+    if not changed:
+        raise ValueError("expected a guest with a different world record set")
+    print(f"All peers loaded {world} host campaign bytes with differing local saves.")
+
+
 def check_skill_save(path, log, seat, baselines):
     settings = re.search(r"Player settings: (.*)", log)
     if not settings:
@@ -716,6 +744,7 @@ def main():
     parser.add_argument("--population", action="store_true", help="compare live NPC counts at the docks")
     parser.add_argument("--gang-timers", action="store_true", help="verify live TU6 gang update timing")
     parser.add_argument("--skills", action="store_true", help="compare each submitted skill profile with all creations")
+    parser.add_argument("--campaign", action="store_true", help="require a host world exchange with differing saves")
     parser.add_argument("--distinct-skills", action="store_true", help="verify SkillTest levels and progress")
     parser.add_argument("--skill-saves", action="store_true", help="also read isolated SkillTest campaign saves")
     parser.add_argument("--guest-baselines", nargs=3, metavar=("B", "C", "D"),
@@ -780,6 +809,8 @@ def main():
         check_water_entry(args.logs)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
+    if args.campaign:
+        check_campaign(args.logs, runs)
     if args.guest_baselines:
         args.skill_saves = True
     if args.skill_saves:

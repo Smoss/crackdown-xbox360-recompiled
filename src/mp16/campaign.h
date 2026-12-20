@@ -8,10 +8,107 @@ namespace crackdown::mp16 {
 constexpr size_t kCampaignLimit = 0x19000;
 constexpr size_t kRecordHeader = 20;
 
+// TU6's guest-save switch at 825B90F4 keeps these six world records
+// ahead of the personal records. No agent records are sent to peers.
+struct CampaignWorld {
+  Bytes records;
+  bool operator==(const CampaignWorld&) const = default;
+  static constexpr size_t max_bytes = 714;
+  static constexpr std::array<unsigned, 6> types{4, 5, 6, 15, 19, 8};
+
+  static bool ValidRecord(unsigned type, std::span<const uint8_t> value) {
+    switch (type) {
+      case 4: return value.size() == 2 && value[0] <= 1 && value[1] <= 1;
+      case 5: return value.size() == 150;
+      case 6: return value.size() == 8;
+      case 15:
+        // 826E65A8 reads 21 pairs of flags with two 64-bit values
+        // per boss, followed by one more flag per boss in TU6.
+        if (value.size() != 399) return false;
+        for (size_t i = 0; i < 21; ++i)
+          if (value[18*i] > 1 || value[18*i+1] > 1 || value[378+i] > 1) return false;
+        return true;
+      case 19: // 82469AB8 reads at most sixteen big-endian shorts.
+        return value.size() >= 2 && !value[0] && value[1] <= 16 && value.size() == 2u + 2u*value[1];
+      case 8: return value.size() == 1 && value[0] <= 1;
+      default: return false;
+    }
+  }
+
+  // Accept an empty world for a new campaign. A nonempty packet has
+  // exactly one of each supported record, in native writer order.
+  bool Valid() const {
+    if (records.empty()) return true;
+    if (records.size() > max_bytes) return false;
+    size_t pos = 0;
+    for (const auto type : types) {
+      if (records.size() - pos < kRecordHeader) return false;
+      const auto p = records.data() + pos;
+      const auto size = LoadBE32(p, 16);
+      pos += kRecordHeader;
+      if (LoadBE32(p, 0) != 0x4352414B || LoadBE32(p, 4) != 6 || LoadBE32(p, 8) != type ||
+          size > records.size() - pos) return false;
+      const auto value = std::span(records).subspan(pos, size);
+      if (!ValidRecord(type, value)) return false;
+      uint32_t check = 0;
+      for (auto b : value) check ^= b;
+      if (check != LoadBE32(p, 12)) return false;
+      pos += size;
+    }
+    return pos == records.size();
+  }
+
+  // Extract only world data from a local save. The same walk lets a
+  // guest replace the prefix without assuming a fixed offset to skills.
+  static std::optional<CampaignWorld> Read(std::span<const uint8_t> save) {
+    if (save.size() > kCampaignLimit) return {};
+    CampaignWorld world;
+    bool personal = false;
+    for (size_t pos = 0; pos + kRecordHeader <= save.size();) {
+      const auto p = save.data() + pos;
+      const auto type = LoadBE32(p, 8), size = LoadBE32(p, 16);
+      if (LoadBE32(p, 0) != 0x4352414B || LoadBE32(p, 4) != 6 ||
+          size > save.size() - pos - kRecordHeader) return {};
+      pos += kRecordHeader + size;
+      if (type == 1) {
+        if (size || pos != save.size() || !world.Valid()) return {};
+        return world;
+      }
+      if (std::find(types.begin(), types.end(), type) == types.end()) personal = true;
+      else {
+        if (personal || pos > max_bytes) return {};
+        world.records.insert(world.records.end(), p, p + kRecordHeader + size);
+      }
+    }
+    return {};
+  }
+
+  std::optional<Bytes> ForGuest(std::span<const uint8_t> local) const {
+    if (!Valid()) return {};
+    Bytes result = records;
+    if (local.empty()) {
+      const auto end = result.size();
+      result.resize(end + kRecordHeader);
+      StoreBE32(result.data() + end, 0, 0x4352414B);
+      StoreBE32(result.data() + end, 4, 6);
+      StoreBE32(result.data() + end, 8, 1);
+    } else {
+      const auto prior = Read(local);
+      if (!prior) return {};
+      local = local.subspan(prior->records.size());
+      if (local.size() > kCampaignLimit - result.size()) return {};
+      result.insert(result.end(), local.begin(), local.end());
+    }
+    return result;
+  }
+};
+
 // The old container includes the end record. The new writer is sampled
 // just before it appends that record. Keep the title-generated checksum
 // and version with the skill payload. No other chunk belongs to this edit.
-inline std::optional<size_t> SkillRecord(std::span<const uint8_t> data, bool complete) {
+inline std::optional<size_t> SkillRecord(std::span<const uint8_t> data, bool complete,
+                                         bool* missing = nullptr) {
+  if (missing) *missing = false;
   if (data.size() > kCampaignLimit) return {};
   std::optional<size_t> found;
   for (size_t pos = 0; pos < data.size();) {
@@ -22,6 +119,7 @@ inline std::optional<size_t> SkillRecord(std::span<const uint8_t> data, bool com
     if (length > data.size() - pos - kRecordHeader) return {};
     if (type == 1) {
       if (!complete || length || pos + kRecordHeader != data.size()) return {};
+      if (missing) *missing = !found;
       return found;
     }
     if (type == 3) {
@@ -31,6 +129,26 @@ inline std::optional<size_t> SkillRecord(std::span<const uint8_t> data, bool com
     pos += kRecordHeader + length;
   }
   return complete ? std::nullopt : found;
+}
+
+// Reading a type 3 record triggers a second stat refresh (82567928)
+// even when it holds the defaults. Stage it outside both native load
+// passes so new agents and returning agents run identical initialization.
+inline bool StageSkills(Bytes& campaign, std::optional<AgentSkills>& saved) {
+  saved.reset();
+  bool missing = false;
+  const auto offset = SkillRecord(campaign, true, &missing);
+  if (!offset) return missing;
+  const auto record = campaign.data() + *offset;
+  AgentSkills profile;
+  std::copy_n(record + kRecordHeader, AgentSkills::bytes, profile.data.begin());
+  uint32_t check = 0;
+  for (auto b : profile.data) check ^= b;
+  if (!profile.Valid() || check != LoadBE32(record, 12)) return false;
+  saved = profile;
+  auto start = campaign.begin() + *offset;
+  campaign.erase(start, start + kRecordHeader + AgentSkills::bytes);
+  return true;
 }
 
 inline bool UpdateGuestSkills(Bytes& campaign, std::span<const uint8_t> pending) {

@@ -264,6 +264,7 @@ std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
 std::optional<AgentSkills> loaded_skills;
 std::optional<AgentSkills> saved_skills;
+std::optional<CampaignWorld> session_campaign;
 struct GuestSave {
   uint32_t writer = 0;
   Bytes prior;
@@ -294,7 +295,15 @@ void ApplySkills(PPCContext& ctx, uint8_t* base, uint32_t controller, int slot, 
 
 std::optional<AgentSkills> LoadedSkills() {
   std::lock_guard lock(mutex);
+  if (campaign_error) return {};
   return loaded_skills;
+}
+
+void PrepareCampaign(const CampaignWorld& campaign, int slot) {
+  std::lock_guard lock(mutex);
+  session_campaign = campaign;
+  campaign_error = false;
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "host campaign slot={} bytes={}", slot, campaign.records.size());
 }
 
 void ConfigureSpawn(const Start& settings, int slot) {
@@ -319,6 +328,8 @@ void SetInputSession(uint32_t next, int seat) {
     hud_frames = 0;
     loaded_skills.reset();
     saved_skills.reset();
+    session_campaign.reset();
+    campaign_error = false;
     launch_skills = {};
     planned.reset();
   }
@@ -1613,6 +1624,65 @@ void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestF
   original(ctx, base);
 }
 
+void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::launching) return original(ctx, base);
+  std::optional<mp16::CampaignWorld> world;
+  {
+    std::lock_guard lock(mp16::mutex);
+    world = mp16::session_campaign;
+  }
+  if (!world) return original(ctx, base);
+  auto fail = [&] {
+    mp16::campaign_error = true;
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "campaign member unavailable or unsupported");
+    original(ctx, base);
+  };
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto network = guest::Load32(base, kTu6Network);
+  if (!guest::Plausible(network)) return fail();
+  const auto member = mem.Load32(network + 1048).value_or(0);
+  if (!guest::Plausible(member) || !mem.Writable(member + 413, 11)) return fail();
+  const auto ready = guest::Load8(base, member + 413);
+  const auto data = guest::Load32(base, member + 416);
+  const auto size = guest::Load32(base, member + 420);
+  std::span<const uint8_t> local;
+  if (ready) {
+    if (!size || size > mp16::kCampaignLimit || !guest::Plausible(data) || !mem.Readable(data, size))
+      return fail();
+    local = {base + data, size};
+  }
+  auto campaign = world->ForGuest(local);
+  if (!campaign) return fail();
+  const auto combined = campaign->size();
+  std::optional<mp16::AgentSkills> saved;
+  if (!mp16::StageSkills(*campaign, saved)) return fail();
+  {
+    std::lock_guard lock(mp16::mutex);
+    if (mp16::launching) mp16::saved_skills = saved;
+  }
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "campaign load local={} world={} combined={} staged={}",
+                         local.size(), world->records.size(), combined, saved.has_value());
+  if ((!ready && world->records.empty()) || std::ranges::equal(local, *campaign))
+    return original(ctx, base);
+
+  // 823C99A4 and 823C9A44 read the same member. Borrow the buffer only
+  // for those two synchronous passes, leaving the saved copy untouched.
+  auto* runtime = REX_RUNTIME();
+  if (!runtime) return fail();
+  auto& heap = runtime->GetGuestHeap();
+  const auto scratch = heap.SystemHeapAlloc(uint32_t(campaign->size()));
+  if (!scratch) return fail();
+  std::memcpy(base + scratch, campaign->data(), campaign->size());
+  guest::Store32(base, member + 416, scratch);
+  guest::Store32(base, member + 420, uint32_t(campaign->size()));
+  guest::Store8(base, member + 413, 1);
+  original(ctx, base);
+  guest::Store8(base, member + 413, ready);
+  guest::Store32(base, member + 416, data);
+  guest::Store32(base, member + 420, size);
+  heap.SystemHeapFree(scratch);
+}
+
 void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   // During a guest save, TU6 opens the existing local container and
   // copies only the first group of world records into the new writer.
@@ -1656,23 +1726,6 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
     }
   }
   original(ctx, base);
-}
-
-void crackdown::hooks::Mp16LoadSkills(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!mp16::launching || uint32_t(ctx.lr) != 0x82567970) return original(ctx, base);
-  auto* skills = base + ctx.r3.u32;
-  const auto initial = mp16::AgentSkills::Read(skills);
-  original(ctx, base);
-  const auto profile = mp16::AgentSkills::Read(skills);
-  std::lock_guard lock(mp16::mutex);
-  if (!mp16::launching || !mp16::planned || !profile.Valid() || !initial.Valid()) return;
-  // The next virtual call derives stats for the campaign character.
-  // Keep its initial values until we know the host's row. TU6's reader
-  // only assigns fields here, so no level-change events are appropriate.
-  mp16::saved_skills = profile;
-  initial.Apply(skills, [&](int i, uint8_t level) { skills[17 + i] = level; });
-  CRACKDOWN_ONLINE_EVENT("[MP16]", "staged skills slot={} initial={} saved={}",
-      mp16::planned->slot, initial.data[2], profile.data[2]);
 }
 
 void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunction original) {

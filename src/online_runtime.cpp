@@ -30,6 +30,7 @@
 #include "online_setting.h"
 #include "player_match.h"
 #include "service_endpoints.h"
+#include "save_compat.h"
 #include "settings.h"
 
 namespace crackdown {
@@ -270,6 +271,10 @@ bool Mp16StreamingTest() {
 }
 
 bool Mp16Enabled() { return g_mp16.load(); }
+std::filesystem::path Mp16CampaignPath() {
+  std::lock_guard lock(g_mutex);
+  return CampaignSavePath(g_user_dir);
+}
 
 bool OnlineRunning() {
   if (!Settings().online_enabled.Get()) return false;

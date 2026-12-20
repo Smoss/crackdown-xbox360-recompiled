@@ -4,6 +4,7 @@
 #include <bit>
 #include <string>
 #include <cstdio>
+#include <fstream>
 #include "mp16/slot_color.h"
 
 #include "main_menu_quit.h"
@@ -33,6 +34,7 @@ struct Session {
   double launch_time = 0;
   double confirm_at = 0;
   int launch_attempts = 0;
+  bool unreadable_campaign = false;
   uint16_t requested = 0;
   PoseFeed feed;
   uint16_t ready_before = 0;
@@ -70,9 +72,10 @@ struct Session {
       }
       if (lobby.locked()) {
         if (!launch_time) {
-          launching = true;
           launch_time = now;
           ConfigureSpawn(lobby.settings, slot);
+          PrepareCampaign(lobby.campaign(), slot);
+          launching = true;
         }
         // XUI may still be opening the Campaign tile when the roster
         // freezes. Retry once only if the main menu is still active.
@@ -221,9 +224,24 @@ void DrawPeers(const online::Party& party, int slot) {
   }
 }
 
+std::optional<CampaignWorld> HostCampaign() {
+  const auto path = Mp16CampaignPath();
+  std::error_code ec;
+  if (!std::filesystem::exists(path, ec) && !ec) return CampaignWorld{};
+  const auto size = std::filesystem::file_size(path, ec);
+  if (ec || !size || size > kCampaignLimit) return {};
+  std::ifstream file(path, std::ios::binary);
+  Bytes bytes(size);
+  if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) || file.peek() != EOF) return {};
+  return CampaignWorld::Read(bytes);
+}
+
 void Launch(Session& state, int slots) {
   const auto tag = SessionTag(state.match);
-  if (state.lobby.Launch(tag, tag ^ 0x167ac45u)) {
+  auto campaign = HostCampaign();
+  state.unreadable_campaign = !campaign;
+  if (!campaign) return;
+  if (state.lobby.Launch(tag, tag ^ 0x167ac45u, std::move(*campaign))) {
     online::SessionOptions locked;
     locked.privacy = online::kPrivacyPrivate;
     Online().HostPlayerMatch({}, slots, locked);
@@ -335,6 +353,8 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     }
     ImGui::PopID();
   }
+  if (state.unreadable_campaign || campaign_error)
+    ImGui::TextUnformatted("Unable to load TU6 campaign records. Leave the room and check your save.");
   if (!lobby.locked() && Bit(state.slot)) {
     int preset = settings.presets[state.slot - 1] + 1;
     bool ready = (lobby.ready & Bit(state.slot)) != 0;

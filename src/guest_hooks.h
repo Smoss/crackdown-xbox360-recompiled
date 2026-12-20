@@ -73,7 +73,7 @@ void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16NearestAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16IndexedAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
-void Mp16LoadSkills(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16LoadWorld(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16ReadCampaign(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16FinishCampaign(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16SaveSkills(PPCContext&, uint8_t*, GuestFunction original);
