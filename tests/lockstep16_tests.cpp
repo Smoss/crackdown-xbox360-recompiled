@@ -131,6 +131,28 @@ void TestRocketTag() {
   }
 }
 
+void TestKeys() {
+  Pad pad{};
+  pad[kRoomSave] = 2;
+  MenuPad::ApplyKeys(pad, 32 | 32768 | 2 | 4);
+  MenuPad::ApplyKeys(pad, 0);
+  CHECK(pad[59] && pad[74] && pad[75] && pad[77]);
+  CHECK(!pad[73] && !pad[76] && pad[kRoomSave] == 2);
+  MenuPad::ApplyKeys(pad, 1 | 8);
+  CHECK(pad[73] && pad[76]);
+  for (int seats : {4, 6}) {
+    int index = 0;
+    std::vector<int> used;
+    for (unsigned tick = 120; tick <= 480; tick += 15) {
+      auto buttons = MenuPad::KeysSmokeButtons(tick, seats, seats);
+      CHECK(!MenuPad::KeysSmokeButtons(tick + 4, seats, seats));
+      if (buttons == 2) ++index;
+      if (buttons == 32768) used.push_back(index);
+    }
+    CHECK((used == std::vector<int>{1, 13, 20}));
+  }
+}
+
 void TestRace() {
   CHECK(MenuPad::Stick(MenuPad::Left) == 0x8001);
   CHECK(MenuPad::Stick(MenuPad::Right) == 0x7fff);
@@ -1510,6 +1532,7 @@ int main() {
   TestCombat();
   TestAiTrackerOwner();
   TestRocketTag();
+  TestKeys();
   TestRace();
   TestWaveDistance();
   TestPlayerPerception();

@@ -115,6 +115,7 @@ struct Session {
   bool leaving = false;
   RoomSave shutdown;
   void SaveAndLeave() {
+    if (Mp16KeysTest()) return Leave();
     leave_started = OnlineNowSeconds();
     if (slot == 1 && !shutdown.active) shutdown.requested = true;
     else leave_save = LeaveSave::Requested;
@@ -467,6 +468,11 @@ struct Session {
       if (!game_input) pad[0] = uint8_t(ImGui::IsKeyDown(ImGuiKey_W) | (ImGui::IsKeyDown(ImGuiKey_A) << 1) |
                        (ImGui::IsKeyDown(ImGuiKey_S) << 2) | (ImGui::IsKeyDown(ImGuiKey_D) << 3) |
                        (ImGui::IsKeyDown(ImGuiKey_Space) << 4));
+      if (Mp16KeysTest()) {
+        MenuPad::ApplyKeys(pad, menu_pad.Buttons());
+        if (Mp16KeysSmoke())
+          MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats()));
+      }
       if (missing) pad = {};
       if (awaiting_respawn && !missing) {
         pad[kRespawnChoice] = respawn_choice;
@@ -481,6 +487,7 @@ struct Session {
           if (f->tick == 360) menu_pad.Press(0x5803, 32768);
           if (!Mp16RoadTest() && f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
         }
+        if (Mp16KeysSmoke() && slot == 2 && f->tick == 180) menu_pad.Move(MenuPad::Forward, 1200);
         if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {
           menu_pad.Move(MenuPad::Accelerate, 150);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "guard fire input slot={} frame={}", slot, f->tick);
@@ -1126,6 +1133,11 @@ void DrawLobby() {
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) menu_pad.Press(0x5800, 4096);
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) menu_pad.Press(0x5801, 8192);
     if (ImGui::IsKeyPressed(ImGuiKey_G, false)) menu_pad.Press(0x5804, 512);
+    if (Mp16KeysTest()) {
+      if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) menu_pad.Press(0x5815, 32);
+      if (ImGui::IsKeyPressed(ImGuiKey_I, false)) menu_pad.Press(0x5810, 1);
+      if (ImGui::IsKeyPressed(ImGuiKey_K, false)) menu_pad.Press(0x5811, 2);
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_P, false)) menu_pad.Press(0x5803, 32768);
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) menu_pad.Press(0x5810, 1);
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) menu_pad.Press(0x5811, 2);
@@ -1165,7 +1177,7 @@ void DrawLobby() {
     button("Left", 0x5812, 4);
     button("Right", 0x5813, 8);
     button("Y", 0x5803, 32768);
-    button("Map", 0x5815, 32);
+    button(Mp16KeysTest() ? "Keys" : "Map", 0x5815, 32);
     if (ImGui::SmallButton("Run 2s")) menu_pad.Move(MenuPad::Forward, 2000);
     ImGui::SameLine();
     if (ImGui::SmallButton("Drive 2s")) menu_pad.Move(MenuPad::Accelerate, 2000);

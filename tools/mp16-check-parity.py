@@ -1246,6 +1246,43 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_keys(paths, runs, end):
+    """Check the TU6 KeysSmoke selections, stat effects, car and movement."""
+    seats = len(paths)
+    mask = (1 << seats) - 1
+    expected = [(3, 0), (seats, 1), (seats, 13), (seats, 20)]
+    car = None
+    for path, (slot, _, _, _) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        if "Keys load ready=1 bytes=10453 version=4" not in log:
+            raise ValueError(f"{path}: missing stock Keys save")
+        actions = [(int(s), int(i)) for s, i in re.findall(r"Keys activate slot=(\d+) index=(\d+)", log)]
+        if actions[:4] != expected:
+            raise ValueError(f"{path}: unexpected Keys actions {actions[:4]}")
+        samples = {int(t): tuple(map(int, state)) for t, local, *state in re.findall(
+            r"Keys tick=(\d+) local=(\d+) valid=(\d+) open=(\d+) god=(\d+) fast=(\d+) menu_god=(\d+) menu_fast=(\d+)",
+            log) if int(local) == slot}
+        for tick in range(60, end + 1, 30):
+            if tick == 150:
+                continue  # The two toggles straddle this sample.
+            active = tick >= 180
+            last = 1 << (seats - 1) if active else 0
+            god = 4 if active else 0
+            state = (mask, last if tick <= 480 else 0, god, int(active), god, last)
+            if samples.get(tick) != state:
+                raise ValueError(f"{path}: Keys frame {tick} expected {state}, saw {samples.get(tick)}")
+        cars = re.findall(rf"\[WORLD\] local={slot} car=(\d+) type=BDEE8 spawn=(\S+) hp=700\.00", log)
+        if not cars or (car is not None and cars[0] != car):
+            raise ValueError(f"{path}: missing or inconsistent Agency Supercar")
+        car = cars[0]
+        if slot == 2:
+            poses = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in re.findall(
+                r"sector slot=2 frame=(150|300) .*? xyz=(\S+)", log)}
+            if len(poses) != 2 or math.dist(poses[150], poses[300]) < 3:
+                raise ValueError(f"{path}: no slot 2 movement")
+    print(f"Keys actions, stat settings and supercar {car} agreed. Check the barrel visually.")
+
+
 def check_road(paths, runs, end):
     """Check a single grid placement followed by continuous driving."""
     reference = None
@@ -1451,6 +1488,7 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
+    parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
     parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
@@ -1637,6 +1675,10 @@ def main():
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:
         check_mixed_routes(args.logs, runs)
+    if args.keys_smoke:
+        if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
+            parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
+        check_keys(args.logs, runs, end)
     if args.road_test:
         if slots != {1, 2, 3, 4} or args.driver or args.race_test:
             parser.error("--road-test requires four slots without staged race or wreck tests")

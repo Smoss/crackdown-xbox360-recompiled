@@ -1635,7 +1635,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
     }
     if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
-        !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
+        !Mp16KeysTest() && !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();
@@ -1950,6 +1950,28 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (Mp16KeysTest() && f.tick % 30 == 0) {
+        const auto mem = guest::CheckedMemory::ForGuestThread();
+        unsigned god = 0, menu_god = 0, menu_fast = 0, opened = 0, valid = 0;
+        for (int i = 0; i < kSeats; ++i) {
+          const auto c = roster.controllers[i], body = roster.characters[i];
+          if (!(f.mask & Bit(i + 1)) || !c || !body || !mem.Readable(c, 7496) ||
+              !mem.Readable(body, 7073)) continue;
+          valid |= Bit(i + 1);
+          const auto flags = guest::Load8(base, body + 7072);
+          if (flags & 32) god |= Bit(i + 1);
+          if (guest::Load8(base, c + 6116)) menu_god |= Bit(i + 1);
+          if (guest::Load8(base, c + 6580)) menu_fast |= Bit(i + 1);
+          if (guest::Load8(base, c + 7488)) opened |= Bit(i + 1);
+        }
+        // TU6 82570958 selects the room-wide fast skill table. Compare
+        // the local pointers here, never their allocator-specific addresses.
+        constexpr uint32_t skills = kTu6KeysSkillTable;
+        const auto table = guest::Load32(base, skills);
+        const auto fast = table && table == guest::Load32(base, skills + 8);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys tick={} local={} valid={} open={} god={} fast={} menu_god={} menu_fast={}",
+            f.tick, current_slot, valid, opened, god, int(fast), menu_god, menu_fast);
+      }
       if (current_slot == 1 && fixed_step) CaptureCheckpoint(ctx, base, f, roster);
 
       {
@@ -2450,6 +2472,31 @@ void crackdown::hooks::Mp16UnlockSupply(PPCContext& ctx, uint8_t* base, GuestFun
                          slot, bank, index+1, points.mask);
 }
 
+void crackdown::hooks::Mp16KeysActivate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (Mp16KeysTest()) {
+    const auto slot = mp16::combat.load().Slot(ctx.r4.u32);
+    const auto menu = ctx.r3.u32;
+    if (slot && guest::CheckedMemory::ForGuestThread().Readable(menu, 1452)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys activate slot={} index={}", slot, guest::Load32(base, menu + 1448));
+    }
+  }
+  original(ctx, base);
+}
+
+// Use TU6's own Free-For-All session selection and DLC save loader.
+// This test runs only in isolated loopback AutoRoom profiles.
+void crackdown::hooks::Mp16KeysLaunch(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto options = ctx.r4.u32;
+  if (!Mp16KeysTest() || !mp16::launching ||
+      !guest::Plausible(options) || !guest::CheckedMemory::ForGuestThread().Writable(options, 232))
+    return original(ctx, base);
+  const auto prior = guest::Load32(base, options + 228);
+  guest::Store32(base, options + 228, 3);
+  original(ctx, base);
+  guest::Store32(base, options + 228, prior);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys launch prior={} mode=3", prior);
+}
+
 void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   mp16::retired_campaign = false;
   if (!mp16::launching) return original(ctx, base);
@@ -2477,6 +2524,13 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
     if (!size || size > mp16::kCampaignLimit || !guest::Plausible(data) || !mem.Readable(data, size))
       return fail();
     local = {base + data, size};
+  }
+  if (Mp16KeysTest()) {
+    // Cheat Mode.sav is a stock version 4 file even in TU6. Leave
+    // conversion to the guest and never merge it into a campaign.
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys load ready={} bytes={} version={}", ready, size,
+                           local.size() >= 8 ? guest::Load32(base, data + 4) : 0);
+    return original(ctx, base);
   }
   // Loading multiple destinations can enter TU6's solo deployment
   // screen before the HUD barrier. Stage the normal Agency start for
@@ -2590,7 +2644,7 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
 }
 
 void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!mp16::retired_campaign && !Mp16ReplayTest() && !mp16::catching_up) return original(ctx, base);
+  if (!Mp16KeysTest() && !mp16::retired_campaign && !Mp16ReplayTest() && !mp16::catching_up) return original(ctx, base);
   // The party has gone away but TU6 can keep the campaign loaded.
   // Its second controller no longer represents the departing agent.
   // Keep the title's no-write continuation for menu actions like Quit.
@@ -2600,7 +2654,11 @@ void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunc
   const auto reason = mp16::Call(ctx, base, calls.save_reason);
   if (!guest::Plausible(reason)) return;
   guest::Store32(base, reason + 4, action);
-  CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping retired campaign save action={}", action);
+  if (Mp16KeysTest()) {
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping Keys save action={}", action);
+  } else {
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping retired campaign save action={}", action);
+  }
   calls.skip_save(ctx, base);
 }
 

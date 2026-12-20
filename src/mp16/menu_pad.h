@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lockstep16/engine.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -15,6 +16,23 @@ class MenuPad {
   static uint16_t Stick(uint32_t motion) {
     const uint16_t travel = motion >> 16 ? uint16_t(motion >> 16) : 32767;
     return motion & Left ? uint16_t(-travel) : travel;
+  }
+  // TU6 8245F728 registers Map and the five Keys menu actions.
+  static void ApplyKeys(Pad& pad, uint16_t buttons) {
+    if (buttons & 32) pad[59] = 1;
+    for (unsigned i = 0; i < 4; ++i)
+      if (buttons & (1u << i)) pad[73 + i] = 1;
+    if (buttons & 32768) pad[77] = 1;
+  }
+  // Exercise the native TU6 menu through ordinary lockstep actions.
+  static uint16_t KeysSmokeButtons(unsigned tick, int slot, int seats) {
+    if (tick < 120 || (tick - 120) % 15 >= 4) return 0;
+    const unsigned step = (tick - 120) / 15;
+    if (slot == 3) return step == 0 || step == 2 ? 32 : step == 1 ? 32768 : 0;
+    if (slot != seats || step > 24) return 0;
+    if (step == 0 || step == 24) return 32;
+    // Fast Skill Development, Agency Supercar, Explosive Barrel.
+    return step == 2 || step == 15 || step == 23 ? 32768 : 2;
   }
   void Move(uint32_t motion, int duration) {
     motion_ = motion;

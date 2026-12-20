@@ -262,6 +262,7 @@ void TestRecordMatchesTheLayout() {
   std::map<std::string, uint32_t> tu6_data = {
       {"mp16_profile_manager", crackdown::kTu6ProfileManager},
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
+      {"mp16_keys_skill_table", crackdown::kTu6KeysSkillTable},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},

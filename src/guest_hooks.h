@@ -29,6 +29,8 @@ void Mp16SpatialQuery(PPCContext&, uint8_t*, GuestFunction);
 void Mp16CrowdGrid(PPCContext&, uint8_t*, GuestFunction);
 void Mp16GridInsert(PPCContext&, uint8_t*, GuestFunction);
 void Mp16LeaderboardRows(PPCContext&, uint8_t*, GuestFunction);
+void Mp16KeysActivate(PPCContext&, uint8_t*, GuestFunction);
+void Mp16KeysLaunch(PPCContext&, uint8_t*, GuestFunction);
 void Mp16RaceGate(PPCContext&, uint8_t*, GuestFunction);
 void Mp16Blast(PPCContext&, uint8_t*, GuestFunction);
 void VehicleDamage(PPCContext&, uint8_t*, GuestFunction original);

@@ -2,7 +2,7 @@
 .SYNOPSIS
   Launch an isolated multiplayer test on loopback or an explicit MP16 WSS Worker.
   -Base selects an isolated retail profile without any update or DLC.
-  TU6 copies the installed title update and, for TagTest or RaceTest, the Free-For-All pack and its header.
+  TU6 copies the installed title update and, for TagTest, KeysTest or RaceTest, the Free-For-All pack and its header.
   Never copies the main profile, saves or online identity.
 #>
 [CmdletBinding()]
@@ -26,6 +26,8 @@ param(
     [switch]$AudioProbe,
     [switch]$RaceTest,
     [switch]$RoadTest,
+    [switch]$KeysTest,
+    [switch]$KeysSmoke,
     [switch]$TagTest,
     [switch]$GangTest,
     [switch]$EncounterTest,
@@ -52,6 +54,14 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($KeysSmoke) { $KeysTest = [switch]$true }
+if ($KeysTest -and ($Base -or $Worker -or -not $AutoRoom -or -not $StreetLevel -or
+    $DriverTest -or $TunnelTest -or $GangTest -or $EncounterTest -or $ProvokeTest -or $SwapTest -or
+    $TrafficTest -or $BubbleTest -or $BossTest -or $SupplyTest -or $SkillTest -or $WeaponTest -or
+    $OrbTest -or $HiddenOrbTest -or $FromRun -or $Run -or $TagTest -or $RaceTest -or $RoadTest -or $JoinTest -or $MultiJoinTest -or
+    $RecordTicks -or $ReplayRun -or $ReconnectTest -or $LeaveTest -or $EndRoomTest)) {
+    throw 'KeysTest requires a fresh isolated TU6 loopback AutoRoom StreetLevel session.'
+}
 if ($RoadTest) {
     $RaceTest = [switch]$true
     $DriverTest = [switch]$true
@@ -220,7 +230,7 @@ if (-not (Test-Path -LiteralPath $settings)) {
         'ui.fullscreen = false'
     ) | Set-Content -LiteralPath $settings -Encoding utf8
 }
-if ($TagTest -or $RaceTest) {
+if ($TagTest -or $RaceTest -or $KeysTest) {
     $pack = '0000000000000000\4D5307DC\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F'
     $header = '0000000000000000\4D5307DC\Headers\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F.header'
     $targetHeader = Join-Path $folder $header
@@ -266,6 +276,8 @@ $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
 $start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent

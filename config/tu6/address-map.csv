@@ -135,6 +135,7 @@ call,MP16 clear tag weapons,,82228AC0,,7D8802A6,,232,TU6 minigame equipment
 call,MP16 restore tag weapons,,82228BA8,,7D8802A6,,264,TU6 minigame equipment
 data,mp16_profile_manager,,82E79AD8,,,,,TU6 minigame equipment
 data,mp16_weapon_profile_type,,83090ACC,,,,,TU6 minigame equipment
+data,mp16_keys_skill_table,,82E7B44C,,,,,TU6 82570958 assigns active skill table from normal at +4 or fast at +8
 data,mp16_tag_launcher_name,,820B13E0,,,,,TU6 minigame equipment
 data,mp16_listener_position,82D33F48,82DC72B0,,,,,X3DAudio listener position used by wave instance setup
 site,crackdown_audio_wave_timeout_tick,8225B254,8227FFC4,396B0001,396B0001,,,same function r=1.0
@@ -411,6 +412,8 @@ fn,MP16 spatial query,82A24880,82AADA80,7D8802A6,7D8802A6,352,352,Query indexed 
 fn,MP16 crowd grid,823337E8,82368AB8,7D8802A6,7D8802A6,1456,1280,Different allocation calls. Both consume config +4 and build eight-byte links at grid +1396; ratio 0.62
 fn,MP16 grid insert,82335168,8236A368,7D8802A6,7D8802A6,112,112,Attach object to crowd grid; ratio 1.00
 fn,MP16 leaderboard rows,8242A910,8247ACA0,7D8802A6,7D8802A6,1880,1904,XL statistics result reader view at request+64 then +4; ratio 0.99
+fn,MP16 Keys activation,,8256A7A8,,7D8802A6,,344,TU6 Keys dispatch uses menu +1448 index and r4 controller
+fn,MP16 Keys launch,,82688D00,,7D8802A6,,736,TU6 session selection +228 value 3 loads Free-For-All Cheat Mode.sav via 82408108
 fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
 fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
 fn,MP16 explosion,82374E60,823B4380,7D8802A6,7D8802A6,132,132,TU6 explosion manager dispatch; ratio 1.00

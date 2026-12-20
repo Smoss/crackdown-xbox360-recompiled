@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings and a complete driven Road 9 race | Native Keys to the City menu actions and multiple simultaneous race finishers |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings a complete driven Road 9 race and isolated Keys to the City spawns and stat toggles | Multiple simultaneous race finishers, Keys damage and XP effects, and normal lobby access to Keys |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2069,3 +2069,73 @@ reversing out of a narrow lane. The first unattended repeat (1258–1261)
 cleared the alley only after several reversals. I separated the entrance
 and exit targets for the next run. A partial run does not pass
 `--road-test` even when every world sample agrees.
+
+The next unattended run (1262 to 1265) matched for 100 seconds.
+The driver got stuck behind an SUV after checkpoint 5. A full
+unattended Road 9 finish is still unverified.
+
+### 2D-2 · Keys to the City in a shared TU6 room
+
+Use `-KeysTest -StreetLevel -AutoRoom` on each isolated loopback
+instance. This loads the Free-For-All pack's stock version 4
+`Cheat Mode.sav` through the game's own TU6 loader. Deploy each
+agent to The Keep. With F8 hidden use Z to open or close the menu,
+I and K for up and down, and P to activate. The F8 local pad also
+has Keys, Up, Down and Y buttons. This mode skips campaign writes.
+Keep every instance on the same test settings.
+
+In logs 1274 to 1277 the four seats agreed for 135 seconds. Slot 3
+selected Spawn Agency Supercar. All four recorded vehicle 10,
+type BDEE8 at (1894.33, 10.89, -1817.49). Slot 2 drove it. At
+frame 2850 all four reported (1917.490, 10.891, -1787.905) and
+speed 17.404. Slot 3 then selected Spawn Explosive Barrel. Both
+the spawning player and slot 4 saw the barrel beside slot 3.
+That prop check was visual. The world checksum alone cannot
+establish that the barrel exists.
+
+For a short repeat use `-KeysSmoke -StreetLevel -AutoRoom -AutoSeats 6`
+with names a through f. Slot 3 selects God Mode, slot 2 runs, and
+the last seat selects Fast Skill Development, Agency Supercar and
+Explosive Barrel. After 20 seconds of gameplay close slot 4 and
+let the rest play another 15 seconds.
+
+In logs 1278 to 1283 all six joined room 1d168f13d032. Slot 2 moved
+9.2 m between frames 150 and 300. Each client recorded car 10
+at (1899.56, 10.89, -1820.54) and slot 6 activating the barrel
+at frame 468. Slot 6 saw both objects. The first 600 frames matched.
+Slot 4 left at frame 785 and all five survivors matched through
+frame 1110. These logs had incomplete per-player flag diagnostics.
+
+```powershell
+$logs = 1278..1283 | ForEach-Object { "build/mp16-evidence/1278/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 20 --drop 4 @logs
+```
+
+The second six-seat run (1288 to 1293) checked the native menu
+dispatches and the resulting settings. God Mode is per character.
+Fast Skill Development changes the shared table selected by TU6
+function 82570958. Its check compares the active and fast tables
+inside each process. It does not compare pointers across games.
+
+All six games agreed through frame 600 on God Mode for slot 3,
+the shared fast table selected by slot 6, and the same Supercar.
+The host and slot 6 saw the barrel next to the car. Slot 4 left
+at frame 703. Five survivors matched through frame 1020 and retained
+both settings at frame 1050. Actual XP awards and immunity under
+fire were outside this smoke test.
+
+```powershell
+$logs = 1288..1293 | ForEach-Object { "build/mp16-evidence/1288/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 20 --keys-smoke --drop 4 @logs
+```
+
+The four-seat repeat (1294 to 1297) passed the same check for
+42 seconds, with slot 4 using the menu and the host driving the
+resulting car. All four observed car 10 at (1912.207, 10.891,
+-1796.238), speed 10.319 and 697.62 HP at frame 1200. Slot 4
+still saw the barrel after the host drove away.
+
+```powershell
+$logs = 1294..1297 | ForEach-Object { "build/mp16-evidence/1294/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 42 --keys-smoke @logs
+```
