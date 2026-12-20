@@ -178,13 +178,37 @@ inline bool StageSkills(Bytes& campaign, std::optional<AgentSkills>& saved) {
   return true;
 }
 
+// A first-time guest has no file for the native guest-save reader to
+// copy. Restore the starting bank captured before sharing host unlocks.
+inline bool RestoreStartingSupplies(std::span<uint8_t> pending, std::span<const uint8_t> starting) {
+  SupplyPoints points;
+  if (!points.Read(starting) || !SkillRecord(pending, false)) return false;
+  uint8_t* target = nullptr;
+  while (!pending.empty()) {
+    const auto length = LoadBE32(pending.data(), 16);
+    if (LoadBE32(pending.data(), 8) == 10) {
+      if (target || length != starting.size()) return false;
+      target = pending.data();
+    }
+    pending = pending.subspan(kRecordHeader + length);
+  }
+  if (!target) return false;
+  std::copy(starting.begin(), starting.end(), target + kRecordHeader);
+  uint32_t check = 0;
+  for (auto b : starting) check ^= b;
+  StoreBE32(target, 12, check);
+  return true;
+}
+
 inline bool UpdateGuestSkills(Bytes& campaign, std::span<const uint8_t> pending) {
   const auto dst = SkillRecord(campaign, true), src = SkillRecord(pending, false);
   if (!dst || !src) return false;
   const auto record = pending.data() + *src;
   AgentSkills profile;
   std::copy_n(record + kRecordHeader, AgentSkills::bytes, profile.data.begin());
-  if (!profile.Valid()) return false;
+  uint32_t check = 0;
+  for (auto b : profile.data) check ^= b;
+  if (!profile.Valid() || check != LoadBE32(record, 12)) return false;
   std::copy_n(record, kRecordHeader + AgentSkills::bytes, campaign.data() + *dst);
   return true;
 }

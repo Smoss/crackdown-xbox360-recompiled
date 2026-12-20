@@ -265,6 +265,8 @@ std::array<Spawn, kSeats> formation{};
 std::optional<AgentSkills> loaded_skills;
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
+Bytes starting_supplies;
+bool new_agent = false;
 uint32_t SupplyTable(uint8_t* base, unsigned& count) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   const auto table = guest::Load32(base, kLayoutTitleUpdate6.orb_supply_points);
@@ -345,6 +347,8 @@ void SetInputSession(uint32_t next, int seat) {
     loaded_skills.reset();
     saved_skills.reset();
     session_campaign.reset();
+    starting_supplies.clear();
+    new_agent = false;
     campaign_error = false;
     launch_skills = {};
     planned.reset();
@@ -1013,6 +1017,15 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (guest::Load8(base, table + 2616 + i)) points.mask |= uint64_t{1} << i;
       }
       if (points.count == count_points) {
+        if (new_agent && local_slot > 1 && guest::CheckedMemory::ForGuestThread().Readable(table, 2796)) {
+          // TU6 initializes bank zero even when no personal save exists.
+          starting_supplies.resize(2 * count_points + 4);
+          for (unsigned i = 0; i < count_points; ++i) {
+            starting_supplies[2*i] = guest::Load8(base, table + 2616 + i);
+            starting_supplies[2*i+1] = guest::Load8(base, table + 2712 + 2*i);
+          }
+          StoreBE32(starting_supplies.data(), 2 * count_points, guest::Load32(base, table + 2792));
+        }
         PublishSupplies(base, table, points);
         CRACKDOWN_ONLINE_EVENT("[MP16]", "supply start count={} mask={}", count_points, points.mask);
       }
@@ -1741,6 +1754,11 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
       return fail();
     local = {base + data, size};
   }
+  // Loading multiple destinations can enter TU6's solo deployment
+  // screen before the HUD barrier. Stage the normal Agency start for
+  // the retail city and publish the actual session mask at tick zero.
+  // This copy is local to the two load passes. Keep personal visits.
+  if (world->supplies.count == 16) world->supplies.mask = 1u << 15;
   auto campaign = world->ForGuest(local);
   if (!campaign) return fail();
   const auto combined = campaign->size();
@@ -1748,7 +1766,11 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
   if (!mp16::StageSkills(*campaign, saved)) return fail();
   {
     std::lock_guard lock(mp16::mutex);
-    if (mp16::launching) mp16::saved_skills = saved;
+    if (mp16::launching) {
+      mp16::saved_skills = saved;
+      // TU6 can initialize a missing file with just the type 1 terminator.
+      mp16::new_agent = local.size() <= mp16::kRecordHeader;
+    }
   }
   CRACKDOWN_ONLINE_EVENT("[MP16]", "campaign load local={} world={} combined={} staged={}",
                          local.size(), world->records.size(), combined, saved.has_value());
@@ -1791,10 +1813,20 @@ void crackdown::hooks::Mp16ReadCampaign(PPCContext& ctx, uint8_t* base, GuestFun
 void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   // 825B8E28 opens type 1 after serializing all personal records. The
   // reader and writer belong to the same synchronous invocation.
-  if (uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::guest_save.writer) {
+  if (uint32_t(ctx.lr) == 0x825B94A8 && ctx.r4.u32 == 1 && mp16::fixed_step &&
+      mp16::local_slot > 1) {
     auto save = std::exchange(mp16::guest_save, {});
     const auto writer = ctx.r3.u32;
-    if (save.writer == writer && guest::Load8(base, writer + 84)) {
+    if ((!save.writer || (save.writer == writer && save.prior.size() == mp16::kRecordHeader)) &&
+        guest::Load8(base, writer + 84)) {
+      const auto data = guest::Load32(base, writer + 64);
+      const auto size = guest::Load32(base, writer + 72);
+      std::lock_guard lock(mp16::mutex);
+      if (!mp16::starting_supplies.empty() && size && size <= mp16::kCampaignLimit &&
+          guest::CheckedMemory::ForGuestThread().Writable(data, size) &&
+          mp16::RestoreStartingSupplies({base + data, size}, mp16::starting_supplies))
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "restored first guest supply record bytes={}", mp16::starting_supplies.size());
+    } else if (save.writer == writer && guest::Load8(base, writer + 84)) {
       const auto data = guest::Load32(base, writer + 64);
       const auto size = guest::Load32(base, writer + 72);
       auto* runtime = REX_RUNTIME();

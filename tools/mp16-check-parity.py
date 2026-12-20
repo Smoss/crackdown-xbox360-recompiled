@@ -539,7 +539,7 @@ def check_campaign(paths, runs):
     print(f"All peers loaded {world} host campaign bytes with differing local saves.")
 
 
-def check_skill_save(path, log, seat, baselines):
+def sandbox_save(path, log):
     settings = re.search(r"Player settings: (.*)", log)
     if not settings:
         raise ValueError(f"{path}: missing sandbox path")
@@ -548,24 +548,54 @@ def check_skill_save(path, log, seat, baselines):
     save = (root / "B13EBABEBABEBABE" / "4D5307DC" / "00000001" / "Crackdown.sav" / "Crackdown.sav").resolve()
     if not save.is_relative_to(runs) or root.name != "user_data":
         raise ValueError(f"{path}: expected a local isolated MP16 profile")
-    data = save.read_bytes()
+    return save, root, runs
+
+
+def check_first_supplies(paths, runs):
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        if not re.search(r"supply start count=16 mask=32769\b", log):
+            raise ValueError(f"{path}: expected a host with the starting point and point 1 unlocked")
+        if slot == 1:
+            continue
+        if not re.search(r"campaign load local=(0|20) ", log) or "restored first guest supply record bytes=36" not in log:
+            raise ValueError(f"{path}: first guest save not observed")
+        data = sandbox_save(path, log)[0].read_bytes()
+        supplies = campaign_records(path, data, 10)
+        if len(supplies) != 1 or supplies[0][1] != bytes(30) + bytes.fromhex("010100000001"):
+            raise ValueError(f"{path}: first guest save differs from the original starting bank")
+    print("Every new guest used the host unlocks and saved only the starting supply point.")
+
+
+def campaign_records(path, data, target):
     pos = 0
-    skills = []
+    records = []
     while pos + 20 <= len(data):
-        magic, version, kind, _, size = struct.unpack_from(">5I", data, pos)
+        magic, version, kind, check, size = struct.unpack_from(">5I", data, pos)
         pos += 20
         if magic != 0x4352414B or version != 6 or size > len(data) - pos:
             raise ValueError(f"{path}: malformed TU6 campaign chunk")
-        if kind == 1 and size == 0:
-            break
-        if kind == 3:
-            skills.append(data[pos:pos+size])
-            skill_start = pos - 20
+        if kind == 1:
+            if size or pos != len(data):
+                raise ValueError(f"{path}: invalid campaign terminator")
+            return records
+        if kind == target:
+            payload = data[pos:pos+size]
+            for byte in payload:
+                check ^= byte
+            if check:
+                raise ValueError(f"{path}: invalid checksum for record {kind}")
+            records.append((pos - 20, payload))
         pos += size
-    else:
-        raise ValueError(f"{path}: missing campaign terminator")
+    raise ValueError(f"{path}: missing campaign terminator")
+
+
+def check_skill_save(path, log, seat, baselines):
+    save, root, runs = sandbox_save(path, log)
+    data = save.read_bytes()
+    skills = campaign_records(path, data, 3)
     expected = b"\0" + struct.pack(">BBff", seat, seat, seat * .25, 0) + struct.pack(">BBff", 1, 1, 0, 0) * 4
-    if pos != len(data) or skills != [expected]:
+    if len(skills) != 1 or skills[0][1] != expected:
         raise ValueError(f"{path}: saved skill record differs from slot {seat}")
     if baselines and seat > 1:
         run = baselines[seat - 2]
@@ -577,6 +607,7 @@ def check_skill_save(path, log, seat, baselines):
         original = prior.read_bytes()
         if f"preserved campaign bytes={len(original)} " not in log:
             raise ValueError(f"{path}: guest autosave was not observed")
+        skill_start = skills[0][0]
         end = skill_start + 20 + len(expected)
         if data[:skill_start] != original[:skill_start] or data[end:] != original[end:]:
             raise ValueError(f"{path}: guest campaign changed outside the skill record")
@@ -790,6 +821,7 @@ def main():
     parser.add_argument("--gang-timers", action="store_true", help="verify live TU6 gang update timing")
     parser.add_argument("--skills", action="store_true", help="compare each submitted skill profile with all creations")
     parser.add_argument("--campaign", action="store_true", help="require a host world exchange with differing saves")
+    parser.add_argument("--first-supplies", action="store_true", help="check fresh guests with extra host point 1")
     parser.add_argument("--distinct-skills", action="store_true", help="verify SkillTest levels and progress")
     parser.add_argument("--skill-saves", action="store_true", help="also read isolated SkillTest campaign saves")
     parser.add_argument("--guest-baselines", nargs=3, metavar=("B", "C", "D"),
@@ -858,7 +890,11 @@ def main():
         if slots != {1, 2, 3, 4} or end < 450:
             parser.error("--supply requires four agents and at least 15 seconds")
         check_supply(args.logs, runs, end)
-    if args.campaign:
+    if args.first_supplies:
+        if slots != {1, 2, 3, 4}:
+            parser.error("--first-supplies requires four agents")
+        check_first_supplies(args.logs, runs)
+    if args.campaign or args.first_supplies:
         check_campaign(args.logs, runs)
     if args.guest_baselines:
         args.skill_saves = True

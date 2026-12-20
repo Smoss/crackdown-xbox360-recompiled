@@ -500,3 +500,34 @@ three returning guests. The starting mask was 32768 and became
 including population samples after the split. Levels and XP matched
 at frames 30, 300 and 1800. Use `--supply --campaign --distinct-skills
 --seconds 60` for this check. This route did not cause guest autosaves.
+
+### First guest save and multiple starting destinations
+
+Logs 578–581 used an isolated copy of the host from 441 with point 1
+also unlocked. The host stayed on a black screen before the HUD
+barrier while all three new guests reached it. A new guest loaded a
+20-byte end marker. Treat this as an empty campaign.
+
+For the 16-point TU6 city, both native load passes now see the Agency
+starting destination. The session still holds the complete host mask
+and publishes it to both banks at tick zero. Before that publication,
+each new guest captures the starting unlocks, visits and count. Its
+first save restores those bytes and the type 10 checksum. Existing
+guests continue to retain their original records. The replacement
+skill record must also pass its XOR check.
+
+To repeat the first-save test, use a sandbox host with only points 1
+and 16 unlocked and three fresh guests on the four-player street route.
+Add `--first-supplies --skills --seconds 60` to the parity check.
+Logs 582–585 matched through frame 1800 on all 12 directed paths.
+All games started with mask 32769, observed 14 vehicle arrivals and
+143 NPC hits and respawned seat 2 at 1121. The host saved both points.
+All three 5,450-byte guest files had only point 16 unlocked, one visit
+and a valid checksum.
+
+Logs 586–589 repeated the same host with the returning guest profiles
+from 442–444. All 60 comparisons and 12 paths passed. The four games
+agreed on levels and XP, 151 NPC hits, 14 vehicle arrivals and the
+respawn at 1128. Each guest autosave matched its entire original file.
+The route earned no XP. The headless save test exercises a changed
+skill record and rejects a bad skill checksum.
