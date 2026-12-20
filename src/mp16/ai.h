@@ -9,9 +9,13 @@ namespace crackdown::mp16 {
 struct AiObservations {
   std::atomic<uint16_t> targets{0};
   std::atomic<unsigned> queries{0}, recycled{0};
+  std::array<std::atomic<unsigned>, 6> regions{};
+  std::atomic<uint16_t> selected{0};
   void Clear() {
     targets = 0;
     queries = recycled = 0;
+    for (auto& count : regions) count = 0;
+    selected = 0;
   }
 };
 inline AiObservations observations;
@@ -72,9 +76,26 @@ struct AgentDistances {
 
   // At capacity TU6 chooses the furthest eligible crowd member. Measure
   // against its closest loaded region so a distant party keeps its crowd.
-  float CrowdDistance(const Pose& p) const {
+  Match ClosestRegion(const Pose& p) const {
     const auto region = Nearest(p, leaders);
-    return region.slot ? region.squared : Nearest(p).squared;
+    return region.slot ? region : Nearest(p);
+  }
+  float CrowdDistance(const Pose& p) const { return ClosestRegion(p).squared; }
+
+  // ReXGlue reverses the guest vector bytes on load. X is lane 3.
+  // Feed both native comparisons the same center, leaving W untouched.
+  int SupplyRegion(const float* candidate, float* first, float* second) const {
+    Pose origin{candidate[3], candidate[2], candidate[1]};
+    if (!origin.Valid()) return 0;
+    const auto slot = ClosestRegion(origin).slot;
+    if (!slot) return 0;
+    const auto& p = agents[slot - 1];
+    first[3] = second[3] = p.x;
+    first[2] = second[2] = p.y;
+    first[1] = second[1] = p.z;
+    return slot;
   }
 };
+
+void PublishRegions(uint8_t* base, const CombatRoster& roster);
 }  // namespace crackdown::mp16

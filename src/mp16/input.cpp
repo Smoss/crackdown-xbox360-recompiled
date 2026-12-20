@@ -232,6 +232,7 @@ void SetInputSession(uint32_t next, int seat) {
   }
   if (epoch == next) return;
   fixed_step = false;
+  PublishRegions(nullptr, {});
   awaiting_respawn = false;
   local_slot = seat;
   pending.clear();
@@ -1070,6 +1071,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "ai check frame={} queries={} targets={} recycled={}",
             f.tick, observations.queries.exchange(0), observations.targets.exchange(0),
             observations.recycled.exchange(0));
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "regions frame={} pedestrian={} character={} vehicle={} entity={} center={} owner={} selected={}",
+            f.tick, observations.regions[0].exchange(0), observations.regions[1].exchange(0),
+            observations.regions[2].exchange(0), observations.regions[3].exchange(0),
+            observations.regions[4].exchange(0), observations.regions[5].exchange(0),
+            observations.selected.exchange(0));
       }
     }
     // TU6 only cycles the two embedded trackers. Advance one external
@@ -1119,6 +1125,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      PublishRegions(base, roster);
       if (Mp16StreamingTest() && f.tick >= 30 && f.tick % 30 == 0 && f.mask == 15)
         ProbeAi(ctx, base, roster, scratch + 320, f.tick);
       // A held LT can retain an existing lock without a new lock request.

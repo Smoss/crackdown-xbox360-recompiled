@@ -78,6 +78,16 @@ site,crackdown_jump_launch_displacement,,8231EAA0,,7D6903A6,,,mtctr before the s
 site,crackdown_hit_merge_window,822E191C,823128E0,396B000A,48000008,,,addi r11,r11,5 in TU6
 site,crackdown_ragdoll_tick_window,822BA48C,822E74F8,394B000F,394B000F,,,addi r10,r11,15 same
 site,crackdown_projectile_probe_dt,823672B0,8239E708,392101DC,392101DC,,,same stack slot r1+476
+site,crackdown_mp16_crowd_center_0,,8236B8F0,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_1,,8236B954,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_2,,8236B9D4,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_3,,8236BA88,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_4,,8236BB2C,,141C0470,,,TU6 replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_owner,,823765F0,,8174000C,,,TU6 select r10 fallback controller before testing supplied reference in r20
+site,crackdown_mp16_pedestrian_region,,8236D5F8,,140DE053,,,TU6 nearest streaming region before v13 minus v124 in pedestrian loop
+site,crackdown_mp16_character_region,,8236BE34,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_vehicle_region,,8236C020,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_entity_region,,8236C2FC,,141FA473,,,TU6 nearest streaming region before v127 minus v116 in city loop
 site,crackdown_crowd_anim_step,823308DC,82365AA4,C00AD7CC,C00A8154,,,lfs f0 of 1/30 (value verified)
 site,crackdown_crowd_move_step,8233871C,8236D92C,EC000372,EC000372,,,fmuls f0,f0,f13 of the crowd move (speed * step; same instruction in both builds)
 site,crackdown_crowd_smoothing_step,82338850,8236DAA8,11A06A8C,11A06A8C,,,vspltw v13,v13,0 of the 0.05 velocity smoothing factor (same instruction in both builds)

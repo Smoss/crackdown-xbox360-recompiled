@@ -2,6 +2,7 @@
 #include "mp16/lobby.h"
 #include "mp16/combat.h"
 #include "mp16/ai.h"
+#include "mp16/players.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
 
@@ -36,7 +37,21 @@ void TestAgentDistances() {
   CHECK(scene.CrowdDistance({298,0,0}) == 4);
   CHECK(scene.CrowdDistance({-299,0,0}) == 1);
   CHECK(scene.CrowdDistance({0,0,0}) == 90000);
+  float candidate[] = {1, 0, 0, 298};
+  float a[] = {77, 1, 2, 3}, b[] = {88, 4, 5, 6};
+  CHECK(scene.SupplyRegion(candidate, a, b) == 3);
+  CHECK(a[0] == 77 && b[0] == 88 && a[3] == 300 && b[3] == 300);
+  candidate[3] = 0;
+  CHECK(scene.SupplyRegion(candidate, a, b) == 1);
+  CHECK(a[3] == -300 && b[3] == -300);
+  scene.agents[2] = {300, 17, -39, 100};
+  candidate[3] = 300;
+  CHECK(scene.SupplyRegion(candidate, a, b) == 3);
+  CHECK(a[2] == 17 && b[2] == 17 && a[1] == -39 && b[1] == -39);
+  CHECK(AgentDistances{}.SupplyRegion(candidate, a, b) == 0);
+  CHECK(a[3] == 300 && b[3] == 300);
   scene.agents[2] = {};
+  CHECK(scene.SupplyRegion(candidate, a, b) == 1);
   CHECK(scene.Nearest({299,0,0}).slot == 16);
   scene.agents[0] = {};
   CHECK(scene.CrowdDistance({298,3,4}) == 25);
@@ -134,6 +149,38 @@ void TestWorld() {
   CHECK(!WorldFrame::Decode(1,17,frame.Encode(17)));
 }
 
+// Drive the same region queries on every peer, but allocate and insert
+// controllers in a different order. Only simulation data enters the hash.
+uint64_t ReplayRegions(const Frame& frame, int peer, uint64_t sum) {
+  PlayerRegistry16 registry;
+  AgentDistances scene;
+  for (int n = 0; n < kSeats; ++n) {
+    const int index = (peer + n) % kSeats;
+    if (!(frame.mask & Bit(index + 1))) continue;
+    const auto& pad = frame.pads[index];
+    const int x = (index % 4) * 400 + pad[0] / 4;
+    const int z = (index / 4) * 400 + pad[1] / 4;
+    CHECK(registry.Attach(index + 1, {uint32_t(1 + n), 0, 0, x, z}));
+    scene.agents[index] = {float(x), float(pad[2] % 8), float(z), uint8_t(pad[3] < 20 ? 0 : 100)};
+  }
+  scene.leaders = registry.Cluster(frame.bubbles).leaders;
+  CHECK((scene.leaders & ~frame.mask) == 0);
+  CHECK(std::popcount(scene.leaders) <= frame.bubbles);
+  sum = sum * 31 + scene.leaders;
+  for (int n = 0; n < 4; ++n) {
+    float point[] = {1, float(frame.tick % 1200), 0, float(n * 400)};
+    float first[4]{}, second[4]{};
+    const int slot = scene.SupplyRegion(point, first, second);
+    CHECK(!slot || (frame.mask & Bit(slot)));
+    sum = sum * 31 + slot;
+    for (int lane = 1; lane < 4; ++lane) {
+      CHECK(first[lane] == second[lane]);
+      sum = sum * 31 + std::bit_cast<uint32_t>(first[lane]);
+    }
+  }
+  return sum;
+}
+
 void Run(int count, bool loss, bool timeout, int departures = 1) {
   Start start{123, 321, uint16_t((1u << count) - 1), 5};
   for (int i = 0; i < count; ++i) start.presets[i] = uint8_t(i % 8);
@@ -182,6 +229,7 @@ void Run(int count, bool loss, bool timeout, int departures = 1) {
       if (!f) continue;
       if (!i) history.emplace(f->tick, *f);
       CHECK(history.at(f->tick) == *f);
+      sums[i] = ReplayRegions(*f, i, sums[i]);
       CHECK(f->pvp == (f->tick >= 210));
       CHECK(peer.PvpEnabled() == f->pvp);
       CHECK(f->bubbles == (f->pvp ? 2 : 4));

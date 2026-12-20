@@ -329,6 +329,33 @@ def check_streaming(paths, end, street=False, tunnel=False):
         print("All four games enabled 1, 2, 3, 4 and then 1 streaming trackers.")
 
 
+def check_regions(paths, end, street):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = [tuple(map(int, row)) for row in re.findall(
+            r"regions frame=(\d+) pedestrian=(\d+) character=(\d+) vehicle=(\d+) "
+            r"entity=(\d+) center=(\d+) owner=(\d+) selected=(\d+)", log)
+                if 30 <= int(row[0]) <= end]
+        if [row[0] for row in rows] != list(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: missing or duplicate region counters")
+        for index, row in enumerate(rows):
+            frame, _, characters, vehicles, entities, _, _, selected = row
+            if reference is not None and reference[index] != row:
+                raise ValueError(f"{path}: region counters differ at {frame}: {row} vs {reference[index]}")
+            if not min(characters, vehicles, entities) or not 0 < selected <= 15:
+                raise ValueError(f"{path}: inactive city distance checks at {frame}")
+            # The counters cover the previous 30 steps. Check settled
+            # intervals away from respawn and streaming transitions.
+            expected = {270: 1, 540: 3, 660: 7, 1050: 13 if street else 15, 1350: 1}
+            if frame in expected and selected != expected[frame]:
+                raise ValueError(f"{path}: selected regions {selected} at {frame}, expected {expected[frame]}")
+        reference = rows
+    totals = [sum(row[i] for row in reference) for i in range(1, 7)]
+    print("City queries per game:", dict(zip(
+        ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
+
+
 def check_ai(paths, end, street):
     reference = None
     for path in paths:
@@ -377,6 +404,7 @@ def main():
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
     parser.add_argument("--water-entry", action="store_true", help="check the docks vehicle across sea level")
     parser.add_argument("--ai-probes", action="store_true", help="verify bound AI queries on the four-agent route")
+    parser.add_argument("--regions", action="store_true", help="compare live city distance checks and region selection")
     parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
     parser.add_argument("--survivor-seconds", type=int, default=10,
                         help="minimum time to verify after the final departure (at least 10 seconds)")
@@ -428,6 +456,10 @@ def main():
         if not (args.street_level or args.streaming):
             parser.error("AI probes require --street-level or --streaming")
         check_ai(args.logs, end, args.street_level)
+    if args.regions:
+        if not (args.street_level or args.streaming):
+            parser.error("region checks require --street-level or --streaming")
+        check_regions(args.logs, end, args.street_level)
     if args.drop is not None:
         check_departures(args.logs, runs, args.drop, end, args.survivor_seconds)
     if args.stage_a:

@@ -98,6 +98,67 @@ registers = ["ctx"]
 after_instruction = false
 
 [[midasm_hook]]
+address = 0x8236B8F0
+name = "crackdown_mp16_crowd_center_0"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236B954
+name = "crackdown_mp16_crowd_center_1"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236B9D4
+name = "crackdown_mp16_crowd_center_2"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BA88
+name = "crackdown_mp16_crowd_center_3"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BB2C
+name = "crackdown_mp16_crowd_center_4"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x823765F0
+name = "crackdown_mp16_crowd_owner"
+registers = ["ctx"]
+after_instruction = false
+
+# The candidate vector is live immediately before each distance comparison.
+[[midasm_hook]]
+address = 0x8236D5F8
+name = "crackdown_mp16_pedestrian_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BE34
+name = "crackdown_mp16_character_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236C020
+name = "crackdown_mp16_vehicle_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236C2FC
+name = "crackdown_mp16_entity_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
 address = 0x82365AA4
 name = "crackdown_crowd_anim_step"
 registers = ["f0"]

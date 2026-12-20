@@ -119,3 +119,87 @@ void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
   if (candidate && !mp16::probing_ai && Mp16StreamingTest()) ++mp16::observations.recycled;
 }
 }  // namespace crackdown::hooks
+
+namespace crackdown::mp16 {
+namespace {
+std::mutex region_mutex;
+AgentDistances regions;
+bool measure_regions = false;
+
+void SupplyRegion(unsigned site, PPCVRegister& point, PPCVRegister& a, PPCVRegister& b) {
+  if (!fixed_step) return;
+  std::lock_guard lock(region_mutex);
+  if (!regions.leaders) return;
+  const auto slot = regions.SupplyRegion(point.f32, a.f32, b.f32);
+  if (measure_regions && slot) {
+    ++observations.regions[site];
+    observations.selected.fetch_or(Bit(slot));
+  }
+}
+}  // namespace
+
+// Sample once per applied frame. The guest loops can visit hundreds of
+// objects, including on worker threads without direct guest memory access.
+void PublishRegions(uint8_t* base, const CombatRoster& roster) {
+  AgentDistances snapshot;
+  if (base && roster.leaders && roster.HasExternalTracker())
+    snapshot = hooks::Positions(guest::CheckedMemory::ForGuestThread(), base, roster);
+  std::lock_guard lock(region_mutex);
+  regions = snapshot;
+  measure_regions = base && Mp16StreamingTest();
+}
+}  // namespace crackdown::mp16
+
+void crackdown_mp16_pedestrian_region(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(0, ctx.v13, ctx.v124, ctx.v123);
+}
+void crackdown_mp16_character_region(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(1, ctx.v127, ctx.v116, ctx.v114);
+}
+void crackdown_mp16_vehicle_region(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(2, ctx.v127, ctx.v116, ctx.v114);
+}
+void crackdown_mp16_entity_region(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(3, ctx.v127, ctx.v116, ctx.v114);
+}
+
+// The pedestrian branch reloads a camera into v0 on each path. The
+// native subtract consumes v0 immediately, retaining the original radius.
+void crackdown_mp16_crowd_center_0(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(4, ctx.v124, ctx.v0, ctx.v0);
+}
+void crackdown_mp16_crowd_center_1(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(4, ctx.v124, ctx.v0, ctx.v0);
+}
+void crackdown_mp16_crowd_center_2(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(4, ctx.v124, ctx.v0, ctx.v0);
+}
+void crackdown_mp16_crowd_center_3(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(4, ctx.v124, ctx.v0, ctx.v0);
+}
+void crackdown_mp16_crowd_center_4(PPCContext& ctx) {
+  crackdown::mp16::SupplyRegion(4, ctx.v124, ctx.v0, ctx.v0);
+}
+
+// The native code still owns the reference list and any explicit owner.
+// Only replace the fallback used when the supplied reference is empty.
+void crackdown_mp16_crowd_owner(PPCContext& ctx) {
+  using namespace crackdown;
+  if (!mp16::fixed_step) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  if (mem.Load32(ctx.r20.u32 + 12) != 0) return;
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker() || !roster.leaders) return;
+  auto* base = guest::Membase();
+  const auto xyz = ctx.r25.u32 & ~15u;
+  if (!base || !mem.Readable(xyz, 12)) return;
+  const auto origin = hooks::Point(base, xyz);
+  if (!origin.Valid()) return;
+  const auto slot = hooks::Positions(mem, base, roster).ClosestRegion(origin).slot;
+  if (!slot) return;
+  ctx.r10.u64 = roster.controllers[slot - 1];
+  if (Mp16StreamingTest()) {
+    ++mp16::observations.regions[5];
+    mp16::observations.selected.fetch_or(mp16::Bit(slot));
+  }
+}
