@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings a complete driven Road 9 race and isolated Keys to the City spawns and stat toggles | Multiple simultaneous race finishers, Keys damage and XP effects, and normal lobby access to Keys |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, rooftop standings, a complete driven Road 9 race and lobby access to Keys to the City with shared spawns and stat toggles | Multiple simultaneous race finishers and Keys damage and XP effects |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2076,11 +2076,20 @@ unattended Road 9 finish is still unverified.
 
 ### 2D-2 · Keys to the City in a shared TU6 room
 
-Use `-KeysTest -StreetLevel -AutoRoom` on each isolated loopback
+In an F8 room with TU6, Free-for-All and Getting Busy installed, the
+host can check **Keys to the City** before starting. Campaign is the
+default. Everyone must ready up again when the mode changes. Choose
+The Keep on each deployment screen. With F8 hidden, press Z to open
+or close Keys, I or K to move and P to activate. Returning to the
+main menu ends the sandbox. Campaign saving, races, Rocket Tag,
+late joins and reconnects are unavailable during Keys play.
+
+For an interactive loopback test, add `-FreeForAll` to each
+instance command in the Windows setup. For automated room creation
+use `-KeysTest -StreetLevel -AutoRoom` on each isolated loopback
 instance. This loads the Free-For-All pack's stock version 4
 `Cheat Mode.sav` through the game's own TU6 loader. Deploy each
-agent to The Keep. With F8 hidden use Z to open or close the menu,
-I and K for up and down, and P to activate. The F8 local pad also
+agent to The Keep. The F8 local pad also
 has Keys, Up, Down and Y buttons. This mode skips campaign writes.
 Keep every instance on the same test settings.
 
@@ -2139,3 +2148,42 @@ still saw the barrel after the host drove away.
 $logs = 1294..1297 | ForEach-Object { "build/mp16-evidence/1294/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 42 --keys-smoke @logs
 ```
+
+### 2D-2 · Interactive lobby and save isolation
+
+Logs 1298 to 1301 used Host, Find rooms and Join with four interactive
+windows and no AutoRoom. Three guests readied for Campaign. Changing
+the mode cleared all three votes and displayed the no-save notice.
+After all four players readied, every game loaded the 10453-byte
+DLC file with zero campaign records exchanged. Slot 3 spawned an
+Agency Supercar and slot 2 drove it. All four recorded car 10 at
+(1912.560, 10.889, -1794.199) with speed 21.897 at frame 900.
+Slot 4 left at frame 1265. All three survivors matched through 1590.
+The four 20-byte startup saves retained their pre-launch timestamps.
+
+Logs 1302 to 1305 repeated KeysSmoke with four different existing
+campaigns copied by `-FromRun`. The guest left at frame 726 and
+the survivors matched through 1050. After the host left and all
+four games closed, each 11629-byte campaign matched its source
+byte for byte. To repeat with new isolated saves, pass the four
+source run IDs in seat order to the checker.
+
+```powershell
+$logs = 1298..1301 | ForEach-Object { "build/mp16-evidence/1298/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 40 --drop 4 @logs
+$logs = 1302..1305 | ForEach-Object { "build/mp16-evidence/1302/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 20 --drop 4 --keys-smoke --keys-baselines $a $b $c $d @logs
+```
+
+Logs 1306 to 1309 used the same source saves and DLC with Campaign
+selected. All four received 682 host world bytes. They matched for
+60 seconds on the street route, including damage, respawn at frame
+1058, tracker transitions and each seat's submitted skills. Host
+shutdown started at tick 1888. All four campaigns opened and closed
+on save1 because the DLC occupied save0. Each saved skill record
+matched its source, and the host received all replies at tick 1982.
+
+The headless 16-seat tests cover both modes through profile exchange
+and final confirmation. They also reject wrong-mode ready votes,
+campaign records in a Keys launch, missing DLC, retail Keys and
+a Keys launch with late joins enabled.

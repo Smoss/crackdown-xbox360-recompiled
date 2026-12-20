@@ -1167,18 +1167,20 @@ void TestSupplies() {
   for (unsigned i = 1; i <= 260; ++i) CHECK(timer.Advance(true, 240) == (i == 240));
 }
 
-void TestOrbPages() {
-  Lobby host(1);
+void TestOrbPages(bool keys) {
+  Lobby host(1, {6}, keys);
+  host.SelectKeys(keys);
   host.Roster(0xffff);
   host.Select(0, true);
   std::vector<Lobby> guests;
   for (int slot = 2; slot <= 16; ++slot) {
-    auto& peer = guests.emplace_back(slot);
+    auto& peer = guests.emplace_back(slot, CampaignFormat{}, keys);
     peer.Roster(0xffff);
+    CHECK(peer.Receive(1, host.Announcement()) && peer.settings.keys == keys);
     peer.Select(0, true);
     CHECK(host.Receive(slot, peer.Announcement()));
   }
-  CHECK(host.Launch(1, 2, TestWorldRecords()));
+  CHECK(host.Launch(1, 2, keys ? CampaignWorld{} : TestWorldRecords()));
   host.MarkLoaded(TestSkills(1));
   for (int slot = 2; slot <= 16; ++slot) {
     auto& peer = guests[slot-2];
@@ -1200,6 +1202,64 @@ void TestOrbPages() {
   CHECK(last.Receive(1, low));
   CHECK(host.Receive(16, last.Announcement()));
   CHECK(last.Orbs() == host.Orbs() && last.Orbs()[15].Has(799));
+  for (int slot = 2; slot < 16; ++slot) {
+    auto& peer = guests[slot-2];
+    CHECK(peer.Receive(1, low) && peer.Receive(1, host.OrbPage(1)));
+    CHECK(peer.Receive(1, host.Announcement()));
+    CHECK(host.Receive(slot, peer.Announcement()));
+  }
+  CHECK(host.CanRun());
+  for (auto& peer : guests) {
+    CHECK(peer.Receive(1, host.Announcement()) && peer.CanRun());
+    CHECK(peer.settings == host.settings && peer.settings.keys == keys);
+  }
+}
+
+void TestKeysLobby() {
+  Lobby host(1, {6}, true), guest(2, {6}, true), missing(2), retail(2, {4}, true);
+  CHECK(!retail.KeysAvailable() && !missing.KeysAvailable());
+  for (auto* l : {&host, &guest, &missing, &retail}) {
+    l->Roster(3);
+    l->Select(0, true);
+  }
+  const auto old_vote = guest.Announcement();
+  CHECK(host.Receive(2, old_vote) && host.ready == 3);
+  host.settings.late_join = true;
+  host.SelectKeys(true);
+  CHECK(!host.ready && host.settings.keys && !host.settings.late_join);
+  host.Select(0, true);
+  CHECK(!host.Receive(2, old_vote) && !host.Launch(3, 4));
+  for (auto* l : {&guest, &missing, &retail}) {
+    CHECK(l->Receive(1, host.Announcement()) && l->settings.keys && l->ready == 1);
+    l->Select(0, true);
+  }
+  CHECK(missing.ready == 1 && retail.ready == 1);
+  CHECK(host.Receive(2, guest.Announcement()) && host.ready == 3);
+  CHECK(!host.Launch(3, 4, TestWorldRecords()));
+  CHECK(host.Launch(3, 4));
+  auto bad = host.Announcement();
+  bad[13] |= 2;
+  CHECK(!guest.Receive(1, bad));
+  bad[13] = 0;
+  CHECK(!guest.Receive(1, bad));
+  auto records = TestWorldRecords();
+  bad = host.Announcement();
+  bad.insert(bad.begin() + 14 + kSeats, records.records.begin(), records.records.end());
+  CHECK(!guest.Receive(1, bad));
+  CHECK(!missing.Receive(1, host.Announcement()));
+  CHECK(guest.Receive(1, host.Announcement()) && guest.settings.keys);
+  host.MarkLoaded(TestSkills(1));
+  guest.MarkLoaded(TestSkills(2));
+  CHECK(host.Receive(2, guest.Announcement()));
+  CHECK(guest.Receive(1, host.OrbPage(0)));
+  CHECK(guest.Receive(1, host.Announcement()));
+  CHECK(host.Receive(2, guest.Announcement()));
+  CHECK(guest.Receive(1, host.Announcement()) && guest.CanRun() && host.CanRun());
+  CHECK(guest.settings == host.settings && host.settings.keys);
+  ReplayStart replay{host.settings, {}};
+  CHECK(replay.Encode().empty());
+  host.SelectKeys(false);
+  CHECK(host.settings.keys);
 }
 
 void TestLobby() {
@@ -1539,8 +1599,10 @@ int main() {
   TestAgentDistances();
   TestTraffic();
   TestWorld();
+  TestKeysLobby();
   TestLobby();
-  TestOrbPages();
+  TestOrbPages(false);
+  TestOrbPages(true);
   TestRoomSave();
   TestOrbs();
   TestSkillsManifest();

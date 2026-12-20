@@ -18,7 +18,7 @@ struct ReplayStart {
   bool operator==(const ReplayStart&) const = default;
 
   Bytes Encode() const {
-    if (!campaign.Valid(format) || !settings.HasSkills()) return {};
+    if (settings.keys || !campaign.Valid(format) || !settings.HasSkills()) return {};
     const auto start = settings.Encode();
     if (start.empty()) return {};
     Bytes b{'M','P','1','6',ManifestVersion(format),0,0,campaign.supplies.count};
@@ -37,7 +37,7 @@ struct ReplayStart {
     const auto length = LoadBE16(b.data(), 5);
     if (length > b.size()-16) return {};
     const auto start = Start::Decode(b.subspan(16, length));
-    if (!start || !start->HasSkills()) return {};
+    if (!start || start->keys || !start->HasSkills()) return {};
     ReplayStart result;
     result.format = format;
     result.settings = *start;

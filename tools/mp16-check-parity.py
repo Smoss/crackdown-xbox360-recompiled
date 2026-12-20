@@ -859,18 +859,25 @@ def check_departure_skills(paths):
             raise ValueError(f"{peer}: incorrect skill values before departure")
 
 def check_save_order(path, log, slot, reason):
-    events = (f"leave save requested slot={slot}", f"save skills local={slot} source={min(slot, 2)} selected={slot}",
-              "XamContentCreate ok: root=save0", "XamContentClose: root=save0 result=0x0",
-              f"leave save closed slot={slot}", f"party ended reason={reason} ")
+    # DLC may already occupy save0. Require the successful campaign open
+    # and its matching close, even when another container closes first.
     offset = 0
-    for event in events:
-        pos = log.find(event, offset)
-        if pos < 0:
-            raise ValueError(f"{path}: missing or out-of-order {event}")
-        offset = pos + len(event)
-    if "XamContentCreate request: root=save0" in log[offset:]:
+    def consume(pattern):
+        nonlocal offset
+        match = re.search(pattern, log[offset:])
+        if not match:
+            raise ValueError(f"{path}: missing or out-of-order {pattern}")
+        offset += match.end()
+        return match
+
+    consume(rf"leave save requested slot={slot}\b")
+    consume(rf"save skills local={slot} source={min(slot, 2)} selected={slot}\b")
+    root = consume(r"XamContentCreate ok: root=(save\d+) .*?name='Crackdown\.sav' .*?result=0x0\b")[1]
+    consume(rf"XamContentClose: root={root} result=0x0\b")
+    consume(rf"leave save closed slot={slot}\b")
+    consume(rf"party ended reason={reason} ")
+    if re.search(r"XamContentCreate request: root=save\d+ .*?name='Crackdown\.sav'", log[offset:]):
         raise ValueError(f"{path}: departed world reopened the local campaign")
-    check_skill_save(path, log, slot, None)
     return offset
 
 
@@ -879,6 +886,7 @@ def check_leave_save(paths, runs):
     path = next(path for path, run in zip(paths, runs) if run[0] == 4)
     log = path.read_text(encoding="utf8", errors="replace")
     offset = check_save_order(path, log, 4, "left")
+    check_skill_save(path, log, 4, None)
     if "skipping retired campaign save action=2" not in log[offset:]:
         raise ValueError(f"{path}: no post-departure autosave attempt observed")
     print("Slot 4 serialized its own skills and completed TU6 save I/O before leaving.")
@@ -974,6 +982,7 @@ def check_room_save(paths, runs):
     starts = set()
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
+        check_skill_save(path, log, slot, None)
         rows = re.findall(rf"room save start slot={slot} tick=(\d+) mask=15\b", log)
         if len(rows) != 1 or int(rows[0]) < 420:
             raise ValueError(f"{path}: expected one four-player shutdown")
@@ -1246,6 +1255,24 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_keys_saves(paths, sessions, baselines):
+    for path, (slot, _, _, _) in zip(paths, sessions):
+        log = path.read_text(encoding="utf8", errors="replace")
+        save, root, runs = sandbox_save(path, log)
+        run = baselines[slot - 1]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", run):
+            raise ValueError(f"{path}: invalid baseline run")
+        original = (runs / run / "abcd"[slot - 1] / "user_data" / save.relative_to(root)).resolve()
+        if not original.is_relative_to(runs) or original.samefile(save):
+            raise ValueError(f"{path}: expected a separate campaign copy")
+        if f"host campaign slot={slot} bytes=0" not in log or "room save start" in log or "leave save closed" in log:
+            raise ValueError(f"{path}: unexpected campaign exchange or save")
+        data = original.read_bytes()
+        if len(data) <= 20 or data != save.read_bytes():
+            raise ValueError(f"{path}: missing or changed campaign progress for seat {slot}")
+    print("All four Keys campaign copies match the original saves byte for byte.")
+
+
 def check_keys(paths, runs, end):
     """Check the TU6 KeysSmoke selections, stat effects, car and movement."""
     seats = len(paths)
@@ -1488,6 +1515,8 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
+    parser.add_argument("--keys-baselines", nargs=4, metavar=("A", "B", "C", "D"),
+                        help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
     parser.add_argument("--road-test", action="store_true", help="require continuous driving through every road gate")
     parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
@@ -1675,6 +1704,10 @@ def main():
         check_targeting(args.logs, slots, end)
     if args.mixed_routes:
         check_mixed_routes(args.logs, runs)
+    if args.keys_baselines:
+        if not args.keys_smoke or slots != {1, 2, 3, 4}:
+            parser.error("--keys-baselines requires --keys-smoke with four seats")
+        check_keys_saves(args.logs, runs, args.keys_baselines)
     if args.keys_smoke:
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")

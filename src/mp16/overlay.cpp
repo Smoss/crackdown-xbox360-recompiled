@@ -115,7 +115,7 @@ struct Session {
   bool leaving = false;
   RoomSave shutdown;
   void SaveAndLeave() {
-    if (Mp16KeysTest()) return Leave();
+    if (lobby.settings.keys) return Leave();
     leave_started = OnlineNowSeconds();
     if (slot == 1 && !shutdown.active) shutdown.requested = true;
     else leave_save = LeaveSave::Requested;
@@ -138,6 +138,7 @@ struct Session {
     if (!launch_time) {
       launch_time = now;
       ConfigureSpawn(settings, catching_up ? 1 : slot, nullptr, room_slots);
+      keys_active = settings.keys;
       PrepareCampaign(campaign, slot);
       launching = true;
     }
@@ -352,7 +353,7 @@ struct Session {
       }
       if (lobby.locked()) {
         LoadCampaign(lobby.settings, lobby.campaign(), now);
-        if (hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
+        if (!campaign_error && hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
           WeaponUnlocks weapons{};
           OrbProfile orbs;
           if (auto skills = LoadedSkills(weapons, orbs)) lobby.MarkLoaded(*skills, weapons, orbs);
@@ -378,7 +379,7 @@ struct Session {
         SetInputSession(lobby.settings.epoch, slot);
         engine.emplace(lobby.settings, slot, ms);
         if (slot == 1) {
-          recorder.Begin(lobby);
+          if (!lobby.settings.keys) recorder.Begin(lobby);
           if (lobby.settings.late_join) {
             history.emplace(ReplayStart{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}});
             launch_roster.initial = lobby.settings.mask;
@@ -468,7 +469,7 @@ struct Session {
       if (!game_input) pad[0] = uint8_t(ImGui::IsKeyDown(ImGuiKey_W) | (ImGui::IsKeyDown(ImGuiKey_A) << 1) |
                        (ImGui::IsKeyDown(ImGuiKey_S) << 2) | (ImGui::IsKeyDown(ImGuiKey_D) << 3) |
                        (ImGui::IsKeyDown(ImGuiKey_Space) << 4));
-      if (Mp16KeysTest()) {
+      if (lobby.settings.keys) {
         MenuPad::ApplyKeys(pad, menu_pad.Buttons());
         if (Mp16KeysSmoke())
           MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats()));
@@ -509,7 +510,7 @@ struct Session {
         // replay receives only the resulting action bytes.
         if (recorder.cursor && f->tick == 90) menu_pad.Move(MenuPad::Forward, 1500);
         const auto previous = shutdown.waiting;
-        if (shutdown.Observe(*f)) {
+        if (!lobby.settings.keys && shutdown.Observe(*f)) {
           leave_started = now;
           auto idle = LeaveSave::Idle;
           leave_save.compare_exchange_strong(idle, LeaveSave::Requested);
@@ -742,11 +743,11 @@ std::optional<CampaignWorld> HostCampaign() {
 
 void Launch(Session& state, int slots) {
   const auto tag = SessionTag(state.match);
-  auto campaign = HostCampaign();
+  auto campaign = state.lobby.settings.keys ? std::optional{CampaignWorld{}} : HostCampaign();
   state.unreadable_campaign = !campaign;
   if (!campaign) return;
   // Full rooms may reserve their first vacancy for its original player.
-  state.lobby.settings.late_join = (state.lobby.settings.late_join || Mp16JoinTest()) &&
+  state.lobby.settings.late_join = !state.lobby.settings.keys && (state.lobby.settings.late_join || Mp16JoinTest()) &&
       jip::LaunchRoster::CanLaunch(slots, state.lobby.settings.mask);
   if (Mp16BubbleTest()) state.lobby.settings.bubbles = 6;
   if (state.lobby.Launch(tag, tag ^ 0x167ac45u, std::move(*campaign))) {
@@ -795,6 +796,7 @@ void AutoRoom(Session& state, const std::optional<online::Party>& party, char la
     return;
   }
   if (party->slots != seats || state.slot < 1 || state.slot > seats) return;
+  if (label == 'a' && Mp16KeysTest()) state.lobby.SelectKeys(true);
   state.lobby.Select(uint8_t(state.slot - 1), true);
   if (label == 'a' && state.slot == 1 && state.lobby.settings.mask == full &&
       state.lobby.ready == full) Launch(state, party->slots);
@@ -870,19 +872,33 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     ImGui::PopID();
   }
   if (state.unreadable_campaign || campaign_error)
-    ImGui::TextUnformatted("Unable to load campaign records. Leave the room and check your save.");
+    ImGui::TextUnformatted(settings.keys ? "Keys load failed. Check the Free-for-All pack and restart the room."
+                                        : "Unable to load campaign records. Leave the room and check your save.");
   if (state.receiver.start && !state.engine) {
     if (state.failed) ImGui::TextUnformatted("Replay failed. Leave the room to retry.");
     else ImGui::Text("Catching up from launch... %u frames verified", state.checked);
   } else if (!lobby.locked() && Bit(state.slot)) {
+    if (state.slot == 1 && lobby.KeysAvailable()) {
+      bool keys = settings.keys;
+      if (ImGui::Checkbox("Keys to the City", &keys)) {
+        lobby.SelectKeys(keys);
+        state.unreadable_campaign = false;
+      }
+    }
+    if (settings.keys) {
+      ImGui::TextWrapped(lobby.KeysAvailable() ? "Keys to the City. No campaign saves or late joins."
+                                              : "Keys to the City requires TU6, Free-for-All and Getting Busy.");
+    }
     int preset = settings.presets[state.slot - 1] + 1;
     bool ready = (lobby.ready & Bit(state.slot)) != 0;
     if (ImGui::SliderInt("Local preset", &preset, 1, 8)) ready = false;
+    ImGui::BeginDisabled(settings.keys && !lobby.KeysAvailable());
     ImGui::Checkbox("Ready", &ready);
+    ImGui::EndDisabled();
     lobby.Select(uint8_t(preset - 1), ready);
     if (state.slot == 1) {
       const bool full = settings.mask == jip::LaunchRoster::Full(party->slots);
-      if (jip::LaunchRoster::CanLaunch(party->slots, settings.mask)) {
+      if (!settings.keys && jip::LaunchRoster::CanLaunch(party->slots, settings.mask)) {
         ImGui::Checkbox(full ? "Allow one reconnect (experimental)" : "Allow late joins (experimental)",
                         &settings.late_join);
         if (settings.late_join) {
@@ -898,6 +914,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
       ImGui::EndDisabled();
     }
   } else if (state.engine) {
+    if (settings.keys) ImGui::TextUnformatted("Keys    Z menu    I/K up/down    P select    Saves off");
     ImGui::Text("Tick %u   Delay %u   Input hash %08X", state.engine->tick(), unsigned(settings.delay),
                 unsigned(state.input_hash));
     ImGui::Text("Game applied %u frames   Source: %s", AppliedTicks(), state.game_input ? "Game actions" : "Keyboard check");
@@ -923,7 +940,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     ImGui::SameLine();
     if (state.slot == 1 && !state.tag_requested) ImGui::Checkbox("PvP", &settings.pvp);
     else ImGui::Text("PvP %s", state.engine->PvpEnabled() ? "on" : "off");
-    if (state.slot == 1) {
+    if (state.slot == 1 && !settings.keys) {
       std::lock_guard guard(races.mutex);
       ImGui::BeginDisabled(state.tag_requested);
       auto label = [](unsigned id) {
@@ -951,7 +968,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     if (settings.HasSkills())
       ImGui::TextUnformatted("Confirming agent skills");
     else if (state.slot == 1)
-      ImGui::Text("Campaign loaded: %d / %d", std::popcount(lobby.loaded), std::popcount(settings.mask));
+      ImGui::Text(settings.keys ? "Keys loaded: %d / %d" : "Campaign loaded: %d / %d", std::popcount(lobby.loaded), std::popcount(settings.mask));
     else
       ImGui::TextUnformatted(lobby.loaded & Bit(state.slot) ? "Waiting for the other campaigns" : "Loading campaign");
     if (!campaign_controller && state.launch_time && OnlineNowSeconds() - state.launch_time > 8)
@@ -1008,8 +1025,8 @@ void DrawLobby() {
       state = {};
       state.match = party->match;
       state.slot = slot;
-      state.lobby = Lobby(slot, {Layout().campaign_version});
       state.tag_available = Mp16TagAvailable();
+      state.lobby = Lobby(slot, {Layout().campaign_version}, state.tag_available);
     }
     if (state.engine && awaiting_respawn && respawn_ticks) {
       const auto points = AvailableSupplies();
@@ -1133,7 +1150,7 @@ void DrawLobby() {
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) menu_pad.Press(0x5800, 4096);
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) menu_pad.Press(0x5801, 8192);
     if (ImGui::IsKeyPressed(ImGuiKey_G, false)) menu_pad.Press(0x5804, 512);
-    if (Mp16KeysTest()) {
+    if (keys_active) {
       if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) menu_pad.Press(0x5815, 32);
       if (ImGui::IsKeyPressed(ImGuiKey_I, false)) menu_pad.Press(0x5810, 1);
       if (ImGui::IsKeyPressed(ImGuiKey_K, false)) menu_pad.Press(0x5811, 2);
@@ -1177,7 +1194,7 @@ void DrawLobby() {
     button("Left", 0x5812, 4);
     button("Right", 0x5813, 8);
     button("Y", 0x5803, 32768);
-    button(Mp16KeysTest() ? "Keys" : "Map", 0x5815, 32);
+    button(keys_active ? "Keys" : "Map", 0x5815, 32);
     if (ImGui::SmallButton("Run 2s")) menu_pad.Move(MenuPad::Forward, 2000);
     ImGui::SameLine();
     if (ImGui::SmallButton("Drive 2s")) menu_pad.Move(MenuPad::Accelerate, 2000);

@@ -41,7 +41,18 @@ struct RoomSave {
 // settings for launch. Before launch each guest owns just its own row.
 class Lobby {
  public:
-  explicit Lobby(int local, CampaignFormat format = {}) : local_(local), format_(format) {}
+  explicit Lobby(int local, CampaignFormat format = {}, bool keys_available = false)
+      : local_(local), format_(format), keys_available_(keys_available && format.version == 6) {}
+  bool KeysAvailable() const { return keys_available_; }
+
+  // Mode is part of each ready vote. A delayed vote for a different
+  // save policy must never let the host launch the room.
+  void SelectKeys(bool enabled) {
+    if (locked_ || local_ != 1 || (enabled && !keys_available_) || settings.keys == enabled) return;
+    settings.keys = enabled;
+    if (enabled) settings.late_join = false;
+    ready = 0;
+  }
   Start settings;
   uint16_t ready = 0;
   uint16_t loaded = 0;
@@ -56,12 +67,13 @@ class Lobby {
   void Select(uint8_t preset, bool is_ready) {
     if (preset >= 8 || locked_ || !(settings.mask & Bit(local_))) return;
     settings.presets[local_ - 1] = preset;
-    if (is_ready) ready |= Bit(local_);
+    if (is_ready && (!settings.keys || keys_available_)) ready |= Bit(local_);
     else ready &= ~Bit(local_);
   }
   const CampaignWorld& campaign() const { return campaign_; }
   bool Launch(uint32_t epoch, uint32_t seed, CampaignWorld world = {}) {
     if (local_ != 1 || locked_ || ready != settings.mask || !world.Valid(format_)) return false;
+    if (settings.keys && (!keys_available_ || world != CampaignWorld{})) return false;
     campaign_ = std::move(world);
     settings.epoch = epoch;
     settings.seed = seed;
@@ -103,7 +115,7 @@ class Lobby {
         return b;
       }
       Bytes b{1, uint8_t(settings.mask >> 8), uint8_t(settings.mask), uint8_t(ready >> 8), uint8_t(ready),
-              settings.bubbles, uint8_t(settings.pvp)};
+              settings.bubbles, uint8_t(settings.pvp | (settings.keys << 1))};
       b.insert(b.end(), settings.presets.begin(), settings.presets.end());
       return b;
     }
@@ -125,15 +137,15 @@ class Lobby {
       b.push_back(settings.HasSkills() && received_orbs_ == settings.mask);
       return b;
     }
-    return {3, settings.presets[local_ - 1], uint8_t(bool(ready & Bit(local_)))};
+    return {3, settings.presets[local_ - 1], uint8_t(bool(ready & Bit(local_)) | (settings.keys << 1))};
   }
   bool Receive(int from, Bytes b) {
     if (from == local_ || !(settings.mask & Bit(from)) || b.empty()) return false;
     if (local_ == 1) {
       if (!locked_) {
-        if (b.size() != 3 || b[0] != 3 || b[1] >= 8 || b[2] > 1) return false;
+        if (b.size() != 3 || b[0] != 3 || b[1] >= 8 || (b[2] >> 1) != settings.keys) return false;
         settings.presets[from - 1] = b[1];
-        if (b[2]) ready |= Bit(from);
+        if (b[2] & 1) ready |= Bit(from);
         else ready &= ~Bit(from);
         return true;
       }
@@ -181,11 +193,14 @@ class Lobby {
       return true;
     }
     if (!locked_ && b[0] == 1 && b.size() == 7 + kSeats) {
-      if ((b[1] * 256 + b[2]) != settings.mask || !b[5] || b[5] > kSeats || b[6] > 1) return false;
+      if ((b[1] * 256 + b[2]) != settings.mask || !b[5] || b[5] > kSeats || b[6] > 3) return false;
       if (std::any_of(b.begin() + 7, b.end(), [](uint8_t p) { return p >= 8; })) return false;
       ready = (ready & Bit(local_)) | ((b[3] * 256 + b[4]) & settings.mask & ~Bit(local_));
       settings.bubbles = b[5];
-      settings.pvp = b[6] != 0;
+      settings.pvp = (b[6] & 1) != 0;
+      const bool keys = (b[6] & 2) != 0;
+      if (keys != settings.keys) ready &= ~Bit(local_);
+      settings.keys = keys;
       for (int s = 1; s <= kSeats; ++s) if (s != local_) settings.presets[s - 1] = b[6 + s];
       return true;
     }
@@ -211,6 +226,8 @@ class Lobby {
     }
     auto start = Start::Decode(b);
     if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1])
+      return false;
+    if (start->keys != settings.keys || (start->keys && (!keys_available_ || received != CampaignWorld{})))
       return false;
     if (start->HasSkills()) {
       if (!locked_ || !(loaded & Bit(local_)) || start->skills[local_ - 1] != collected_[local_ - 1] ||
@@ -265,6 +282,7 @@ class Lobby {
   uint16_t confirmed_ = 0;
   int local_;
   CampaignFormat format_;
+  bool keys_available_ = false;
   bool locked_ = false;
 };
 }  // namespace crackdown::mp16

@@ -591,6 +591,10 @@ void SetInputSession(uint32_t next, int seat) {
     staged_join.reset();
     catching_up = false;
     SetReplayReady(0);
+    // A cancelled Keys deployment can leave the DLC world resident
+    // even before the input clock starts. Keep it read-only on exit.
+    if (keys_active) retired_campaign = true;
+    keys_active = false;
     launching = false;
     prepared_controller = 0;
     campaign_controller = 0;
@@ -2484,10 +2488,10 @@ void crackdown::hooks::Mp16KeysActivate(PPCContext& ctx, uint8_t* base, GuestFun
 }
 
 // Use TU6's own Free-For-All session selection and DLC save loader.
-// This test runs only in isolated loopback AutoRoom profiles.
+// The lobby validates DLC availability before accepting the locked mode.
 void crackdown::hooks::Mp16KeysLaunch(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   const auto options = ctx.r4.u32;
-  if (!Mp16KeysTest() || !mp16::launching ||
+  if (!mp16::keys_active || !mp16::launching ||
       !guest::Plausible(options) || !guest::CheckedMemory::ForGuestThread().Writable(options, 232))
     return original(ctx, base);
   const auto prior = guest::Load32(base, options + 228);
@@ -2525,7 +2529,8 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
       return fail();
     local = {base + data, size};
   }
-  if (Mp16KeysTest()) {
+  if (mp16::keys_active) {
+    if (local.size() != 10453 || guest::Load32(base, data + 4) != 4) return fail();
     // Cheat Mode.sav is a stock version 4 file even in TU6. Leave
     // conversion to the guest and never merge it into a campaign.
     CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys load ready={} bytes={} version={}", ready, size,
@@ -2644,7 +2649,7 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
 }
 
 void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!Mp16KeysTest() && !mp16::retired_campaign && !Mp16ReplayTest() && !mp16::catching_up) return original(ctx, base);
+  if (!mp16::keys_active && !mp16::retired_campaign && !Mp16ReplayTest() && !mp16::catching_up) return original(ctx, base);
   // The party has gone away but TU6 can keep the campaign loaded.
   // Its second controller no longer represents the departing agent.
   // Keep the title's no-write continuation for menu actions like Quit.
@@ -2654,7 +2659,7 @@ void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunc
   const auto reason = mp16::Call(ctx, base, calls.save_reason);
   if (!guest::Plausible(reason)) return;
   guest::Store32(base, reason + 4, action);
-  if (Mp16KeysTest()) {
+  if (mp16::keys_active) {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping Keys save action={}", action);
   } else {
     CRACKDOWN_ONLINE_EVENT("[MP16]", "skipping retired campaign save action={}", action);

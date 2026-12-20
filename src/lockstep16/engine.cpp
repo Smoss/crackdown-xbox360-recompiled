@@ -82,7 +82,7 @@ bool Start::Valid() const {
       if (!skills[i].Valid()) return false;
     } else if (skills[i] != AgentSkills{} || weapons[i] != WeaponUnlocks{}) return false;
   }
-  return epoch && (mask & 1) && std::popcount(mask) >= 2 && delay >= 1 && delay <= 12 &&
+  return !(keys && late_join) && epoch && (mask & 1) && std::popcount(mask) >= 2 && delay >= 1 && delay <= 12 &&
          bubbles >= 1 && bubbles <= kSeats &&
          std::all_of(presets.begin(), presets.end(), [](uint8_t p) { return p < 8; });
 }
@@ -91,7 +91,7 @@ Bytes Start::Encode() const {
   if (!Valid()) return {};
   Bytes b = Header(kStart, epoch, seed);
   Put(b, mask, 2);
-  b.insert(b.end(), {delay, bubbles, uint8_t(pvp | (late_join << 1))});
+  b.insert(b.end(), {delay, bubbles, uint8_t(pvp | (late_join << 1) | (keys << 2))});
   b.insert(b.end(), presets.begin(), presets.end());
   static_assert(15 + kSeats * (1 + kProfileBytes) <= 1400);
   if (HasSkills()) {
@@ -104,8 +104,9 @@ Bytes Start::Encode() const {
 }
 
 std::optional<Start> Start::Decode(std::span<const uint8_t> b) {
-  if (b.size() < 14 + kSeats || b[0] != kStart || b[13] > 3) return {};
+  if (b.size() < 14 + kSeats || b[0] != kStart || b[13] > 5) return {};
   Start s{uint32_t(Get(b, 1, 4)), uint32_t(Get(b, 5, 4)), uint16_t(Get(b, 9, 2)), b[11], b[12], (b[13] & 1) != 0};
+  s.keys = (b[13] & 4) != 0;
   s.late_join = (b[13] & 2) != 0;
   std::copy_n(b.begin() + 14, kSeats, s.presets.begin());
   b = b.subspan(14 + kSeats);

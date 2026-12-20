@@ -35,6 +35,7 @@ struct Start {
   std::array<AgentSkills, kSeats> skills{};
   std::array<WeaponUnlocks, kSeats> weapons{};
   bool late_join = false;
+  bool keys = false;
   bool HasSkills() const { return skills[0] != AgentSkills{}; }
   bool Valid() const;
   Bytes Encode() const;
