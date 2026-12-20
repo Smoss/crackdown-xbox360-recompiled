@@ -930,6 +930,7 @@ constexpr crackdown::hooks::GuestFunction kDlcCovers = nullptr;
 namespace crackdown {
 
 online::OnlineService& Online() { return *g_service->service; }
+bool Mp16Enabled() { return false; }
 bool OnlineRunning() { return g_service != nullptr; }
 void PumpOnlineService() { g_service->Tick(0.001); }
 void StopOnline() {}

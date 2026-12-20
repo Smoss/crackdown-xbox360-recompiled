@@ -14,6 +14,7 @@
 #include "launcher_l10n.h"
 #include "online/friend_view.h"
 #include "online_bridge.h"
+#include "mp16/overlay.h"
 #include "online_log.h"
 #include "online_runtime.h"
 #include "player_match.h"
@@ -53,6 +54,7 @@ bool OpenGuide(const GuideFocus& focus) {
 class InviteWatcher final : public rex::ui::DialogBase {
  public:
   bool Draw(ImGuiIO&) override {
+    if (Mp16Enabled()) mp16::DrawLobby();
     const double now = ImGui::GetTime();
     if (now < next_check_) return true;
     next_check_ = now + kInviteCheckSeconds;

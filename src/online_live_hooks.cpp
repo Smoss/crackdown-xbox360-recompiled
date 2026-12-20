@@ -164,6 +164,7 @@ OnlineSessionOwner g_session;
 void EndOnlineSession(const char* reason) {
   g_session.Release();
   CloseLiveSession(reason);
+  if (Mp16Enabled()) return;
   Online().CancelPlayerMatch();
   Online().LeaveFinishedMatch();
 }
@@ -419,7 +420,9 @@ void hooks::LiveSessionCreate(PPCContext& ctx, uint8_t* base, GuestFunction orig
     online::SessionOptions options;
     options.privacy = PrivacyOfOption(privacy);
     const int slots = int(std::clamp<uint32_t>(std::max(public_slots, private_slots), 2, online::kMaxParty));
-    Online().HostPlayerMatch({}, slots, options);
+    // Solo campaign creates a stock two-seat session even when no invitation is pending.
+    // The MP16 panel owns its separate directory advertisement for the whole room.
+    if (!Mp16Enabled()) Online().HostPlayerMatch({}, slots, options);
     if (Online().ContentUnverified()) ShowOnlineRefusal("content_unverified");
     CRACKDOWN_ONLINE_LOG("[XSESSION]", "host flags={:08X} slots={} privacy={} option={}", flags, slots,
                          options.privacy, privacy);

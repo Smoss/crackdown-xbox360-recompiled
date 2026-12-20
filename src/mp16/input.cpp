@@ -1,0 +1,1434 @@
+#include "mp16/input.h"
+#include "mp16/combat.h"
+
+#include <atomic>
+#include <cmath>
+#include <deque>
+#include <cstring>
+#include <mutex>
+#include <limits>
+#include <utility>
+#include <rex/kernel/heap.h>
+#include <rex/ppc/recompiled_code.h>
+#include <rex/kernel/title_runtime.h>
+
+#include "guest_checked_memory.h"
+#include "guest_image.h"
+#include "guest_layout.h"
+#include "guest_memory.h"
+#include "mp16/players.h"
+#include "lockstep_timing.h"
+#include "mp16/presence.h"
+#include "mp16/world_guest.h"
+#include "online_log.h"
+#include "online_runtime.h"
+
+namespace crackdown::mp16 {
+namespace {
+std::mutex mutex;
+std::atomic<uint32_t> epoch{0};
+std::optional<Pad> local;
+int local_slot = 0;
+uint32_t local_controller = 0, local_provider = 0;
+std::deque<Frame> pending;
+std::atomic<uint32_t> applied{0};
+PlayerRegistry16 registry;
+InputPool pool;
+// The game uses member index 1 for non-local input, but has only one
+// remote event map and one remote streaming tracker. Keep those indices
+// unchanged and give each additional controller its own backing objects.
+struct Remote {
+  uint32_t storage = 0;
+  uint32_t controller = 0;
+  uint32_t session = 0;
+  int index = 0;
+  bool extra = false;
+  bool bound = false;
+  bool tracking = false;
+  uint32_t spawned = 0;
+  uint32_t member() const { return storage; }
+  uint32_t tracker() const { return storage + 496; }
+  uint32_t event_manager() const { return storage + 656; }
+  uint32_t events() const { return event_manager() + 36; }
+  uint32_t temp() const { return storage + 736; }
+  uint32_t idle() const { return storage + 768; }
+};
+std::array<Remote, kSeats> remotes;
+thread_local Remote* creating = nullptr;
+uint16_t queued = 0;
+// The level loads its player cameras before the MP16 roster exists.
+// Preserve a bounded copy of their property records for later spawns.
+std::mutex properties_mutex;
+std::vector<uint8_t> camera_properties;
+
+uint32_t Call(PPCContext& ctx, uint8_t* base, hooks::GuestFunction fn,
+              uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0) {
+  auto call = ctx;
+  call.r3.u64 = a;
+  call.r4.u64 = b;
+  call.r5.u64 = c;
+  call.r6.u64 = d;
+  fn(call, base);
+  return call.r3.u32;
+}
+
+Remote* FindRemote(uint32_t controller) {
+  if (creating && creating->controller == controller) return creating;
+  const auto s = registry.Slot(controller);
+  return s ? &remotes[s - 1] : nullptr;
+}
+
+bool PrepareEvents(PPCContext& ctx, uint8_t* base, const Remote& r) {
+  const auto& calls = *SelectedGuest().calls;
+  // Use the title's 24-byte tree node allocator. The sentinel is
+  // destroyed by the title's tree destructor on member detach.
+  PPCContext alloc = ctx;
+  alloc.r3.u64 = 24;
+  alloc.r4.u64 = 4;
+  alloc.r5.u64 = 3;
+  alloc.r6.u64 = alloc.r7.u64 = alloc.r8.u64 = 0;
+  alloc.r9.u64 = 454;
+  calls.allocate_node(alloc, base);
+  const auto sentinel = alloc.r3.u32;
+  if (!guest::Plausible(sentinel)) return false;
+  for (int off : {0, 4, 8}) guest::Store32(base, sentinel + off, sentinel);
+  guest::Store8(base, sentinel + 20, 1);
+  guest::Store8(base, sentinel + 21, 1);
+  guest::Store32(base, r.events() + 4, sentinel);
+  guest::Store32(base, r.events() + 8, 0);
+  return true;
+}
+
+void ClearEvents(PPCContext& ctx, uint8_t* base, Remote& r) {
+  if (!r.bound) return;
+  Call(ctx, base, SelectedGuest().calls->destroy_tree, r.events());
+  guest::Store32(base, r.member() + 484, 0);
+  guest::Store32(base, r.controller + 5264, 0);
+  r.bound = false;
+}
+
+// Mirror the two passes in TU6 level startup. The dispatcher looks up
+// ordinary remote handlers at +36 and shared handlers at +60. Use the
+// member's own tree and a read-only view of the shared tree. Never swap
+// the game's event manager. Offline members normally have no saved events.
+void DispatchMember(PPCContext& ctx, uint8_t* base, const Remote& r) {
+  if (!r.bound || !guest::Load8(base, r.member() + 413)) return;
+  const auto data = guest::Load32(base, r.member() + 416);
+  const auto bytes = guest::Load32(base, r.member() + 420);
+  const auto manager = guest::Load32(base, kTu6EventManager);
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  if (!bytes || !guest::Plausible(data) || !mem.Readable(data, bytes) ||
+      !guest::Plausible(manager) || !mem.Readable(manager + 60, 12)) return;
+  for (int pass = 0; pass < 2; ++pass) {
+    std::memcpy(base + r.event_manager() + 60, base + manager + 60, 12);
+    auto call = ctx;
+    call.r7.u64 = 1;
+    Call(call, base, SelectedGuest().calls->dispatch_member, r.event_manager(), data, bytes, pass);
+  }
+}
+
+void RegisterExtra(PPCContext& ctx, uint8_t* base, Remote& r) {
+  const auto& calls = *SelectedGuest().calls;
+  const auto controller = r.controller;
+  const auto tracker = r.tracker();
+  Call(ctx, base, calls.make_tracker, tracker);
+  // The streaming manager installs its derived vtable after the base
+  // constructor. Its sector query at +24 is pure on the base tracker.
+  const auto streaming = guest::Load32(base, kTu6Streaming);
+  ConfigureTracker(base, streaming, tracker, r.index);
+  Call(ctx, base, calls.bind_tracker, tracker, controller, 0, 0);
+  // Attach controller's intrusive reference to the tracker, exactly as
+  // the title does after allocating a tracker from the two-element list.
+  const auto ref = controller + 5268;
+  const auto head = tracker + 4;
+  const auto first = guest::Load32(base, head + 4);
+  guest::Store32(base, ref + 12, tracker);
+  guest::Store32(base, ref + 8, head);
+  guest::Store32(base, ref + 4, first);
+  guest::Store32(base, head + 4, ref);
+  guest::Store32(base, first + 8, ref);
+  guest::Store8(base, tracker + 144, 1);
+  r.tracking = true;
+  const auto character = guest::Load32(base, controller + 292) - 32;
+  std::memcpy(base + tracker + 96, base + character + 320, 12);
+  if (guest::Load32(base, guest::Load32(base, character) + 1240) == kTu6GetSkills) {
+    for (int i = 0; i < 5; ++i)
+      Call(ctx, base, calls.set_skill, character + 7104, i, guest::Load8(base, kTu6SkillDefaults + i), 0);
+  }
+  guest::Store32(base, ctx.r3.u32, guest::Load32(base, kTu6RegisterResult));
+}
+thread_local uint32_t spawning = 0, source_transform = 0;
+thread_local Pose spawn_pose;
+thread_local uint8_t spawn_preset = 0;
+std::optional<Spawn> planned;
+uint32_t prepared_controller = 0;
+std::array<uint8_t, kSeats> presets{};
+std::array<Spawn, kSeats> formation{};
+}  // namespace
+
+void ConfigureSpawn(const Start& settings, int slot) {
+  std::lock_guard lock(mutex);
+  planned.reset();
+  presets = settings.presets;
+  formation = {};
+  ForEachSpawn(settings, [&](Spawn s) {
+    formation[s.slot - 1] = s;
+    if (s.slot == slot) planned = s;
+  });
+}
+
+void SetInputSession(uint32_t next, int seat) {
+  if (epoch == next && next) return;
+  std::lock_guard lock(mutex);
+  if (!next) {
+    launching = false;
+    prepared_controller = 0;
+    campaign_controller = 0;
+    hud_frames = 0;
+    planned.reset();
+  }
+  if (epoch == next) return;
+  fixed_step = false;
+  awaiting_respawn = false;
+  local_slot = seat;
+  pending.clear();
+  local.reset();
+  preview_slot = 0;
+  preview_status = 0;
+  applied = 0;
+  world.Reset(next);
+  epoch = next;
+  std::lock_guard poses(presence.mutex);
+  presence.local.reset();
+  presence.camera.reset();
+  presence.peer_error = {};
+  presence.remote = {};
+  presence.active = next != 0;
+}
+
+bool ReadLocalPad(Pad& pad) {
+  std::lock_guard lock(mutex);
+  if (!local) return false;
+  pad = *local;
+  return true;
+}
+
+bool QueueInputFrame(const Frame& frame) {
+  std::lock_guard lock(mutex);
+  if (pending.size() >= 128) return false;
+  pending.push_back(frame);
+  return true;
+}
+
+uint32_t AppliedTicks() { return applied.load(); }
+
+std::optional<Pose> SamplePose(uint8_t* base, uint32_t controller = 0) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto& layout = kLayoutTitleUpdate6;
+  if (!controller) controller = guest::Load32(base, layout.player_controller);
+  if (!guest::Plausible(controller)) return {};
+  const auto link = mem.Load32(controller + 292).value_or(0);
+  if (!guest::Plausible(link) || !guest::Plausible(link - 32)) return {};
+  const auto character = link - 32;
+  if (!mem.Readable(character, std::max({412u, layout.character_vehicle_flags + 1, layout.character_vehicle + 4})))
+    return {};
+  const auto xyz = character + kCharacterPositionOffset;
+  Pose p{guest::LoadFloat(base, xyz), guest::LoadFloat(base, xyz + 4), guest::LoadFloat(base, xyz + 8)};
+  const auto yaw = std::atan2(guest::LoadFloat(base, character + 280),
+                              guest::LoadFloat(base, character + 272));
+  if (std::isfinite(yaw)) p.yaw = yaw;
+  const float full = guest::LoadFloat(base, character + 404) * guest::LoadFloat(base, character + 408);
+  const float health = guest::LoadFloat(base, character + 400);
+  if (!p.Valid() || !std::isfinite(health) || !std::isfinite(full) || full <= 0) return {};
+  p.health = uint8_t(std::clamp(100.f * health / full, health > 0 ? 1.f : 0.f, 100.f));
+  p.driving = (guest::Load8(base, character + layout.character_vehicle_flags) & 0x18) == 0x18 &&
+              guest::Plausible(guest::Load32(base, character + layout.character_vehicle));
+  p.applied = applied.load();
+  return p;
+}
+
+// Explicit local four-window stress test. Select three distinct supply
+// points from TU6's own map, separated by more than one streaming radius.
+// All processes execute the same moves on the input timeline.
+std::optional<Pose> StreamingDestination(uint8_t* base, Pose origin, int seat) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto table = guest::Load32(base, kLayoutTitleUpdate6.orb_supply_points);
+  if (!guest::Plausible(table)) return {};
+  const auto count = mem.Load32(table + 8).value_or(0);
+  if (!count || count > 64 || !mem.Readable(table, count * 64 + 12)) return {};
+  std::array<Pose, 4> selected{origin};
+  if (seat < 2 || seat > int(selected.size())) return {};
+  // Pick the point farthest from its nearest existing leader. The
+  // table is geographically ordered, so taking adjacent rows would
+  // only exercise a single island. Break ties in table order.
+  for (int used = 1; used < seat; ++used) {
+    float best = 350.f * 350.f;
+    bool found = false;
+    for (unsigned i = 0; i < count; ++i) {
+      const auto addr = table + (i + 1) * 64;
+      Pose p{guest::LoadFloat(base, addr), guest::LoadFloat(base, addr + 4),
+             guest::LoadFloat(base, addr + 8)};
+      if (!p.Valid() || p.x <= 0 || p.z >= 0 || p.y < 0 || p.y > 500) continue;
+      // Keep the tracker exercise away from street combat. The street
+      // variant also covers the heavily defended docks and regeneration.
+      if (p.y < 40 && !Mp16StreetTest()) continue;
+      float nearest = std::numeric_limits<float>::max();
+      for (int j = 0; j < used; ++j) {
+        const float dx = selected[j].x - p.x, dz = selected[j].z - p.z;
+        nearest = std::min(nearest, dx * dx + dz * dz);
+      }
+      if (nearest > best) {
+        selected[used] = p;
+        best = nearest;
+        found = true;
+      }
+    }
+    if (!found) return {};
+  }
+  return selected[seat - 1];
+}
+
+void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
+  // The input pump runs on the title's main thread. Guest pointers stay here
+  // and are never used from the presenting thread.
+  static uint32_t block = 0, current = 0, initial_transform = 0;
+  static Pose origin{};
+  static std::array<RespawnTimer, kSeats> respawns{};
+  static int seat = 0;
+  static bool placed = false;
+  static uint32_t next_spawn_frame = 0;
+  static std::array<Spawn, kSeats> ring{};
+  const uint32_t wanted = epoch;
+  auto* runtime = REX_RUNTIME();
+  if (!runtime) return;
+  if (current != wanted && block) {
+    combat.store(CombatRoster{});
+    ResetWorld();
+    queued = 0;
+    physical_mask = 0;
+    for (auto& remote : remotes) remote.session = 0;
+    runtime->GetGuestHeap().SystemHeapFree(block);
+    block = current = initial_transform = 0;
+    seat = 0;
+    placed = false;
+    next_spawn_frame = 0;
+    ring = {};
+    respawns = {};
+  }
+  if (!wanted) {
+    // SimulationUpdate clears the suspend byte before each input pump
+    // and checks it immediately afterwards. Hold the first ready campaign
+    // here, including when another machine is still in its intro movie.
+    if (launching && campaign_controller && hud_frames >= 15 &&
+        !guest::Load32(base, kLayoutTitleUpdate6.coop_session)) {
+      const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+      if (guest::Plausible(timing))
+        guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
+    }
+    return;
+  }
+  const uint32_t count = guest::Load32(base, kTu6ActionCount);
+  if (!count || count > Pad{}.size()) return;
+  const auto& calls = *SelectedGuest().calls;
+  auto invoke = [&](hooks::GuestFunction fn, auto... args) {
+    return Call(ctx, base, fn, args...);
+  };
+  if (!block) {
+    const uint32_t addr = runtime->GetGuestHeap().SystemHeapAlloc(InputPool::kBytes + 320);
+    if (!pool.Bind(addr)) {
+      if (addr) runtime->GetGuestHeap().SystemHeapFree(addr);
+      return;
+    }
+    block = addr;
+    current = wanted;
+    pool.Initialize([&](auto p) { invoke(calls.make_provider, p); },
+                    [&](auto p) { invoke(calls.make_bank, p); },
+                    [&](auto... args) { invoke(calls.bind_bank, args...); });
+    // 82460A68 populates the stock network banks at manager+7712.
+    // Each 24-byte entry points to a mutable action handler. Its pressed
+    // and released bits at 88/89 must be independent for every player.
+    const auto memory = guest::CheckedMemory::ForGuestThread();
+    int handlers = 0;
+    for (int mode = 0; mode < 2; ++mode) {
+      for (uint32_t i = 0; i < count; ++i) {
+        const auto entry = manager + 7712 + mode * 1920 + i * 24;
+        const auto src = memory.Load32(entry + 12).value_or(0);
+        if (!guest::Plausible(src)) continue;
+        const auto offset = memory.Load32(src).value_or(0) - kTu6ActionVtable;
+        if (offset % 32 || offset >= 12 * 32) continue;
+        // Allocation sizes from the constructor switch in 8245ABC8.
+        const auto kind = offset / 32;
+        const auto size = kind < 2 ? 96u : (kind == 3 || kind >= 9 ? 112u : 104u);
+        if (!memory.Readable(src, size)) continue;
+        ++handlers;
+        for (int s = 1; s <= kSeats; ++s) {
+          auto dest = pool.At(s).state[mode] + i * 24;
+          const auto handler = pool.Handler(s, mode, i);
+          std::memcpy(base + dest, base + entry, 24);
+          std::memcpy(base + handler, base + src, size);
+          guest::Store32(base, dest + 12, handler);
+        }
+      }
+    }
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 input pool initialized actions={} handlers={}", count, handlers);
+  }
+  const auto scratch = block + InputPool::kBytes;
+  if (!initial_transform && !guest::Load32(base, kLayoutTitleUpdate6.coop_session)) {
+    const auto player = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+    const auto pose = SamplePose(base, player);
+    if (pose && pose->health && !pose->driving) {
+      const auto character = guest::Load32(base, player + 292) - 32;
+      const auto mem = guest::CheckedMemory::ForGuestThread();
+      // A strafe turns the visible character but leaves the camera facing
+      // the launch direction. Use the pad's original basis for remote
+      // controllers so a subsequent forward input has the same heading.
+      origin = *pose;
+      initial_transform = scratch;
+      std::memcpy(base + initial_transform, base + character + 272, 64);
+      std::optional<Spawn> offset;
+      {
+        std::lock_guard lock(mutex);
+        if (wanted != epoch) return;
+        if (prepared_controller == player && planned) {
+          // The stock campaign character is older than every additional
+          // agent. Give it the same seat on every machine.
+          seat = planned->slot;
+          ring = formation;
+          offset = ring[0];
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot=1 selected={} actual={} info={:08X}",
+              ring[0].preset, guest::Load8(base, player + 5967), guest::Load32(base, character + 152));
+        }
+        prepared_controller = 0;
+        planned.reset();
+      }
+      // The opening sequence overrides earlier placement. Apply the
+      // frozen roster once, after Start, using the physics-aware setter
+      // at character vtable +164 (also used by 822E7818).
+      const auto vt = guest::Load32(base, character);
+      if (offset && mem.Readable(character, 7007) &&
+          mem.Load32(vt + 164).value_or(0) == kTu6PositionAgent &&
+          guest::Plausible(guest::Load32(base, character + 1260))) {
+        const auto xyz = scratch + 64;
+        guest::StoreFloat(base, xyz, pose->x + offset->x_mm / 1000.f);
+        guest::StoreFloat(base, xyz + 4, pose->y);
+        guest::StoreFloat(base, xyz + 8, pose->z + offset->z_mm / 1000.f);
+        guest::StoreFloat(base, xyz + 12, 1.f);
+        invoke(calls.position_agent, character, xyz);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "ring placement slot={} offset={},{} mm",
+                               offset->slot, offset->x_mm, offset->z_mm);
+      }
+    }
+  }
+  // Schedule creation on the guest timeline. The presentation thread
+  // can see frame 15 a tick later on one client, changing character age.
+  if (!placed && seat && applied == 15) {
+    const auto peers = presence.Snapshot();
+    bool ready = true;
+    uint16_t members = 0;
+    for (const auto& spot : ring) {
+      if (!spot.slot || spot.slot == seat) continue;
+      members |= Bit(spot.slot);
+      const auto& peer = peers[spot.slot - 1];
+      if (!peer || !SameLaunchArea(origin, *peer)) ready = false;
+    }
+    if (ready) {
+      preview_slot.fetch_or(members);
+      placed = true;
+    }
+  }
+  // Everyone creates seats 2..N in ascending order. On a client the
+  // request for the host means that we still need its own playable body.
+  uint16_t requests = preview_slot.exchange(0) & ~physical_mask.load();
+  if (requests & Bit(1)) requests = (requests & ~Bit(1)) | Bit(seat);
+  if (requests) placed = true;
+  queued |= requests;
+  queued &= ~Bit(1);
+  // An empty network queue can make the pump run several times on
+  // one logical frame. Allocate only one body per applied update.
+  const int request = queued && applied.load() >= next_spawn_frame ? std::countr_zero(queued) + 1 : 0;
+  if (Bit(request)) {
+    queued &= ~Bit(request);
+    next_spawn_frame = applied.load() + 1;
+    const auto& point = ring[request - 1];
+    const auto self = SamplePose(base);
+    if (!self || point.slot != request) return;
+    spawn_pose = origin;
+    spawn_pose.x += point.x_mm / 1000.f;
+    spawn_pose.z += point.z_mm / 1000.f;
+    if (!CanPlacePeer(*self, spawn_pose)) return;
+    if (wanted != epoch) return;
+    const auto preset = point.preset;
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    const auto network = guest::Load32(base, kTu6Network);
+    const auto level = guest::Load32(base, kTu6Level);
+    const auto streaming = guest::Load32(base, kTu6Streaming);
+    const auto player = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+    const auto character = guest::Load32(base, player + 292) - 32;
+    auto& remote = remotes[request - 1];
+    const auto previous = guest::Load32(base, kTu6RemoteController);
+    const auto extra = previous && registry.Slot(previous);
+    const auto coop = guest::Load32(base, kLayoutTitleUpdate6.coop_session);
+    if (guest::Plausible(network) && mem.Readable(network, 1292) &&
+        guest::Plausible(streaming) && mem.Readable(streaming, 617)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "members={:08X},{:08X} self={:08X} count={} coop={:08X} trackers={} flags={:02X}",
+          guest::Load32(base, network + 1048), guest::Load32(base, network + 1052),
+          guest::Load32(base, network + 1240), guest::Load8(base, network + 763), coop,
+          guest::Load8(base, streaming + 616), guest::Load8(base, streaming + 584));
+    }
+    // 822AB778 returns without attaching a camera on exhaustion. A
+    // subsequent controller tick assumes it succeeded. Check its free
+    // list before constructing any persistent game objects.
+    const auto manager_addr = guest::Load32(base, kTu6CameraManager);
+    const auto head = mem.Load32(manager_addr + 260).value_or(0);
+    auto node = mem.Load32(head).value_or(0);
+    int cameras = 0;
+    for (int n = 0; node != head && guest::Plausible(node) && n < 64; ++n) {
+      const auto camera = mem.Load32(node + 8).value_or(0);
+      if (guest::Plausible(camera) && mem.Readable(camera + 5688, 28) &&
+          guest::Load8(base, camera + 5688) && !guest::Load32(base, camera + 5712)) {
+        ++cameras;
+      }
+      node = mem.Load32(node).value_or(0);
+    }
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} extra={} free cameras={}", request, extra, cameras);
+    // Use the camera constructor and the same list insertion as the
+    // property loader. The controller spawn path resets and attaches it.
+    if (!cameras && initial_transform && extra && !coop && !remote.controller && node == head &&
+        guest::Plausible(head) && mem.Readable(head, 12) && mem.Readable(manager_addr, 484)) {
+      const auto model = mem.Load32(previous + 7808).value_or(0);
+      const auto camera = invoke(calls.make_camera);
+      if (guest::Plausible(camera) && mem.Readable(camera, 7632) &&
+          guest::Plausible(model) && guest::Load32(base, camera) == mem.Load32(model).value_or(0)) {
+        // Start with a valid orthonormal basis even before tracking begins.
+        std::memcpy(base + camera + 272, base + initial_transform, 64);
+        std::vector<uint8_t> settings;
+        {
+          std::lock_guard lock(properties_mutex);
+          settings = camera_properties;
+        }
+        if (!settings.empty()) {
+          auto& heap = runtime->GetGuestHeap();
+          const auto properties = heap.SystemHeapAlloc(uint32_t(settings.size()));
+          if (!properties) return;
+          std::memcpy(base + properties, settings.data(), settings.size());
+          invoke(calls.load_camera, camera, properties);
+          heap.SystemHeapFree(properties);
+        }
+        guest::Store8(base, camera + 5688, 1);
+        guest::Store32(base, camera + 5712, 0);
+        if (mem.Load32(guest::Load32(base, head + 4) + 8).value_or(0) != camera) {
+          guest::Store32(base, scratch + 144, camera);
+          invoke(calls.link_camera, manager_addr + 256, head, scratch + 144);
+        }
+        const auto tail = guest::Load32(base, head + 4);
+        cameras = mem.Load32(tail + 8).value_or(0) == camera;
+      }
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "camera instance={:08X} linked={}", camera, cameras);
+    }
+    const bool can_spawn = cameras && mem.Readable(player, 5968) && !coop && !remote.controller && guest::Plausible(network) && mem.Readable(network, 1292) &&
+        guest::Plausible(level) && mem.Readable(level, 200) && !guest::Load32(base, level + 196) && guest::Plausible(streaming) &&
+        mem.Readable(streaming, 617) && (!previous || extra) &&
+        guest::Load32(base, network + 1048) == guest::Load32(base, network + 1240) &&
+        guest::Load32(base, network + 1240) == guest::Load32(base, player + 5264) &&
+        guest::Plausible(guest::Load32(base, network + 1240)) &&
+        !guest::Load32(base, network + 1052) &&
+        (extra ? guest::Load8(base, streaming + 616) == 2 :
+                  guest::Load8(base, streaming + 616) == 1 && !(guest::Load8(base, streaming + 584) & 8));
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "preview check slot={} safe={} net={:08X} level={:08X} stream={:08X} local={:08X} remote={:08X}",
+                            request, can_spawn, network, level, streaming, player, guest::Load32(base, kTu6RemoteController));
+    // The UI can draw while the guest allocates a camera and costume.
+    // Only report failure once an attempt actually exits without a body.
+    preview_status = 0;
+    struct SpawnAttempt {
+      ~SpawnAttempt() {
+        int loading = 0;
+        preview_status.compare_exchange_strong(loading, -1);
+      }
+    } attempt;
+    if (can_spawn) {
+      // Create the extra member without changing the local Xbox session tables.
+      // Mirror 82405B00, not the online join path which needs a live XSession.
+      // The title owns the controller, so keep its backing member across
+      // lobby changes until the controller is destroyed.
+      if (!remote.storage) {
+        remote.storage = runtime->GetGuestHeap().SystemHeapAlloc(768 + InputPool::kStride);
+        if (!remote.storage) return;
+        invoke(calls.make_member, remote.member());
+        const auto idle = remote.idle();
+        invoke(calls.make_provider, idle);
+        invoke(calls.make_bank, idle + 1932);
+        invoke(calls.bind_bank, idle, idle + 1932, 0);
+      }
+      const auto member = remote.member();
+      remote.extra = extra;
+      // Streaming sectors use one bit per tracker. An out-of-order
+      // release must not let the next allocation reuse a live bit.
+      uint16_t occupied = 3;
+      for (const auto& r : remotes)
+        if (r.tracking) occupied |= Bit(r.index + 1);
+      remote.index = extra ? std::countr_one(occupied) : 1;
+      if (remote.index >= kSeats) return;
+      if (extra && !PrepareEvents(ctx, base, remote)) return;
+      invoke(calls.reset_member, member);
+      guest::Store8(base, member + 312, 1);
+      auto* name = base + member + 424;
+      std::memset(name, 0, 32);
+      name[1] = 'P';
+      name[3] = uint8_t('0' + request / 10);
+      name[5] = uint8_t('0' + request % 10);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "preview member={:08X}", member);
+      creating = &remote;
+      const auto controller = invoke(calls.create_controller, level, 1, member, member + 424);
+      guest::Store32(base, kTu6RemoteController, previous);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "preview controller={:08X}", controller);
+      if (guest::Plausible(controller) && guest::Load32(base, member + 484) == controller) {
+        guest::Store8(base, member + 315, preset);
+        spawn_preset = preset;
+        // Use the level's complete spawn sequence, including tracker,
+        // player count and remote camera ownership.
+        // The factory publishes a controller before it owns a character.
+        // Resource priority immediately reads remote->character
+        // during the model load. Defer publication to tracker registration, which runs
+        // after the level attaches the character.
+        const auto old_camera = guest::Load32(base, manager_addr + 480);
+        spawning = controller;
+        source_transform = initial_transform ? initial_transform : character + 272;
+        invoke(calls.spawn_controller, scratch + 160, level, controller, 0);
+        if (extra) guest::Store32(base, manager_addr + 480, old_camera);
+        spawning = source_transform = 0;
+        const auto link = guest::Load32(base, controller + 292);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "preview character link={:08X}", link);
+        if (guest::Plausible(link)) {
+          const auto tracker = guest::Load32(base, controller + 5280);
+          if (registry.Attach(request, {controller, link - 32, tracker})) {
+            remote.controller = controller;
+            remote.session = wanted;
+            remote.spawned = applied.load();
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot={} selected={} actual={} info={:08X}", request,
+                preset, guest::Load8(base, controller + 5967), guest::Load32(base, link - 32 + 152));
+            if (extra) DispatchMember(ctx, base, remote);
+            if (request != seat) physical_mask.fetch_or(Bit(request));
+            preview_status = 1;
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} camera={:08X} private events={}", request,
+                guest::Load32(base, controller + 7808), extra ? guest::Load32(base, remote.events() + 8) : 0);
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "preview registered slot={} tracker={:08X} frame={}",
+                                   request, tracker, applied.load());
+          }
+        }
+      }
+    }
+    creating = nullptr;
+  }
+  if (seat > 1 && !queued && remotes[seat - 1].session == wanted && remotes[0].session != wanted) {
+    const auto owner = remotes[seat - 1].controller;
+    const auto host = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+    const auto cameras = guest::Load32(base, kTu6CameraManager);
+    const auto camera = guest::Load32(base, owner + 7808);
+    const auto tracker = guest::Load32(base, host + 5280);
+    const auto link = guest::Load32(base, host + 292);
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    // Mirror the game's local-player switch without toggling the Xbox
+    // session or replacing the streaming manager's two embedded trackers.
+    if (host != owner && guest::Plausible(link) && guest::Plausible(cameras) &&
+        mem.Load32(camera + 5712) == owner && guest::Load8(base, camera + 5688) &&
+        registry.Attach(1, {host, link - 32, tracker})) {
+      remotes[0].controller = host;
+      remotes[0].session = wanted;
+      remotes[0].spawned = applied.load();
+      // The stock spectator switch clears +2732 on the old owner.
+      // That disables gameplay input and skips its controller update.
+      // Both characters must keep processing their own input providers.
+      guest::Store8(base, owner + 2732, 1);
+      guest::Store32(base, kTu6RemoteController, host);
+      invoke(calls.select_player, owner);
+      invoke(calls.select_camera, cameras);
+      physical_mask.fetch_or(Bit(1));
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "slot=1 camera={:08X} private events=0",
+                             guest::Load32(base, host + 7808));
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "registered slot=1 tracker={:08X}", tracker);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "local view slot={} camera={:08X} expected={:08X}",
+                             seat, guest::Load32(base, cameras + 272), camera);
+    }
+  }
+  std::optional<Pad> capture;
+  const auto provider = invoke(calls.local_provider, manager);
+  // 8245C230 indexes physical device actions from +492 in steps of
+  // 20. Playback providers use the 8245BA58 layout instead.
+  const bool playback = provider == manager + 19264 || provider == manager + 21200;
+  const auto first = playback ? 12u : 492u;
+  const auto stride = playback ? 24u : 20u;
+  if (guest::Plausible(provider) && guest::CheckedMemory::ForGuestThread().Readable(provider, first + stride * count)) {
+    capture.emplace();
+    for (uint32_t i = 0; i < count; ++i) {
+      (*capture)[i] = uint8_t(invoke(calls.read_action, provider + first + stride * i));
+    }
+  }
+  int current_slot = 0;
+  Poses corrections{}, vitality{};
+  std::array<bool, kSeats> respawn{};
+  std::deque<Frame> batch;
+  {
+    std::lock_guard lock(mutex);
+    if (wanted != epoch) return;
+    current_slot = local_slot;
+    local = capture;
+    std::lock_guard poses(presence.mutex);
+    presence.local = SamplePose(base);
+    // Compare the simulated agent with the sender at the same applied
+    // frame count. Comparing the latest samples would include network lag.
+    for (int remote_slot = 1; remote_slot <= kSeats; ++remote_slot) {
+      const auto i = remote_slot - 1;
+      if (remote_slot == current_slot || remotes[i].session != wanted) continue;
+      static std::array<std::array<std::optional<Pose>, 128>, kSeats> histories;
+      static std::array<uint32_t, kSeats> sessions{}, reports{};
+      static std::array<bool, kSeats> dead{};
+      static std::array<FootCorrection, kSeats> recovery{};
+      static std::array<EarlyReports, kSeats> early{};
+      auto& history = histories[i];
+      auto& last_report = reports[i];
+      auto& error = presence.peer_error[i];
+      if (sessions[i] != wanted) {
+        history = {};
+        dead[i] = false;
+        recovery[i] = {};
+        early[i] = {};
+        sessions[i] = wanted;
+        last_report = 0;
+      }
+      const auto* player = registry.Find(remote_slot);
+      const auto report = early[i].Match(applied.load(), presence.remote[i]);
+      if (player) history[applied.load() % history.size()] = SamplePose(base, player->controller);
+      if (!presence.remote[i]) error.reset();
+      else if (report && report->applied > last_report) {
+        const auto& sim = history[report->applied % history.size()];
+        if (sim && sim->applied == report->applied) {
+          error = std::hypot(sim->x - report->x, sim->y - report->y, sim->z - report->z);
+          if (report->applied / 150 != last_report / 150) {
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} applied={} error={:.2f}m driving={}/{} hp={}/{}",
+                remote_slot, report->applied, *error, sim->driving, report->driving,
+                sim->health, report->health);
+          }
+          const auto& now = history[applied.load() % history.size()];
+          if (now && now->applied == applied) {
+            if (recovery[i].Ready(*now, *sim, *report)) corrections[i] = *report;
+            // TU6 can spare a remote agent that the owning campaign
+            // kills in the same blast. Reconcile only the roster's
+            // local replica and never a vehicle or an unrelated NPC.
+            if (now->applied - report->applied <= 12 && !now->driving && !report->driving &&
+                sim->health != report->health && now->health != report->health && *error < 12.f) {
+              vitality[i] = *report;
+              respawn[i] = dead[i] && report->health && !now->health;
+              if (bool(now->health) != bool(report->health) && *error > .2f)
+                corrections[i] = *report;
+            }
+          }
+          if (applied.load() - report->applied <= 12)
+            dead[i] = !report->health;
+          last_report = report->applied;
+        }
+      }
+    }
+    // The solo branch of the TU6 sync gate (82359B40) ends with
+    // this input pump. Use the same suspend byte as the co-op branch
+    // when a complete tick is not available. Continue polling the device.
+    const auto timing = guest::Load32(base, kLayoutTitleUpdate6.timing_object);
+    fixed_step = presence.local && capture && Bit(local_slot) && guest::Plausible(timing) &&
+                 !guest::Load32(base, kLayoutTitleUpdate6.coop_session);
+    if (!fixed_step) awaiting_respawn = false;
+    if (fixed_step) {
+      launching = false;
+      local_controller = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+      local_provider = pool.At(local_slot).address;
+      // Let the host finish this physics sample before consuming its
+      // matching input. Never stall indefinitely on a lost datagram.
+      if (pending.empty() || (current_slot != 1 && pending.size() < 4 &&
+                              !world.Available(applied.load()))) {
+        guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
+      } else {
+        batch.push_back(std::move(pending.front()));
+        pending.pop_front();
+      }
+    } else {
+      batch.swap(pending);
+    }
+    if (capture && !batch.empty() && std::any_of(capture->begin(), capture->end(), [](auto v){ return v != 0; })) {
+      static uint32_t last_tick = 0;
+      if (batch.back().tick - last_tick >= 30) {
+        last_tick = batch.back().tick;
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "active input tick={} device={:08X}", last_tick, provider);
+      }
+    }
+  }
+  // Guest calls must run outside the locks protecting the network feed.
+  for (int i = 0; i < kSeats; ++i) {
+    if ((!corrections[i] && !vitality[i]) || wanted != epoch || remotes[i].session != wanted) continue;
+    const auto link = guest::Load32(base, remotes[i].controller + 292);
+    if (!guest::Plausible(link) || !guest::CheckedMemory::ForGuestThread().Writable(link-32,412)) continue;
+    if (vitality[i]) {
+      const auto body = link - 32;
+      const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
+      if (full > 0 && std::isfinite(full)) {
+        const auto hp = vitality[i]->health;
+        if (respawn[i]) {
+          // A position write alone leaves the replica in its death state.
+          // Deliver the character event with a complete aligned transform.
+          const auto transform = scratch + 64;
+          const auto event = scratch + 128;
+          // The corpse's orientation can differ from the supply point.
+          // Rebuild an upright orthonormal basis from the owner's heading.
+          const float c = std::cos(vitality[i]->yaw), s = std::sin(vitality[i]->yaw);
+          std::memset(base + transform, 0, 64);
+          guest::StoreFloat(base, transform, c);
+          guest::StoreFloat(base, transform + 8, s);
+          guest::StoreFloat(base, transform + 20, 1.f);
+          guest::StoreFloat(base, transform + 32, -s);
+          guest::StoreFloat(base, transform + 40, c);
+          guest::StoreFloat(base, transform + 48, vitality[i]->x);
+          guest::StoreFloat(base, transform + 52, vitality[i]->y);
+          guest::StoreFloat(base, transform + 56, vitality[i]->z);
+          guest::StoreFloat(base, transform + 60, 1.f);
+          guest::Store32(base, event, guest::Load32(base, kTu6RespawnEvent));
+          guest::Store32(base, event + 4, transform);
+          invoke(calls.respawn_agent, body + 24, event);
+          remotes[i].spawned = applied.load();
+          corrections[i].reset();
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "supply respawn slot={} frame={} yaw={}", i+1, vitality[i]->applied, vitality[i]->yaw);
+          if (guest::Load32(base, remotes[i].controller + 292) != link) continue;
+        }
+        guest::StoreFloat(base,body+400,full*(hp / 100.f));
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "owner health slot={} frame={} hp={}", i+1, vitality[i]->applied, hp);
+      }
+    }
+    if (!corrections[i]) continue;
+    const auto& target = *corrections[i];
+    const auto xyz = scratch + 64;
+    guest::StoreFloat(base, xyz, target.x);
+    guest::StoreFloat(base, xyz + 4, target.y);
+    guest::StoreFloat(base, xyz + 8, target.z);
+    guest::StoreFloat(base, xyz + 12, 1.f);
+    invoke(calls.position_agent, link - 32, xyz);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "reconciled stationary agent slot={} frame={}", i + 1, target.applied);
+  }
+  for (const auto& f : batch) {
+    for (int s = 1; s <= kSeats; ++s) {
+      auto& r = remotes[s - 1];
+      if ((f.mask & Bit(s)) || r.session != wanted) continue;
+      r.session = 0;
+      physical_mask.fetch_and(uint16_t(~Bit(s)));
+      if (r.tracking) invoke(calls.set_streaming, r.tracker(), 0);
+      // Only remove controllers created by this session. The stock campaign
+      // controller and the current camera owner must survive a roster change.
+      // TU6 deregisters the camera, destroys the attached character and
+      // invokes Mp16ReleaseController for our private tables and tracker.
+      const auto controller = r.controller;
+      const auto mem = guest::CheckedMemory::ForGuestThread();
+      if (s > 1 && s != current_slot && controller != local_controller && r.storage &&
+          registry.Slot(controller) == s && mem.Load32(controller + 5264) == r.member() &&
+          mem.Load32(r.member() + 484) == controller) {
+        invoke(calls.remove_entity, controller);
+      }
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "departure slot={} frame={} detached={} tracking={} bound={}",
+          s, applied.load(), !registry.Slot(controller), r.tracking, r.bound);
+    }
+    const bool driver = Mp16DriverTest();
+    const bool tunnel = Mp16TunnelTest();
+    const bool returning = f.tick == 1200;
+    const bool move_agent = driver ? f.tick == 300
+                                  : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
+                                           : f.tick % 300 == 0;
+    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() &&
+        f.tick >= 300 && f.tick <= 1200 && move_agent) {
+      for (int s = 2; s <= 4; ++s) {
+        if ((driver || tunnel) ? s != 3 : (!returning && s != 1 + int(f.tick / 300))) continue;
+        const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
+        const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
+        auto target = (returning || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, s);
+        if (driver) {
+          target->x = 1928.f;
+          target->y = 10.92f;
+          target->z = -1783.f;
+        } else if (tunnel && !returning) {
+          // Follow the Door 1 curve in short steps so the road loads under the Agent.
+          constexpr float road[][3] = {
+              {1746.945f, -13.397f, -1702.188f}, {1732.56f, -17.077f, -1693.749f},
+              {1719.977f, -20.131f, -1686.381f}, {1708.67f, -22.557f, -1679.781f},
+              {1698.525f, -24.254f, -1673.841f}, {1689.755f, -25.209f, -1668.653f},
+              {1676.253f, -25.44f, -1660.355f}, {1666.012f, -24.034f, -1653.288f},
+              {1654.889f, -25.628f, -1638.577f}, {1642.265f, -26.505f, -1621.802f},
+              {1636.509f, -30.585f, -1602.046f}};
+          const auto& point = road[(f.tick - 300) / 60];
+          target->x = point[0];
+          target->y = point[1];
+          target->z = point[2];
+        }
+        if (!pose || !pose->health || pose->driving || !target) {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "stream test unavailable slot={} frame={}", s, f.tick);
+          continue;
+        }
+        if (returning) {
+          target->x += ring[s - 1].x_mm / 1000.f;
+          target->z += ring[s - 1].z_mm / 1000.f;
+        }
+        const auto body = guest::Load32(base, controller + 292) - 32;
+        const auto xyz = scratch + 64;
+        guest::StoreFloat(base, xyz, target->x);
+        guest::StoreFloat(base, xyz + 4, target->y + 0.5f);
+        guest::StoreFloat(base, xyz + 8, target->z);
+        guest::StoreFloat(base, xyz + 12, 1.f);
+        invoke(calls.position_agent, body, xyz);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "stream move slot={} frame={} xyz={},{},{}",
+            s, f.tick, target->x, target->y, target->z);
+      }
+    }
+    // The campaign regeneration menu suspends only its owner's world.
+    // Deliver the native respawn event on the same simulation step for
+    // each copy of a fallen Agent, at its original supply-point offset.
+    if (fixed_step && placed && initial_transform) {
+      for (int i = 0; i < kSeats; ++i) {
+        if (!(f.mask & Bit(i + 1)) || !ring[i].slot) continue;
+        auto& r = remotes[i];
+        if (i + 1 != current_slot && r.session != wanted) continue;
+        const auto controller = i + 1 == current_slot ? local_controller : r.controller;
+        const auto pose = SamplePose(base, controller);
+        if (driver && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
+          // Local fixture only. Reproduce a dead Agent still seated in a wreck.
+          const auto body = guest::Load32(base, controller + 292) - 32;
+          const auto car = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+          guest::StoreFloat(base, car + 400, 0.f);
+          invoke(calls.wreck_vehicle, car, 0, 0, 0);
+          guest::StoreFloat(base, body + 400, 0.f);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "driver wreck slot=3 frame={}", f.tick);
+        }
+        // A dead driver can remain seated indefinitely. The native character
+        // respawn handles the transition back to a standing Agent.
+        if (i + 1 == current_slot && pose) awaiting_respawn = !pose->health;
+        if (!respawns[i].Advance(pose && !pose->health)) continue;
+        const auto body = guest::Load32(base, controller + 292) - 32;
+        const auto transform = scratch + 64;
+        const auto event = scratch + 128;
+        std::memcpy(base + transform, base + initial_transform, 64);
+        guest::StoreFloat(base, transform + 48, origin.x + ring[i].x_mm / 1000.f);
+        guest::StoreFloat(base, transform + 52, origin.y + .05f);
+        guest::StoreFloat(base, transform + 56, origin.z + ring[i].z_mm / 1000.f);
+        guest::Store32(base, event, guest::Load32(base, kTu6RespawnEvent));
+        guest::Store32(base, event + 4, transform);
+        invoke(calls.respawn_agent, body + 24, event);
+        r.spawned = applied.load();
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "ring respawn slot={} frame={} state={}",
+            i+1, applied.load(), guest::Load32(base, controller + 8052));
+      }
+    }
+    // Mirror the end of the title's spawn transition for offline members.
+    // Controller state 1/2 belongs to the normal loading sequence.
+    for (int s = 1; s <= kSeats; ++s) {
+      const auto& r = remotes[s - 1];
+      if (r.session != wanted) continue;
+      const auto age = applied.load() - r.spawned;
+      const bool spawning_now = age == 2 || age == 120 || age == 300;
+      const bool inspect = Mp16StreamingTest() && f.tick % 150 == 0;
+      if (!spawning_now && !inspect) continue;
+      const auto link = guest::Load32(base, r.controller + 292);
+      if (!guest::Plausible(link)) continue;
+      const auto body = link - 32;
+      const auto state = guest::Load32(base, r.controller + 8052);
+      const auto flags = guest::Load8(base, body + 187);
+      // 822C5068 resolves the character's model via +152/+512.
+      // Calling display while its streaming handles are pending can
+      // pass a null resource to the in-place fixups at 823F88B8.
+      const auto mem = guest::CheckedMemory::ForGuestThread();
+      const auto info = mem.Load32(body + 152).value_or(0);
+      const auto model = info ? mem.Load32(info + 512).value_or(0) : 0;
+      const bool loaded = guest::Plausible(model) && mem.Readable(model, 3) && guest::Load8(base, model);
+      if (inspect) {
+        const auto tracker = guest::Load32(base, r.controller + 5280);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "sector slot={} frame={} flags={:02X} display={} members={} xyz={},{},{}",
+            s, f.tick, flags, guest::Load32(base, body + 240), guest::Load32(base, body + 244),
+            guest::LoadFloat(base, tracker + 96), guest::LoadFloat(base, tracker + 100),
+            guest::LoadFloat(base, tracker + 104));
+      }
+      if (!spawning_now) continue;
+      if (!loaded && model && mem.Readable(model,3))
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "waiting costume slot={} flags={}/{}/{}", s,
+            guest::Load8(base,model),guest::Load8(base,model+1),guest::Load8(base,model+2));
+      if (!state && loaded) {
+        if (!(flags & 1)) invoke(calls.activate_agent, body);
+        if (!(flags & 2)) invoke(calls.display_agent, body, 30);
+      }
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} age={} state={} flags={:02X}/{:02X} loaded={} visible={} model={:08X} actor={:08X}",
+          s, age, state, flags, guest::Load8(base, body + 187), loaded, guest::Load8(base, body + 892),
+          guest::Load32(base, body + 7448), guest::Load32(base, body + 3008));
+    }
+    // Build the live set once per slot, including the campaign tracker.
+    if (fixed_step && physical_mask && f.tick % 10 == 0) {
+      PlayerRegistry16 active;
+      for (int s = 1; s <= kSeats; ++s) {
+        if (!(f.mask & Bit(s))) continue;
+        const auto& r = remotes[s - 1];
+        if (s != current_slot && r.session != wanted) continue;
+        const auto controller = s == current_slot ? local_controller : r.controller;
+        const auto pose = SamplePose(base, controller);
+        if (!pose) continue;
+        const auto tracker = guest::Load32(base, controller + 5280);
+        if (!guest::Plausible(tracker) || !guest::CheckedMemory::ForGuestThread().Readable(tracker, 160)) continue;
+        active.Attach(s, {controller, 0, tracker, int32_t(pose->x), int32_t(pose->z)});
+      }
+      const auto leaders = active.Cluster(f.bubbles).leaders;
+      const auto updated = active.UpdateStreaming(base, f.bubbles, [&](uint32_t tracker, bool enabled) {
+        invoke(calls.set_streaming, tracker, enabled);
+      });
+      world.leaders = updated ? std::popcount(leaders) : 0;
+      if (Mp16StreamingTest() && f.tick % 30 == 0) {
+        uint16_t streaming = 0;
+        for (int s = 1; s <= kSeats; ++s) {
+          const auto* p = active.Find(s);
+          if (!p) continue;
+          if ((guest::Load8(base, p->tracker + 136) & 14) == 14) streaming |= Bit(s);
+          if (s == current_slot && f.tick % 150 == 0) {
+            const auto body = guest::Load32(base, p->controller + 292) - 32;
+            const auto pose = SamplePose(base, p->controller);
+            const auto camera = guest::Load32(base, p->controller + 7808);
+            // TU6 double-buffers each render object's transform and
+            // visibility (823E3A00). Compare both against the camera.
+            const auto render = guest::Load32(base, body + 368);
+            if (guest::Plausible(render) && guest::CheckedMemory::ForGuestThread().Readable(render, 1808)) {
+              const auto asset = guest::Load32(base, render + 1684);
+              const auto ready = guest::Plausible(asset) && guest::CheckedMemory::ForGuestThread().Readable(asset, 1) &&
+                                 guest::Load8(base, asset);
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "skin seat={} tick={} ready={} mesh={:08X}/{:08X} alpha={}/{} detail={}/{} data={:08X}/{:08X}",
+                  s, f.tick, ready, guest::Load32(base, render + 796), guest::Load32(base, render + 1628),
+                  guest::Load8(base, render + 819), guest::Load8(base, render + 1651),
+                  guest::Load32(base, render + 824), guest::Load32(base, render + 1656),
+                  guest::Load32(base, render + 828), guest::Load32(base, render + 1660));
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "render seat={} tick={} obj={:08X} resource={:08X} depth={} d2={} flags={}/{}/{} buf={}/{} xyz={},{},{} other={},{},{}",
+                  s, f.tick, render, guest::Load32(base, render + 1684), guest::LoadFloat(base, render + 1768),
+                  guest::LoadFloat(base, render + 1764), guest::Load8(base, render + 1738),
+                  guest::Load8(base, render + 1739), guest::Load8(base, render + 1740),
+                  guest::Load8(base, render + 817), guest::Load8(base, render + 1649),
+                  guest::LoadFloat(base, render + 64), guest::LoadFloat(base, render + 68),
+                  guest::LoadFloat(base, render + 72), guest::LoadFloat(base, render + 896),
+                  guest::LoadFloat(base, render + 900), guest::LoadFloat(base, render + 904));
+            }
+            if (pose && guest::CheckedMemory::ForGuestThread().Readable(camera, 6544))
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "stream owner={} frame={} xyz={},{},{} visible={} model={:08X} camera={},{},{} state={} nearest={} lod={}",
+                  s, f.tick, pose->x, pose->y, pose->z, guest::Load8(base, body + 892),
+                  guest::Load32(base, body + 7448), guest::LoadFloat(base, camera + 320),
+                  guest::LoadFloat(base, camera + 324), guest::LoadFloat(base, camera + 328),
+                  guest::Load32(base, camera + 6540), guest::LoadFloat(base, body + 7028),
+                  guest::Load8(base, body + 7069));
+          }
+        }
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "stream check frame={} leaders={} enabled={} updated={}",
+            f.tick, leaders, streaming, updated);
+      }
+    }
+    // TU6 only cycles the two embedded trackers. Advance one external
+    // tracker per frame using its normal sector iterator.
+    if (physical_mask) {
+      static int cursor = 0;
+      for (int n = 0; n < kSeats; ++n) {
+        auto& r = remotes[cursor];
+        cursor = (cursor + 1) % kSeats;
+        if (r.session != wanted || !r.tracking) continue;
+        invoke(calls.tick_tracker, r.tracker());
+        break;
+      }
+    }
+    if (fixed_step && wanted == epoch) {
+      uint32_t driven = 0;
+      if (current_slot == 1 && world.test == 3) {
+        for (int s = 1; s <= kSeats; ++s) {
+          const auto& r = remotes[s - 1];
+          if (!(f.mask & Bit(s)) || (s != current_slot && r.session != wanted)) continue;
+          const auto controller = s == current_slot ? local_controller : r.controller;
+          const auto pose = SamplePose(base, controller);
+          if (!pose || !pose->driving) continue;
+          const auto body = guest::Load32(base, controller + 292) - 32;
+          driven = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+          break;
+        }
+      }
+      const auto previous = combat.load();
+      if (previous.session != wanted || previous.pvp != f.pvp)
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "combat tick={} pvp={}",f.tick,f.pvp);
+      CombatRoster roster{wanted, f.pvp};
+      // Until the final controller is created, every machine still
+      // controls the campaign Agent. Using the eventual local seat here
+      // would omit that seat's body from priority and physics queries.
+      const int owner_slot = remotes[0].session == wanted ? current_slot : 1;
+      {
+        for (int s = 1; s <= kSeats; ++s) {
+          const auto& r = remotes[s - 1];
+          if (!(f.mask & Bit(s)) || (s != owner_slot && r.session != wanted)) continue;
+          const auto controller = s == owner_slot ? local_controller : r.controller;
+          const auto link = guest::Load32(base, controller + 292);
+          if (guest::Plausible(link)) {
+            roster.controllers[s - 1] = controller;
+            roster.characters[s - 1] = link - 32;
+          }
+        }
+      }
+      combat.store(roster);
+      // A held LT can retain an existing lock without a new lock request.
+      // Use the native unlock path on the same PvP transition on every peer
+      // so TU6 clears the reference and posts TargetUnLocked to listeners.
+      if (previous.session == wanted && previous.pvp && !roster.pvp) {
+        for (auto character : roster.characters) {
+          if (!character) continue;
+          const auto targeting = guest::Load32(base, character + kLayoutTitleUpdate6.character_targeting);
+          if (!guest::Plausible(targeting) || guest::Load32(base, targeting + 4) != character) continue;
+          const auto locked = guest::Load32(base, targeting + kLayoutTitleUpdate6.targeting_locked);
+          if (!roster.PreventLock(character, locked)) continue;
+          invoke(calls.target_lock, targeting, 0);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "unlock tick={} from={} to={} cleared={}", f.tick,
+              roster.Slot(character), roster.Slot(locked - 32),
+              guest::Load32(base, targeting + kLayoutTitleUpdate6.targeting_locked) == 0);
+        }
+      }
+      static uint32_t first_tick = 0;
+      const auto tick = lockstep::LogicalTick(base, kLayoutTitleUpdate6);
+      const auto frame = applied.load();
+      if (!frame) first_tick = tick;
+      if (frame == 0 || frame == 30 || frame % 300 == 0)
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "clock slot={} frame={} guest={} elapsed={} input={}",
+                               current_slot, frame, tick, tick - first_tick, f.tick);
+      // The first 64 bytes hold the immutable launch transform. Havok
+      // movement and blast replay need a separate aligned workspace.
+      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.characters);
+    }
+    pool.Apply(base, f, [&](auto... args) { invoke(calls.apply_pad, args...); });
+    std::lock_guard lock(mutex);
+    if (wanted != epoch) return;
+    ++applied;
+  }
+}
+uint32_t ControllerProvider(uint32_t controller) {
+  if (fixed_step && controller == local_controller) return local_provider;
+  const int slot = registry.Slot(controller);
+  if (!slot) return 0;
+  auto& r = remotes[slot - 1];
+  if (!r.session || r.session != epoch) return r.storage ? r.idle() : 0;
+  return pool.At(slot).address;
+}
+
+void ForgetController(PPCContext& ctx, uint8_t* base, uint32_t controller) {
+  const auto slot = registry.Slot(controller);
+  if (!slot) return;
+  auto& r = remotes[slot - 1];
+  if (r.tracking) {
+    const auto& calls = *SelectedGuest().calls;
+    Call(ctx, base, calls.set_streaming, r.tracker(), 0);
+    Call(ctx, base, calls.release_tracker, r.tracker());
+    Call(ctx, base, calls.destroy_tracker, r.tracker());
+    r.tracking = false;
+  }
+  ClearEvents(ctx, base, r);
+  registry.Detach(controller);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "controller released slot={} frame={}", slot, applied.load());
+  physical_mask.fetch_and(uint16_t(~Bit(slot)));
+  r.controller = r.session = 0;
+  preview_status = 0;
+}
+}  // namespace crackdown::mp16
+
+void crackdown::hooks::Mp16BindMember(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto controller = ctx.r3.u32;
+  const auto member = ctx.r4.u32;
+  auto* r = mp16::creating;
+  if (!r || !member || r->member() != member) r = mp16::FindRemote(controller);
+  if (!r || !r->extra) return original(ctx, base);
+  mp16::ClearEvents(ctx, base, *r);
+  if (!member) return;
+  if (member != r->member()) return original(ctx, base);
+  if (!guest::Load32(base, r->events() + 4) && !mp16::PrepareEvents(ctx, base, *r)) return;
+  r->controller = controller;
+  const auto& calls = *SelectedGuest().calls;
+  guest::Store32(base, controller + 5264, member);
+  guest::Store32(base, member + 484, controller);
+  guest::Store32(base, controller + 8044, 1);
+  guest::Store8(base, controller + 8048, 0);
+  auto add = [&](uint32_t key, uint32_t listener) {
+    guest::Store32(base, r->temp(), key);
+    guest::Store32(base, r->temp() + 4, listener);
+    mp16::Call(ctx, base, calls.insert_event, r->temp() + 16, r->events(), r->temp());
+  };
+  add(3, controller + 2724);
+  add(16, controller + 2836);
+  add(25, mp16::Call(ctx, base, calls.shared_listener));
+  r->bound = true;
+}
+
+// TU6 allocates separate player and pedestrian wrapper arrays. Expand
+// the first before TU6 sizes its backing storage. Preserve the NPC count.
+void crackdown::hooks::Mp16CharacterPool(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!Mp16Enabled()) return original(ctx, base);
+  const auto manager = ctx.r3.u32;
+  const auto count = guest::Load32(base, manager + 15640);
+  const auto pedestrians = guest::Load32(base, manager + 15644);
+  if (count == 2 && pedestrians == 150) {
+    guest::Store32(base, manager + 15640, mp16::kSeats);
+    if (guest::Load32(base, manager + 4) == count + pedestrians)
+      guest::Store32(base, manager + 4, mp16::kSeats + pedestrians);
+  }
+  original(ctx, base);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "character pool players={} pedestrians={} total={}",
+      guest::Load32(base, manager + 15640), pedestrians, guest::Load32(base, manager + 4));
+}
+
+void crackdown::hooks::Mp16CameraProperties(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto camera = ctx.r3.u32;
+  const auto records = ctx.r4.u32;
+  original(ctx, base);
+  if (!Mp16Enabled() || !guest::Load8(base, camera + 5688)) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  constexpr uint32_t limit = 64 * 1024;
+  for (uint32_t size = 0; size <= limit - 8;) {
+    const auto length = mem.Load32(records + size);
+    if (!length || *length > limit - size) return;
+    if (!*length) {
+      if (!mem.Readable(records, size + 8)) return;
+      std::lock_guard lock(mp16::properties_mutex);
+      mp16::camera_properties.assign(base + records, base + records + size + 8);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "saved player camera properties bytes={}", size + 8);
+      return;
+    }
+    if (*length < 8) return;
+    size += *length;
+  }
+}
+
+// Each controller claims a Player object from the AI system. Its
+// initializer unconditionally reads the three handles through +2520.
+// Grow the dynamic vector at construction, before any object is claimed.
+void crackdown::hooks::Mp16PlayerPool(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!Mp16Enabled()) return original(ctx, base);
+  const auto pool = ctx.r3.u32;
+  const auto count = guest::Load32(base, pool + 96);
+  if (count == 2) guest::Store32(base, pool + 96, mp16::kSeats);
+  original(ctx, base);
+  const auto begin = guest::Load32(base, pool + 132);
+  const auto end = guest::Load32(base, pool + 136);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "AI player pool default={} created={}", count, (end - begin) / 8);
+}
+
+void crackdown::hooks::Mp16Register(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  auto* r = mp16::creating;
+  if (r && r->extra && r->controller == ctx.r4.u32 && !ctx.r5.u8)
+    return mp16::RegisterExtra(ctx, base, *r);
+  original(ctx, base);
+}
+
+// TU6 allocates the slot records and the render buffers together. Grow
+// only the Agent render pool before either allocation. Otherwise switching
+// local cameras evicts the first costume to make room for the second.
+void crackdown::hooks::Mp16CostumePool(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!Mp16Enabled() || !mp16::launching) return original(ctx, base);
+  constexpr char name[] = "Ren_cCwTransCharacter";
+  const auto pool = ctx.r3.u32;
+  for (size_t i = 0; i < sizeof(name); ++i) {
+    const auto at = pool + 12 + uint32_t(i * 2);
+    if (guest::Load8(base, at) || guest::Load8(base, at + 1) != name[i])
+      return original(ctx, base);
+  }
+  uint32_t count = 0;
+  {
+    std::lock_guard lock(mp16::mutex);
+    count = mp16::CostumeCount(mp16::formation);
+  }
+  const auto stock = ctx.r4.u32;
+  ctx.r4.u64 = std::max(stock, count);
+  original(ctx, base);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "costume pool stock={} presets={} slots={} bytes/slot={}",
+      stock, count, guest::Load32(base, pool + 4), guest::Load32(base, pool + 8));
+}
+
+void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::fixed_step) {
+    // TU6 reads the first district's spawn list and passes the second
+    // district to the random selector. Either lookup can return null
+    // when a tracker crosses into a sector that has not streamed in yet.
+    const auto manager = guest::Load32(base, kTu6DistrictManager);
+    if (!manager) return;
+    const auto map = guest::Load32(base, manager + 260);
+    if (!map) return;
+    auto loaded = [&](uint32_t tracker) {
+      auto query = ctx;
+      query.r3.u64 = map;
+      query.f1.f64 = guest::LoadFloat(base, tracker + 96);
+      query.f2.f64 = guest::LoadFloat(base, tracker + 104);
+      SelectedGuest().calls->district_at(query, base);
+      return query.r3.u32 != 0;
+    };
+    if (!loaded(ctx.r9.u32)) ctx.r5.u64 = 0;
+    if (!loaded(ctx.r10.u32)) ctx.r7.u64 = 0;
+  }
+  original(ctx, base);
+}
+
+namespace crackdown::mp16 {
+namespace {
+// TU6's query walks two inline pointers at manager +608. The following
+// byte is the count, so extending the array in place would overwrite it.
+// Use the same +12 virtual for each live external tracker on a miss.
+void StreamContains(PPCContext& ctx, uint8_t* base, hooks::GuestFunction original, uint32_t except) {
+  const auto list = ctx.r3.u32, point = ctx.r4.u32;
+  original(ctx, base);
+  if (ctx.r3.u8 || !fixed_step || list != guest::Load32(base, kTu6Streaming) + 288) return;
+  const auto session = epoch.load();
+  if (!session) return;
+  for (const auto& r : remotes) {
+    if (!r.tracking || r.session != session || r.tracker() == except) continue;
+    if (Call(ctx, base, SelectedGuest().calls->tracker_contains, r.tracker(), point)) {
+      ctx.r3.u64 = 1;
+      return;
+    }
+  }
+}
+}  // namespace
+}  // namespace crackdown::mp16
+
+// TU6 unregisters an object from just the two embedded tracker trees
+// before clearing +244. Disabled external trackers also retain members.
+// Remove their entries while the key interface at entity +24 is alive,
+// otherwise enabling a new cluster can queue an already freed object.
+void crackdown::hooks::Mp16UnregisterEntity(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::fixed_step) {
+    const auto entity = ctx.r4.u32;
+    const auto membership = guest::Load32(base, entity + 244);
+    if (membership & 0xfffcu) {
+      for (const auto& r : mp16::remotes) {
+        if (!r.tracking || !(membership & mp16::Bit(r.index + 1))) continue;
+        mp16::Call(ctx, base, SelectedGuest().calls->forget_tracked_entity, r.tracker(), entity);
+      }
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16StreamContains(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  mp16::StreamContains(ctx, base, original, 0);
+}
+
+void crackdown::hooks::Mp16StreamContainsOther(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  mp16::StreamContains(ctx, base, original, ctx.r5.u32);
+}
+
+void crackdown::hooks::Mp16StreamFade(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto list = ctx.r3.u32, point = ctx.r4.u32;
+  original(ctx, base);
+  // Unlike the boolean queries, TU6 walks the two contiguous records
+  // directly. Extend only this distance cap. The caller still applies
+  // its own character fade and updates the correct render buffer.
+  if (ctx.f1.f64 >= 1 || !mp16::fixed_step ||
+      list != guest::Load32(base, kTu6Streaming) + 288) return;
+  const auto session = mp16::epoch.load();
+  if (!session) return;
+  const auto x = guest::LoadFloat(base, point), z = guest::LoadFloat(base, point + 8);
+  float nearest = std::numeric_limits<float>::max();
+  for (const auto& r : mp16::remotes) {
+    if (!r.tracking || r.session != session) continue;
+    const auto dx = x - guest::LoadFloat(base, r.tracker() + 96);
+    const auto dz = z - guest::LoadFloat(base, r.tracker() + 104);
+    nearest = std::min(nearest, std::fma(dz, dz, dx * dx));
+  }
+  if (nearest != std::numeric_limits<float>::max()) {
+    const auto fade = mp16::TrackerFade(nearest, guest::LoadFloat(base, kTu6FadeRadius),
+                                       guest::LoadFloat(base, kTu6FadeScale));
+    if (fade > ctx.f1.f64) ctx.f1.f64 = fade;
+  }
+}
+
+void crackdown::hooks::Mp16StreamPriority(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto point = ctx.r3.u32 & ~15u;  // lvx128
+  const auto bias = ctx.r4.s32;
+  const auto shared = ctx.r6.u32;
+  original(ctx, base);  // retain the camera-local priority at r5
+  if (!mp16::fixed_step) return;
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return;
+  float nearest = 150.f * 150.f;
+  for (auto body : roster.characters) {
+    if (!body) continue;
+    float distance = 0;
+    for (unsigned axis = 0; axis < 12; axis += 4) {
+      const float d = guest::LoadFloat(base, point + axis) -
+                      guest::LoadFloat(base, body + 320 + axis);
+      distance += d * d;
+    }
+    nearest = std::min(nearest, distance);
+  }
+  // TU6 averages proximity within 150 m and the object's priority class.
+  // Its stock shared result considers only the camera owner and one peer.
+  const float proximity = std::max(0.f, std::fma(-nearest, 1.f / 22500.f, 1.f));
+  guest::StoreFloat(base, shared, .5f * (proximity + std::fma(-float(bias), 1.f / 3.f, 1.f)));
+}
+
+void crackdown::hooks::Mp16SpawnTransform(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::spawning && ctx.r3.u32 == mp16::spawning && ctx.r4.u32 == ctx.r3.u32 + 5296) {
+    const auto transform = ctx.r4.u32;
+    guest::Store8(base, ctx.r3.u32 + 5967, mp16::spawn_preset);
+    std::memcpy(base + transform, base + mp16::source_transform, 64);
+    guest::StoreFloat(base, transform + 48, mp16::spawn_pose.x);
+    guest::StoreFloat(base, transform + 52, mp16::spawn_pose.y + 0.05f);
+    guest::StoreFloat(base, transform + 56, mp16::spawn_pose.z);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "applying reported peer position");
+  } else if (Mp16Enabled() && ctx.r3.u32 == guest::Load32(base, Layout().player_controller) &&
+             ctx.r4.u32 == ctx.r3.u32 + 5296 && !guest::Load32(base, Layout().coop_session)) {
+    std::optional<mp16::Spawn> plan;
+    {
+      std::lock_guard lock(mp16::mutex);
+      plan = mp16::planned;
+      if (plan) {
+        // This is the campaign character, always assigned to seat 1.
+        plan->preset = mp16::presets[0];
+        mp16::prepared_controller = ctx.r3.u32;
+        mp16::hud_frames = 0;
+        mp16::campaign_controller = ctx.r3.u32;
+      }
+    }
+    if (plan) {
+      guest::Store8(base, ctx.r3.u32 + 5967, plan->preset);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "local spawn slot={} preset={}", plan->slot, plan->preset);
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16ControllerUpdate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  auto previous = mp16::routed_provider;
+  mp16::routed_provider = mp16::ControllerProvider(ctx.r3.u32);
+  original(ctx, base);
+  mp16::routed_provider = previous;
+}
+
+void crackdown::hooks::Mp16ReadProvider(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::routed_provider) {
+    ctx.r3.u64 = mp16::routed_provider;
+    static thread_local std::array<uint32_t, mp16::kSeats> observed{};
+    const bool remote = mp16::routed_provider != mp16::local_provider;
+    // Every remote can call this in one update. Log each provider only once.
+    if (std::find(observed.begin(), observed.end(), mp16::routed_provider) == observed.end()) {
+      static thread_local unsigned cursor = 0;
+      observed[cursor++ % observed.size()] = mp16::routed_provider;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "input lookup remote={} provider={:08X} caller={:08X}",
+                             remote, mp16::routed_provider, uint32_t(ctx.lr));
+    }
+  }
+  else original(ctx, base);
+}
+
+void crackdown::hooks::Mp16ControllerProvider(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto provider = mp16::ControllerProvider(ctx.r3.u32);
+  if (provider) ctx.r3.u64 = provider;
+  else original(ctx, base);
+}
+
+void crackdown::hooks::Mp16ReleaseController(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  mp16::ForgetController(ctx, base, ctx.r4.u32);
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16Input(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  const auto manager = ctx.r3.u32;
+  original(ctx, base);
+  if (Mp16Enabled()) mp16::AfterInput(ctx, base, manager);
+}

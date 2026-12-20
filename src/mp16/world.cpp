@@ -1,0 +1,468 @@
+#include "mp16/world_guest.h"
+
+#include "guest_checked_memory.h"
+#include "guest_image.h"
+#include "guest_layout.h"
+#include "guest_memory.h"
+#include "mp16/input.h"
+#include "online_log.h"
+#include "online_runtime.h"
+#include "sync_checksum_dump.h"
+
+namespace crackdown::mp16 {
+namespace {
+using namespace guest;
+struct Vehicle {
+  uint32_t object = 0, body = 0, motion = 0, seen = 0, host = 0, last = 0;
+  Car state;
+};
+struct Simulation {
+  uint32_t session = 0, frame = 0, next = 0, target = 0;
+  uint16_t last_roster = 0;
+  BlastCursor dispatched;
+  uint32_t batch = 0, next_blast = 0;
+  int slot = 0;
+  bool replay = false;
+  std::map<uint32_t, Vehicle> vehicles;
+  std::deque<Blast> blasts;
+};
+thread_local Simulation sim;
+
+Point ReadPoint(uint8_t* base, uint32_t addr) {
+  return {LoadFloat(base, addr), LoadFloat(base, addr+4), LoadFloat(base, addr+8)};
+}
+
+void WritePoint(uint8_t* base, uint32_t addr, const Point& p) {
+  for (int i = 0; i < 3; ++i) StoreFloat(base, addr+4*i, p[i]);
+  StoreFloat(base, addr+12, 0);
+}
+
+// TU6 vehicle virtual +608 returns the chassis at +676. The Havok
+// motion object stores a four-column transform and two velocity vectors.
+bool ReadVehicle(uint8_t* base, Vehicle& v) {
+  const auto mem = CheckedMemory::ForGuestThread();
+  if (!Plausible(v.object) || !mem.Writable(v.object, 3124)) return false;
+  const auto body = Load32(base, v.object + 676);
+  if (!Plausible(body) || !mem.Writable(body, 148)) return false;
+  const auto motion = Load32(base, body + 80);
+  if (!Plausible(motion) || !mem.Writable(motion, 240)) return false;
+  const auto table = Load32(base, motion);
+  if (!Plausible(table) || mem.Load32(table+80) != kTu6MotionTransform ||
+      mem.Load32(table+84) != kTu6MotionLinear || mem.Load32(table+88) != kTu6MotionAngular) return false;
+  const uint32_t type = Load32(base, v.object) - 0x82000000u;
+  if (type >= 0x140000 || !type) return false;
+  auto& c = v.state;
+  if (c.id && (body != v.body || type != c.type)) return false;
+  v.body = body;
+  v.motion = motion;
+  c.type = type;
+  for (int i = 0; i < 3; ++i) c.basis[i] = ReadPoint(base, motion+16+16*i);
+  c.position = ReadPoint(base, motion+64);
+  c.velocity = ReadPoint(base, motion+208);
+  c.spin = ReadPoint(base, motion+224);
+  c.health = LoadFloat(base, v.object+400);
+  c.wreck = Load8(base, v.object+3040) != 0;
+  if (!c.id) {
+    c.id = ++sim.next;
+    c.origin = c.position;
+  }
+  return c.Valid();
+}
+
+void Observe(uint8_t* base, uint32_t vehicle) {
+  if (!sim.session) return;
+  auto& v = sim.vehicles[vehicle];
+  const bool fresh = !v.object;
+  v.object = vehicle;
+  if (!ReadVehicle(base, v)) {
+    static thread_local int failures = 0;
+    if (failures++ < 3) {
+      const auto mem = CheckedMemory::ForGuestThread();
+      auto b = mem.Load32(vehicle+676).value_or(0);
+      auto m = mem.Load32(b+80).value_or(0);
+      CRACKDOWN_ONLINE_EVENT("[WORLD]", "unsupported car={:08X} body={:08X} motion={:08X} table={:08X}",
+          vehicle,b,m,mem.Load32(m).value_or(0));
+    }
+    sim.vehicles.erase(vehicle);
+    return;
+  }
+  v.seen = sim.frame;
+  if (fresh) {
+    auto& c = v.state;
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} car={} type={:X} spawn={:.2f},{:.2f},{:.2f} hp={:.2f}",
+        sim.slot,c.id,c.type,c.position[0],c.position[1],c.position[2],c.health);
+  }
+}
+
+void Move(PPCContext& ctx, uint8_t* base, uint32_t scratch, Vehicle& v, const Car& car) {
+  for (int i = 0; i < 3; ++i) WritePoint(base, scratch+16*i, car.basis[i]);
+  WritePoint(base, scratch+48, car.position);
+  PPCContext call = ctx;
+  call.r3.u64 = v.body;
+  call.r4.u64 = scratch;
+  SelectedGuest().calls->move_body(call, base);
+  // Equivalent to the two verified motion virtual setters at +84/+88.
+  if (Load32(base, v.body+80) == v.motion) {
+    WritePoint(base, v.motion+208, car.velocity);
+    WritePoint(base, v.motion+224, car.spin);
+  }
+}
+
+void Destroy(PPCContext& ctx, uint8_t* base, Vehicle& v) {
+  if (Load8(base, v.object+3040)) return;
+  StoreFloat(base, v.object+400, 0);
+  PPCContext call = ctx;
+  call.r3.u64 = v.object;
+  call.r4.u64 = call.r5.u64 = call.r6.u64 = 0;
+  SelectedGuest().calls->wreck_vehicle(call, base);
+}
+
+Vehicle* Match(const Car& car) {
+  Vehicle* match = nullptr;
+  float best = 1.5f;
+  for (auto& [key,v] : sim.vehicles) {
+    if (v.host == car.id) return v.state.type == car.type ? &v : nullptr;
+    if (v.host || v.state.type != car.type) continue;
+    const float d = Distance(car.origin, v.state.origin);
+    if (d < best) {
+      best = d;
+      match = &v;
+    }
+  }
+  if (match) {
+    match->host = car.id;
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} matched={} host={} delta={:.3f}", sim.slot, match->state.id, car.id, best);
+  }
+  return match;
+}
+
+void Report(const Car& c, uint32_t id, uint32_t tick, float before, float after) {
+  // Up to 12 vehicles per 30 Hz step in the MP16 diagnostic.
+  static LogBudget samples(480, 2);
+  WriteOnlineLog(samples, "[WORLD]", std::format("local={} tick={} host={} xyz={:.3f},{:.3f},{:.3f} speed={:.3f} hp={:.2f} wreck={} before={:.3f} after={:.3f}",
+      sim.slot,tick,id,c.position[0],c.position[1],c.position[2],Distance(c.velocity,{}),c.health,c.wreck,before,after), OnlineLogKind::kDetail);
+}
+
+void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet) {
+  for (const auto& c : packet.cars) {
+    auto* v = Match(c);
+    if (!v || packet.frame <= v->last || !ReadVehicle(base,*v)) continue;
+    v->last = packet.frame;
+    auto& local = v->state;
+    const auto error = Distance(c.position,local.position);
+    if (error > 80) continue;
+    const bool destroyed = c.wreck && !local.wreck;
+    // A late packet from a car at speed must not rewind it on every
+    // frame. Extrapolate at most three simulation steps.
+    auto goal = c;
+    auto lag = sim.frame - packet.frame;
+    if (lag > 3 && Distance(c.velocity,{}) > .1f && !destroyed) continue;
+    for (int i = 0; i < 3; ++i) goal.position[i] += c.velocity[i] * (std::min(3u,lag)/30.f);
+    bool move = Distance(goal.position,local.position) > .075f ||
+                Distance(c.velocity,local.velocity) > .5f || Distance(c.spin,local.spin) > .15f;
+    for (int i = 0; i < 3; ++i) move |= Distance(c.basis[i],local.basis[i]) > .02f;
+    if (move) Move(ctx,base,scratch,*v,goal);
+    if (destroyed) Destroy(ctx,base,*v);
+    if (!local.wreck && !c.wreck && c.health > 0 && local.health > 0)
+      StoreFloat(base,v->object+400,c.health);
+    if ((packet.frame % 30 == 0 || destroyed || move || Distance(local.velocity,{}) > .2f) && ReadVehicle(base,*v))
+      Report(local,c.id,packet.frame,error,Distance(goal.position,local.position));
+  }
+}
+
+void DispatchBlasts(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet) {
+  for (const auto& b : packet.blasts) {
+    if (b.id <= sim.dispatched.last) continue;
+    const auto manager = Load32(base, kTu6ExplosionManager);
+    const auto mem = CheckedMemory::ForGuestThread();
+    if (!Plausible(manager) || !mem.Readable(manager,352)) continue;
+    const auto entry = manager+288+4*b.type;
+    if (entry >= Load32(base,manager+272) || !Plausible(Load32(base,entry))) continue;
+    if (!sim.dispatched.Accept(b.id)) continue;
+    WritePoint(base,scratch,b.position);
+    PPCContext call = ctx;
+    call.r3.u64 = manager;
+    call.r4.u64 = scratch;
+    call.r5.u64 = b.type;
+    call.r6.u64 = b.source;
+    sim.replay = true;
+    SelectedGuest().calls->point_blast(call,base);
+    sim.replay = false;
+  }
+}
+
+// Opt-in host controls exercise the actual physics and destruction paths.
+// Only the host applies the initial velocity. Observers receive normal traffic.
+void Test(PPCContext& ctx, uint8_t* base, uint32_t scratch, int request, const Point& player, uint32_t driven) {
+  Vehicle *a = nullptr, *b = nullptr;
+  float nearest = 80;
+  for (auto& [key,v] : sim.vehicles) {
+    if (v.state.wreck || (request == 3 && key != driven)) continue;
+    if (request == 2 && sim.target && v.state.id != sim.target) continue;
+    const auto d = Distance(player,v.state.position);
+    if (d < nearest) { nearest = d; a = &v; }
+  }
+  if (!a) return;
+  if (request == 2) {
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "test destruction car={} frame={}",a->state.id,sim.frame);
+    Destroy(ctx,base,*a);
+    sim.target = 0;
+    return;
+  }
+  nearest = 18;
+  for (auto& [key,v] : sim.vehicles) {
+    if (&v == a || v.state.wreck) continue;
+    auto d = Distance(a->state.position,v.state.position);
+    if (d > 2 && d < nearest) { nearest = d; b = &v; }
+  }
+  if (!b) return;
+  if (request == 3) {
+    // Agency garage bays face outwards. Stage a stationary crosswise
+    // obstacle only. The driver supplies all throttle and steering.
+    auto placed = b->state;
+    const auto& car = a->state;
+    Point radial{car.position[0]-1929.71f,0,car.position[2]+1800.f};
+    const auto radius = Distance(radial,{});
+    if (radius < 12 || radius > 22 || Distance(car.velocity,{}) > .5f) return;
+    placed.basis = car.basis;
+    std::swap(placed.basis[0],placed.basis[2]);
+    for (int i = 0; i < 3; ++i) {
+      placed.basis[0][i] *= -1;
+      placed.position[i] = car.position[i] + radial[i]*10.f/radius;
+    }
+    placed.velocity = placed.spin = {};
+    Move(ctx,base,scratch,*b,placed);
+    sim.target = placed.id;
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "staged car={} other={} frame={}",car.id,placed.id,sim.frame);
+    return;
+  }
+  auto hit = a->state;
+  for (int i = 0; i < 3; ++i) hit.velocity[i] = 19*(b->state.position[i]-hit.position[i])/nearest;
+  sim.target = b->state.id;
+  CRACKDOWN_ONLINE_EVENT("[WORLD]", "test impact car={} other={} frame={}",hit.id,sim.target,sim.frame);
+  Move(ctx,base,scratch,*a,hit);
+}
+
+// The campaign keeps TU6's debug object list disabled. The list has
+// no lifetime guarantees during loading. Walk the same sync interfaces
+// only on live members, in slot and host vehicle ID order. Never switch
+// on the global debug collector or retain a borrowed pointer across ticks.
+void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
+              const AgentObjects& agents) {
+  if (!sim.frame || sim.frame % 30 || sample.frame != sim.frame) return;
+  const auto mem = CheckedMemory::ForGuestThread();
+  const auto manager = Layout().sync_checksum_manager;
+  SyncChecksumDump dump;
+  dump.readable = true;
+  double sum = 0;
+  auto collect = [&](uint32_t object) {
+    const auto sync = object + 64;
+    if (!Plausible(object) || !mem.Writable(sync,88) || !Load8(base,sync+78)) return false;
+    const auto table = Load32(base,sync);
+    if (!Plausible(table) || !mem.Readable(table,16) || !Plausible(Load32(base,table+12))) return false;
+    auto call = ctx;
+    call.r3.u64 = sync;
+    call.r4.u64 = call.r5.u64 = 1;
+    call.r6.u64 = 0;
+    SelectedGuest().calls->checksum_object(call,base);
+    const uint64_t value = (uint64_t(Load32(base,sync+56)) << 32) | Load32(base,sync+60);
+    const double contribution = std::bit_cast<double>(value);
+    if (!std::isfinite(contribution)) return false;
+    dump.objects.push_back({sync,table,true,value});
+    ++dump.entries;
+    auto& group = dump.classes[table];
+    ++group.objects;
+    group.sum += contribution;
+    sum += contribution;
+    return true;
+  };
+  const bool native = Load8(base,kTu6SyncEnabled) && Load32(base,manager+20) != Load32(base,manager+16);
+  if (native) {
+    auto call = ctx;
+    call.r3.u64 = manager;
+    call.r4.u64 = call.r5.u64 = 1;
+    SelectedGuest().calls->recompute_checksum(call,base);
+    GuestBytes read = [&](uint32_t addr,uint32_t size,uint8_t* out) {
+      const auto* p = mem.View(addr,size,false);
+      if (!p) return false;
+      std::memcpy(out,p,size);
+      return true;
+    };
+    dump = ReadSyncChecksum(manager,read,256);
+    if (!dump.readable || dump.unreadable) return;
+  } else {
+    for (auto agent : agents)
+      if (agent && !collect(agent)) ++dump.unreadable;
+    auto cars = sample.cars;
+    std::sort(cars.begin(),cars.end(),[](auto& a,auto& b){ return a.id < b.id; });
+    for (const auto& car : cars) {
+      auto vehicle = std::find_if(sim.vehicles.begin(),sim.vehicles.end(),[&](const auto& pair){
+        return (publish ? pair.second.state.id : pair.second.host) == car.id;
+      });
+      if (vehicle == sim.vehicles.end() || !ReadVehicle(base,vehicle->second) ||
+          !collect(vehicle->second.object)) ++dump.unreadable;
+    }
+    dump.sum_bits = std::bit_cast<uint64_t>(sum);
+  }
+  const uint32_t count = native ? Load32(base,manager+64) : dump.entries;
+  const auto bits = dump.sum_bits;
+  static LogBudget checks(30, 500);
+  WriteOnlineLog(checks, "[MP16]", std::format(
+      "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
+      sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
+  if (Mp16StreamingTest() && sim.frame <= 1200) {
+    // One bounded line per comparison. A multi-line dump exceeds the
+    // diagnostic rate limit and loses the very object that drifted.
+    std::string values;
+    for (const auto& o : dump.objects)
+      values += std::format(" {:08X}={:016X}", o.vtable, o.value_bits);
+    static LogBudget samples(5, 500);
+    WriteOnlineLog(samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
+                   OnlineLogKind::kDetail);
+  }
+  // Capture both sides of the first comparison after an eviction. The
+  // host cannot otherwise tell which object differed on a remote client.
+  uint16_t roster = 0;
+  for (size_t i = 0; i < agents.size(); ++i)
+    if (agents[i]) roster |= Bit(int(i + 1));
+  const bool changed = sim.last_roster != roster;
+  sim.last_roster = roster;
+  if (changed || (!publish && !world.mismatch && sample.counted &&
+      (bits != sample.checksum || count != sample.counted))) {
+    for (size_t i = 0; i < agents.size(); ++i) {
+      const auto p = agents[i];
+      if (!p || !mem.Readable(p, 7036)) continue;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "detail seat={} xyz={},{},{} view={},{},{}",
+          i+1, LoadFloat(base,p+320), LoadFloat(base,p+324), LoadFloat(base,p+328),
+          LoadFloat(base,p+7024), LoadFloat(base,p+7028), LoadFloat(base,p+7032));
+    }
+    for (const auto& line : FormatSyncChecksum(dump,8))
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "{}",line);
+  }
+  if (dump.unreadable || !count || count > 65536) return;
+  {
+    std::lock_guard lock(world.mutex);
+    if (world.epoch != sim.session) return;
+    if (world.checks.size() == 16) world.checks.pop_front();
+    world.checks.push_back({sim.frame, count, bits});
+  }
+  if (publish) {
+    sample.checksum = bits;
+    sample.counted = count;
+  } else if (sample.counted) {
+    if (bits == sample.checksum && count == sample.counted) world.verified = sim.frame;
+    else if (!world.mismatch) {
+      world.mismatch = sim.frame;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 desync frame={} local={:016X} host={:016X} objects={}/{}",
+          sim.frame,bits,sample.checksum,count,sample.counted);
+    }
+  }
+}
+
+void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven, const AgentObjects& agents) {
+  const auto controller = Load32(base,Layout().player_controller);
+  if (!Plausible(controller)) return;
+  const auto link = Load32(base,controller+292);
+  if (!Plausible(link)) return;
+  auto player = ReadPoint(base,link-32+320);
+  if (!Bounded(player)) return;
+  if (int request = world.test.exchange(0)) Test(ctx,base,scratch,request,player,driven);
+  WorldFrame packet;
+  packet.frame = sim.frame;
+  for (auto& [key,v] : sim.vehicles)
+    if (ReadVehicle(base,v)) packet.cars.push_back(v.state);
+  // Moving cars and new wrecks take priority over parked traffic.
+  auto priority = [&](const Car& c) {
+    return Distance(c.position,player) - (Distance(c.velocity,{}) > .1f ? 200.f : 0.f)
+           - (c.id == sim.target ? 100.f : 0.f);
+  };
+  std::sort(packet.cars.begin(),packet.cars.end(),[&](auto& a,auto& b){return priority(a)<priority(b);});
+  if (packet.cars.size() > WorldFrame::kCars) packet.cars.resize(WorldFrame::kCars);
+  Checksum(ctx,base,packet,true,agents);
+  for (auto& c : packet.cars)
+    if (sim.frame % 30 == 0 || Distance(c.velocity,{}) > .2f)
+      Report(c,c.id,sim.frame,0,0);
+  while (!sim.blasts.empty() && sim.frame-sim.blasts.front().frame > 90) sim.blasts.pop_front();
+  // Keep the oldest burst for at least three sends before switching
+  // to the next batch, even if a chain reaction fills a single tick.
+  if (sim.blasts.size() > WorldFrame::kBlasts && sim.frame - sim.batch >= 3 &&
+      sim.frame - sim.blasts[WorldFrame::kBlasts-1].frame >= 3) {
+    sim.blasts.erase(sim.blasts.begin(),sim.blasts.begin()+WorldFrame::kBlasts);
+    sim.batch = sim.frame;
+  }
+  packet.blasts.assign(sim.blasts.begin(),sim.blasts.begin() +
+      std::min<size_t>(WorldFrame::kBlasts,sim.blasts.size()));
+  // The host also consumes the authoritative batch after its checksum.
+  // An immediate local explosion used to advance host damage by one step.
+  DispatchBlasts(ctx, base, scratch, packet);
+  auto bytes = packet.Encode(sim.session);
+  std::lock_guard lock(world.mutex);
+  if (world.epoch != sim.session) return;
+  if (world.outgoing.size() >= 4) world.outgoing.pop_front();
+  world.outgoing.push_back(std::move(bytes));
+}
+}  // namespace
+
+void ResetWorld() { sim = {}; }
+
+void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, const AgentObjects& agents) {
+  if (sim.session != session) {
+    ResetWorld();
+    sim.session = session;
+    sim.slot = slot;
+  }
+  sim.frame = frame;
+  std::erase_if(sim.vehicles, [frame](const auto& item){ return frame - item.second.seen > 3; });
+  if (frame % 150 == 0)
+    CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} frame={} vehicles={}",slot,frame,sim.vehicles.size());
+  if (slot == 1) Publish(ctx,base,scratch,driven,agents);
+  else if (auto packet = world.Take(frame)) {
+    Checksum(ctx,base,*packet,false,agents);
+    Apply(ctx,base,scratch,*packet);
+    DispatchBlasts(ctx,base,scratch,*packet);
+  }
+}
+}  // namespace crackdown::mp16
+
+void crackdown::hooks::Mp16WaterHeight(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // Ocean queries normally interpolate two double-buffered render
+  // textures. Peers may be rendering different wave phases on the same
+  // simulation step. Use TU6's undisplaced height for open water, the
+  // same result it returns when wave sampling is disabled. Local zones
+  // and the no-water sentinels have their own native height rules.
+  if (mp16::fixed_step && ctx.r5.s32 == -1) {
+    const auto water = guest::Load32(base, kTu6WaterManager);
+    if (guest::Plausible(water) && water == ctx.r3.u32) {
+      ctx.f1.f64 = guest::LoadFloat(base, water + 260);
+      return;
+    }
+  }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16VehicleTick(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::fixed_step) mp16::Observe(base,ctx.r3.u32);
+  original(ctx,base);
+}
+
+void crackdown::hooks::Mp16Blast(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  if (!fixed_step || !sim.session || ctx.r5.u32 >= 16 ||
+      ctx.r3.u32 != guest::Load32(base,kTu6ExplosionManager)) return original(ctx,base);
+  // The host decides the location and type. A replay uses TU6's point
+  // wrapper, which dispatches through this same entry with local pointers.
+  const auto position = ReadPoint(base,ctx.r4.u32+48);
+  if (!sim.replay) {
+    if (sim.slot == 1 && Bounded(position)) {
+      const auto source = guest::Load32(base,ctx.r1.u32+84) & 65535;
+      sim.blasts.push_back({++sim.next_blast,sim.frame,ctx.r5.u32,source,position});
+      if (sim.blasts.size()>96) sim.blasts.pop_front();
+    }
+    return;
+  }
+  // Nested explosions are separate events for the following batch.
+  sim.replay = false;
+  CRACKDOWN_ONLINE_EVENT("[WORLD]", "local={} explosion={} type={} xyz={:.3f},{:.3f},{:.3f} frame={}",
+      sim.slot,sim.dispatched.last,ctx.r5.u32,position[0],position[1],position[2],sim.frame);
+  original(ctx,base);
+}

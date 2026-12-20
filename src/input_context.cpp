@@ -1,4 +1,5 @@
 #include "input_context.h"
+#include "mp16/input.h"
 
 #include <atomic>
 #include <mutex>
@@ -102,5 +103,8 @@ void crackdown::hooks::GameplayInput(PPCContext& ctx, uint8_t* base, GuestFuncti
   if (ctx.r3.u32 == guest::Load32(base, Layout().player_controller)) {
     input_context::g_heartbeat.Beat();
   }
+  const auto previous = mp16::routed_provider;
+  mp16::routed_provider = mp16::ControllerProvider(ctx.r3.u32);
   original(ctx, base);
+  mp16::routed_provider = previous;
 }

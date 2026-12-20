@@ -156,6 +156,29 @@ inline constexpr GuestLayout kLayoutBase = {
     .crowd_arrival_count = 176,
 };
 
+inline constexpr uint32_t kTu6EventManager = 0x82E7B46C;
+inline constexpr uint32_t kTu6Network = 0x82E79C44;
+inline constexpr uint32_t kTu6Level = 0x82E79AD0;
+inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
+inline constexpr uint32_t kTu6RegisterResult = 0x830C88BC;
+inline constexpr uint32_t kTu6SkillDefaults = 0x82E38AFC;
+inline constexpr uint32_t kTu6GetSkills = 0x822C1B10;
+inline constexpr uint32_t kTu6CameraManager = 0x82E799C0;
+inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
+inline constexpr uint32_t kTu6FadeScale = 0x82C3972C;
+inline constexpr uint32_t kTu6FadeRadius = 0x82C3B438;
+inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
+inline constexpr uint32_t kTu6Streaming = 0x82E79778;
+inline constexpr uint32_t kTu6RemoteController = 0x82E7B3E0;
+inline constexpr uint32_t kTu6ActionVtable = 0x820B14C8;
+inline constexpr uint32_t kTu6RespawnEvent = 0x83095F60;
+inline constexpr uint32_t kTu6SyncEnabled = 0x82E79A1B;
+inline constexpr uint32_t kTu6ExplosionManager = 0x82E79A9C;
+inline constexpr uint32_t kTu6MotionTransform = 0x82A11A00;
+inline constexpr uint32_t kTu6MotionLinear = 0x82A11A20;
+inline constexpr uint32_t kTu6MotionAngular = 0x82A11A30;
+inline constexpr uint32_t kTu6ActionCount = 0x82E79D98;
+
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .camera_aspect = 0x82C3ACB8,
     .time_scale = 0x82CF6C98,

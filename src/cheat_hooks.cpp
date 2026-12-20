@@ -1,4 +1,7 @@
 #include "cheat_hooks.h"
+#include "mp16/combat.h"
+#include "mp16/input.h"
+#include "online_log.h"
 
 #include <algorithm>
 #include <array>
@@ -507,6 +510,17 @@ void crackdown_grenade_throw_spent(PPCRegister& equipped) { crackdown::cheats::E
 void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   using namespace crackdown::cheats;
   const uint32_t character = ctx.r3.u32;
+  if (mp16::fixed_step && guest::Plausible(ctx.r4.u32)) {
+    const auto roster = mp16::combat.load();
+    const auto info = ctx.r4.u32;
+    const auto source = Load32(base, info + 104);
+    const bool blocked = roster.Friendly(source, character);
+    if (roster.Slot(character)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "damage from={} to={} amount={} blocked={} type={}",
+          roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128));
+    }
+    if (blocked) return;
+  }
   if (ActsOn(base, Cheat::InfiniteHealth, character)) {
     return;
   }

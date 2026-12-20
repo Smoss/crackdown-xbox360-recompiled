@@ -15,6 +15,7 @@ void CreateOverlay(rex::ui::IUISystem& ui);
 
 // Removes it again; call before the UI system is released.
 void DestroyOverlay();
+bool PauseMapVisible();
 
 // The title's own draws, in draw order, that decide whether the native maps can be seen in a guest frame.
 void NoteHudBatch(const HudBatchBounds& batch);

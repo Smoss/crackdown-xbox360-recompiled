@@ -12,7 +12,7 @@
 namespace crackdown {
 
 // The game's co-op sync check (network error type 8) compares a sum of per-object doubles between the players. The
-// checksum manager (Base sub_8231B8E8, TU6 sub_8234F5B8) holds a vector of node pointers at +16..+20; each node's first
+// checksum manager (see the sync_checksum_manager address record) holds a vector of node pointers at +16..+20; each node's first
 // word is the object, whose byte +77 includes its double at +56 in the sum. Dumping it on both players at the error
 // names the object classes that diverged.
 inline constexpr uint32_t kSyncVectorBegin = 16;

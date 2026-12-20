@@ -102,13 +102,13 @@ test('malformed batches are refused with a clear code and store nothing', () => 
   bad(batch({ ctx: undefined }));
   bad(batch({ ctx: 'x' }));
   bad(batch({ ctx: context({ slot: 0 }) }));
-  bad(batch({ ctx: context({ slot: 5 }) }));
+  bad(batch({ ctx: context({ slot: 17 }) }));
   bad(batch({ ctx: context({ slot: 'two' }) }));
   bad(batch({ ctx: context({ platform: 7 }) }));
   bad(batch({ session: 'x' }));
   bad(batch({ peers: 'x' }));
   bad(batch({ peers: [null] }));
-  bad(batch({ peers: [peer({ ls: 9 })] }));
+  bad(batch({ peers: [peer({ ls: 17 })] }));
   bad(batch({ peers: [peer({ ping: { sent: 'many' } })] }));
   bad(batch({ events: 'x' }));
   bad(batch({ events: [null] }));
@@ -116,7 +116,7 @@ test('malformed batches are refused with a clear code and store nothing', () => 
   bad(batch({ events: [{ e: 'direct_attempt', f: 'x' }] }));
   bad(batch({ dropped: 'lots' }));
   bad(batch({ events: Array.from({ length: 201 }, () => ({ e: 'session_end' })) }), 'too_large');
-  bad(batch({ peers: Array.from({ length: 9 }, (_, i) => peer({ rs: (i % 4) + 1, ls: 2 })) }), 'too_large');
+  bad(batch({ peers: Array.from({ length: 16 }, (_, i) => peer({ rs: (i % 4) + 1, ls: 2 })) }), 'too_large');
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM tel_sessions').n, 0);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM tel_events').n, 0);
   assert.ok(env.hub.telemetrySummary(1).totals.rejected_batches >= 20);

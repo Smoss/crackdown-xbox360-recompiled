@@ -1,4 +1,6 @@
 #include "free_aim.h"
+#include "mp16/combat.h"
+#include "mp16/input.h"
 
 #include <atomic>
 #include <chrono>
@@ -13,6 +15,7 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "settings.h"
+#include "online_log.h"
 
 namespace {
 
@@ -38,7 +41,7 @@ int64_t NowMs() {
 
 bool Enabled() {
   uint8_t* base = crackdown::guest::Membase();
-  return base && crackdown::free_aim::Allowed(crackdown::Settings().free_aim.Get(), GuestMemory{base},
+  return base && !crackdown::mp16::fixed_step && crackdown::free_aim::Allowed(crackdown::Settings().free_aim.Get(), GuestMemory{base},
                                               crackdown::Layout());
 }
 
@@ -100,7 +103,23 @@ void crackdown::hooks::TargetingInput(PPCContext& ctx, uint8_t* base, GuestFunct
 // Locks the current candidate (r4 true) or releases the lock (r3 = targeting).
 void crackdown::hooks::TargetLock(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   const bool requested = (ctx.r4.u32 & 0xFF) != 0;
-  if (requested && !free_aim::LockRequest(requested, EngagedFor(base, ctx.r3.u32))) {
+  bool friendly = false;
+  if (requested && mp16::fixed_step) {
+    const auto roster = mp16::combat.load();
+    const auto owner = guest::Load32(base, ctx.r3.u32 + 4);
+    const auto candidate = guest::Load32(base, ctx.r3.u32 + 988);
+    friendly = roster.PreventLock(owner, candidate);
+    if (roster.Slot(owner) && mp16::AppliedTicks() % 30 == 0) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "aim tick={} from={} candidate={:08X} locked={:08X}",
+                             mp16::AppliedTicks(), roster.Slot(owner), candidate,
+                             guest::Load32(base, ctx.r3.u32 + Layout().targeting_locked));
+    }
+    if (candidate >= 32 && roster.Slot(owner) && roster.Slot(candidate - 32)) {
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "lock tick={} from={} to={} blocked={}",
+                             mp16::AppliedTicks(), roster.Slot(owner), roster.Slot(candidate - 32), friendly);
+    }
+  }
+  if (friendly || (requested && !free_aim::LockRequest(requested, EngagedFor(base, ctx.r3.u32)))) {
     ctx.r4.u64 = 0;
   }
   original(ctx, base);

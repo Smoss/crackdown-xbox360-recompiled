@@ -9,9 +9,9 @@ import { befriend, greeted, identity, makeHub } from './harness.js';
 // The production directory: no maxParty override.
 const production = () => makeHub({ maxParty: null });
 
-test('Crackdown parties hold two players; the room engine keeps its four seats', () => {
+test('Crackdown parties hold two players; the wire supports sixteen seats', () => {
   assert.equal(MAX_PARTY, 2);
-  assert.equal(ROOM_SLOTS, 4);
+  assert.equal(ROOM_SLOTS, 16);
   assert.equal(CAPABILITIES.max_party, 2);
   assert.equal(LIMITS.roomSockets, 2 * ROOM_SLOTS + 2);
   const env = production();

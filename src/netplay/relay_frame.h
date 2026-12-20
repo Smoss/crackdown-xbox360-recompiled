@@ -18,13 +18,13 @@ inline constexpr size_t kRelayHeaderBytes = 16;
 // The largest IPv4 UDP payload in a 1500-byte Ethernet frame.
 inline constexpr size_t kRelayMaxPayload = 1472;
 
-inline constexpr int kMaxSlot = 4;
+inline constexpr int kMaxSlot = 16;
 
-// Where the game sees the relayed participant in `slot` (1-4). Loopback, so a datagram that misses the relay is harmless.
-constexpr Endpoint RelayPeerEndpoint(int slot) { return Endpoint{0x7F0000F0u + uint32_t(slot), 1}; }
+// Where the game sees the relayed participant in `slot` (1-16). Loopback, so a datagram that misses the relay is harmless.
+constexpr Endpoint RelayPeerEndpoint(int slot) { return Endpoint{0x7F0000E0u + uint32_t(slot), 1}; }
 constexpr int RelayPeerSlot(const Endpoint& endpoint) {
-  return endpoint.port == 1 && endpoint.address > 0x7F0000F0u && endpoint.address <= 0x7F0000F0u + kMaxSlot
-             ? int(endpoint.address - 0x7F0000F0u)
+  return endpoint.port == 1 && endpoint.address > 0x7F0000E0u && endpoint.address <= 0x7F0000E0u + kMaxSlot
+             ? int(endpoint.address - 0x7F0000E0u)
              : 0;
 }
 

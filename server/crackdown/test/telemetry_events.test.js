@@ -289,7 +289,7 @@ test('slot 0 rows are lobby rows: their events count, they never count as a part
   assert.ok(s.recent_sessions.some((r) => r.diag === LOBBY));
 });
 
-test('slot validation stays strict: 1 to 4 with a party of 1 to 4, or 0 with party 0', () => {
+test('slot validation stays strict: 1 to 16 with a party of 1 to 16, or 0 with party 0', () => {
   const env = makeHub();
   const a = greeted(env, 1);
   const code = (ctx) => {
@@ -300,8 +300,8 @@ test('slot validation stays strict: 1 to 4 with a party of 1 to 4, or 0 with par
   assert.equal(code({ ...context({ slot: 0 }), party: undefined }), 'ok');
   assert.equal(code(context({ slot: 0, party: 0, host: true })), 'ok');
   assert.equal(env.hub.telemetrySession(DIAG).reporters.find((r) => r.slot === 0).ctx.host, false);
-  for (const bad of [{ slot: 0, party: 1 }, { slot: 0, party: 3 }, { slot: 1, party: 0 }, { slot: 5, party: 3 }, { slot: -1, party: 3 },
-    { slot: 1.5, party: 3 }, { slot: '0', party: 0 }, { slot: 2, party: 5 }, { slot: 0, party: 5 }]) {
+  for (const bad of [{ slot: 0, party: 1 }, { slot: 0, party: 3 }, { slot: 1, party: 0 }, { slot: 17, party: 3 }, { slot: -1, party: 3 },
+    { slot: 1.5, party: 3 }, { slot: '0', party: 0 }, { slot: 2, party: 17 }, { slot: 0, party: 17 }]) {
     assert.equal(code(context(bad)), 'bad_request', JSON.stringify(bad));
   }
   assert.equal(code(context({ slot: 4, party: 4 })), 'ok');

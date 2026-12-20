@@ -525,10 +525,10 @@ void TestPeerReports() {
   CHECK(peers->At(0)->Find("rs")->AsInt64() == 2 && peers->At(0)->Find("state")->AsString() == "connected");
   CHECK(peers->At(1)->Find("rs")->AsInt64() == 3 && peers->At(1)->Find("state")->AsString() == "lost");
 
-  // Slots outside 1-4 are ignored.
+  // Slots outside 1-16 are ignored.
   Telemetry u;
   PeerReport bad;
-  for (int slot : {0, 5, -1, 99}) {
+  for (int slot : {0, 17, -1, 99}) {
     bad.local_slot = slot;
     bad.remote_slot = 1;
     u.SetPeer(bad);

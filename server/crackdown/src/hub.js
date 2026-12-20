@@ -9,7 +9,7 @@ import { PROTECTION, RateLimiter, checkedCounts } from './abuse.js';
 import { Metrics, SAMPLE_MS, countryCode, platformCategory, sampleBucket, versionCategory } from './metrics.js';
 import { hmacSha256Hex, sha256Hex, toHex } from './sha256.js';
 import {
-  BUCKETS, CAPABILITIES, CONTENT_MASK, GAME_ID, LIMITS, MAX_PARTY, PROTOCOL, ProtocolError, canJoinSession, compatibleGuests, fail, ipGroup,
+  BUCKETS, CAPABILITIES, CONTENT_MASK, GAME_ID, LIMITS, MAX_PARTY, ROOM_SLOTS, isMp16, PROTOCOL, ProtocolError, canJoinSession, compatibleGuests, fail, ipGroup,
   contentRefusal, isInt, isLocalAddress, isObject, joinTokenHash, normalizeFriendCode, parseHello, parseLobbyPublish,
   parseGamePresence, parseLobbyRevision, parseSessionSettings, takeToken,
 } from './protocol.js';
@@ -1066,7 +1066,7 @@ export class Hub {
     if (!party) return;
     const members = this.membersOf(id).map((m) => ({ slot: m.slot, name: this.playerRow(m.player)?.name ?? '', hash: m.join_hash,
       owner: sha256Hex(`${this.meta('salt')}|seat|${id}|${m.player}`).slice(0, 16) }));
-    this.host.room?.(id, 'apply', { match: id, diag: party.diag, rev: party.revision, members, gone });
+    this.host.room?.(id, 'apply', { match: id, diag: party.diag, rev: party.revision, star: isMp16(party), members, gone });
   }
 
   broadcastParty(id) {
@@ -1098,6 +1098,9 @@ export class Hub {
   // A party from before peaks were kept (peak 0) stays uncounted, as metrics.roomClosed drops it.
   countJoin(party, seats, name) {
     this.host.sql.run('UPDATE parties SET peak = ? WHERE id = ? AND peak > 0 AND peak < ?', seats, party.id, seats);
+    if (isMp16(party)) {
+      name = this.membersOf(party.id).filter(m => m.slot !== 1).map(m => this.playerRow(m.player)?.name ?? '').join(', ');
+    }
     this.host.sql.run("UPDATE parties SET guest_name = ?, guest_left = '' WHERE id = ?", name, party.id);
     this.track(() => this.metrics.count('room_joins'));
     this.observeLive();
@@ -1141,9 +1144,14 @@ export class Hub {
   }
 
   // The places of a party: its game session's slots once there is one.
+  limitFor(client) {
+    return isMp16(client) ? ROOM_SLOTS : this.maxParty;
+  }
+
   capacityOf(partyId) {
     const ad = this.adOf(partyId);
-    return ad ? Math.min(ad.slots, this.maxParty) : this.maxParty;
+    const limit = this.limitFor(this.partyRow(partyId));
+    return ad ? Math.min(ad.slots, limit) : limit;
   }
 
   // Invites still out for a party that just filled up can no longer be accepted.
@@ -1219,7 +1227,7 @@ export class Hub {
     const party = this.partyRow(ad.party);
     const owner = this.playerRow(ad.owner);
     const members = this.membersOf(ad.party).length;
-    const capacity = Math.min(ad.slots, this.maxParty);
+    const capacity = Math.min(ad.slots, this.limitFor(ad));
     const content = contentRefusal(viewer, ad.requires);
     return {
       session: ad.id, name: this.displayName(ad.owner, owner?.name ?? DEFAULT_NAME), mode: ad.mode, privacy: ad.privacy,
@@ -1330,7 +1338,7 @@ const HANDLERS = {
     }
     const looksDifferent = hello.presence && wasOnline && this.friendLook(hello.player) !== seenBefore;
     if (hello.presence ? !wasOnline || renamed || looksDifferent : renamed) this.later(() => this.notifyStatus(hello.player));
-    return { player: hello.player, name: hello.name, friend_code: hello.player, time: now, capabilities: { ...CAPABILITIES, max_party: this.maxParty } };
+    return { player: hello.player, name: hello.name, friend_code: hello.player, time: now, capabilities: { ...CAPABILITIES, max_party: this.limitFor(hello) } };
   },
 
   ping() {
@@ -1654,7 +1662,7 @@ const HANDLERS = {
   'pm.host'(att, msg) {
     if (!att.presence) fail('bad_request', 'presence required');
     const slots = msg.slots ?? 2;
-    if (!isInt(slots, 2, this.maxParty)) fail('bad_request', 'slots expected');
+    if (!isInt(slots, 2, this.limitFor(att))) fail('bad_request', 'slots expected');
     const rules = msg.rules ?? {};
     if (!isObject(rules) || Object.keys(rules).length > LIMITS.ruleFields) fail('bad_request', 'rules expected');
     for (const [key, value] of Object.entries(rules)) {
@@ -1724,7 +1732,7 @@ const HANDLERS = {
     }
     const sessions = [];
     const open = (ad) => ad && this.liveAd(ad) && this.reachable(att, ad) && canJoinSession(att, ad) &&
-      this.membersOf(ad.party).length < Math.min(ad.slots, this.maxParty);
+      this.membersOf(ad.party).length < Math.min(ad.slots, this.limitFor(ad));
     for (const friend of this.friendsOf(att.player)) {
       const ad = this.host.sql.get('SELECT * FROM player_matches WHERE owner = ?', friend);
       if (open(ad)) sessions.push(this.adView(ad));

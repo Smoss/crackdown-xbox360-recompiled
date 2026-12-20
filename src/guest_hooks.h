@@ -22,6 +22,9 @@ void AudioReleaseHandle(PPCContext&, uint8_t*, GuestFunction original);
 
 void DamageEntry(PPCContext&, uint8_t*, GuestFunction original);
 void FireWeaponTracked(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16WaterHeight(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16VehicleTick(PPCContext&, uint8_t*, GuestFunction);
+void Mp16Blast(PPCContext&, uint8_t*, GuestFunction);
 void VehicleDamage(PPCContext&, uint8_t*, GuestFunction original);
 void EngineTorque(PPCContext&, uint8_t*, GuestFunction original);
 void WalkVelocity(PPCContext&, uint8_t*, GuestFunction original);
@@ -56,6 +59,24 @@ void MenuBlockDestroyed(PPCContext&, uint8_t*, GuestFunction original);
 void AimUpdate(PPCContext&, uint8_t*, GuestFunction original);
 void CameraUpdate(PPCContext&, uint8_t*, GuestFunction original);
 
+void Mp16ControllerUpdate(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16ReadProvider(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16ControllerProvider(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16ReleaseController(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16CostumePool(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16DistrictSpawn(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16UnregisterEntity(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16StreamContains(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16StreamContainsOther(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16StreamFade(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16SpawnTransform(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16CharacterPool(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16CameraProperties(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16PlayerPool(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16Register(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16BindMember(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16Input(PPCContext&, uint8_t*, GuestFunction original);
 void GameplayInput(PPCContext&, uint8_t*, GuestFunction original);
 
 void TargetingInput(PPCContext&, uint8_t*, GuestFunction original);
@@ -64,6 +85,8 @@ void AimRay(PPCContext&, uint8_t*, GuestFunction original);
 void FindBestTarget(PPCContext&, uint8_t*, GuestFunction original);
 
 void EngineMovie(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16Dossier(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16CampaignVideo(PPCContext&, uint8_t*, GuestFunction original);
 void PlayVideo(PPCContext&, uint8_t*, GuestFunction original);
 void SequenceFrame(PPCContext&, uint8_t*, GuestFunction original);
 
@@ -161,6 +184,47 @@ struct GuestCalls {
   // click handler, which the menu attaches through SystemLinkHandlerBound.
   GuestFunction element_show;
   uint32_t system_link_handler;
+  GuestFunction local_provider = nullptr;
+  GuestFunction read_action = nullptr;
+  GuestFunction make_provider = nullptr;
+  GuestFunction make_bank = nullptr;
+  GuestFunction bind_bank = nullptr;
+  GuestFunction apply_pad = nullptr;
+  GuestFunction make_member = nullptr;
+  GuestFunction reset_member = nullptr;
+  GuestFunction create_controller = nullptr;
+  GuestFunction spawn_controller = nullptr;
+  GuestFunction position_agent = nullptr;
+  GuestFunction activate_agent = nullptr;
+  GuestFunction display_agent = nullptr;
+  GuestFunction insert_event = nullptr;
+  GuestFunction dispatch_member = nullptr;
+  GuestFunction make_camera = nullptr;
+  GuestFunction link_camera = nullptr;
+  GuestFunction load_camera = nullptr;
+  GuestFunction tick_tracker = nullptr;
+  GuestFunction make_tracker = nullptr;
+  GuestFunction bind_tracker = nullptr;
+  GuestFunction release_tracker = nullptr;
+  GuestFunction destroy_tracker = nullptr;
+  GuestFunction destroy_tree = nullptr;
+  GuestFunction allocate_node = nullptr;
+  GuestFunction set_skill = nullptr;
+  GuestFunction set_streaming = nullptr;
+  GuestFunction shared_listener = nullptr;
+  GuestFunction move_body = nullptr;
+  GuestFunction wreck_vehicle = nullptr;
+  GuestFunction point_blast = nullptr;
+  GuestFunction recompute_checksum = nullptr;
+  GuestFunction checksum_object = nullptr;
+  GuestFunction respawn_agent = nullptr;
+  GuestFunction select_player = nullptr;
+  GuestFunction select_camera = nullptr;
+  GuestFunction remove_entity = nullptr;
+  GuestFunction district_at = nullptr;
+  GuestFunction tracker_contains = nullptr;
+  GuestFunction target_lock = nullptr;
+  GuestFunction forget_tracked_entity = nullptr;
 };
 
 }  // namespace crackdown::hooks

@@ -66,6 +66,9 @@ class LobbyMux final : public Transport {
   bool SendLobby(int slot, const LobbyDatagram& datagram);
   // The oldest waiting datagram from any participant; `slot` says which.
   bool TakeLobby(int& slot, LobbyDatagram& out);
+  // A dedicated consumer can reserve a virtual port without stealing guest datagrams.
+  void ReservePort(uint16_t port);
+  bool TakePort(uint16_t port, int& slot, LobbyDatagram& out);
 
   bool Send(const Endpoint& to, const uint8_t* data, size_t size) override;
   size_t Receive(uint8_t* buffer, size_t capacity, Endpoint& from) override;
@@ -82,6 +85,7 @@ class LobbyMux final : public Transport {
   Transport& inner_;
   mutable std::mutex mutex_;
   uint32_t tag_ = 0;
+  uint16_t reserved_ = 0;
   std::array<Endpoint, kMaxSlot + 1> peers_{};
   std::deque<std::pair<int, LobbyDatagram>> lobby_;
   std::deque<std::pair<Endpoint, std::vector<uint8_t>>> game_;

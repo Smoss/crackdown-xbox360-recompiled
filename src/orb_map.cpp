@@ -1,10 +1,14 @@
 #include "orb_map.h"
+#include "mp16/presence.h"
+#include "mp16/slot_color.h"
+#include "mp16/input.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <string>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -112,6 +116,7 @@ constexpr size_t kMaxMapImageId = 32;
 struct Dot {
   float x, y;  // layout units, from `Frame::origin`
   bool hidden;
+  int slot = 0;
 };
 
 struct Frame {
@@ -248,6 +253,20 @@ void ProjectOrbs(const PPCContext& entry, const PPCContext& after, uint8_t* base
       }
     }
   }
+  if (mp16::presence.active) {
+    const auto players = mp16::presence.Snapshot();
+    for (int i = 0; i < mp16::kSeats; ++i) {
+      if (!players[i]) continue;
+      t_override_x = players[i]->x;
+      t_override_z = players[i]->z;
+      PPCContext call = entry;
+      call.fpscr = after.fpscr;
+      call.r5.u64 = 1;
+      original(call, base);
+      if (call.r3.u32 & 0xff)
+        frame.dots.push_back({LoadFloat(base, marker + kMarkerX), LoadFloat(base, marker + kMarkerY), false, i + 1});
+    }
+  }
   t_override = false;
   Restore(base, marker, saved);
 
@@ -299,7 +318,7 @@ Frame MapFrame(uint8_t* base) {
   Frame frame;
   const bool show_agility = ShowOnMap(cheats::Cheat::AgilityOrbsOnMap);
   const bool show_hidden = ShowOnMap(cheats::Cheat::HiddenOrbsOnMap);
-  if ((!show_agility && !show_hidden) || !cheats::Available()) {
+  if (!mp16::presence.active && ((!show_agility && !show_hidden) || !cheats::Available())) {
     return frame;
   }
   // Held to the end, so neither the view nor any orb can be torn down while they are read.
@@ -323,6 +342,17 @@ Frame MapFrame(uint8_t* base) {
     info->second.district_known = true;
   }
 
+  if (mp16::presence.active) {
+    const auto players = mp16::presence.Snapshot();
+    for (int i = 0; i < mp16::kSeats; ++i) {
+      if (!players[i]) continue;
+      const auto& p = *players[i];
+      if (district_view && DistrictAt(p.x, p.z) != info->second.district) continue;
+      const auto [x, y] = WorldToView(t, p.x, p.z);
+      if (InsidePanel(x, y)) frame.dots.push_back({x, y, false, i + 1});
+    }
+    if (!cheats::Available() || (!show_agility && !show_hidden)) return frame;
+  }
   std::vector<std::pair<float, float>> supply_points;
   if (const uint32_t table = Load32(base, Layout().orb_supply_points); Plausible(table)) {
     const uint32_t count = std::min(Load32(base, table + kSupplyPointCountOffset), kMaxSupplyPoints);
@@ -374,7 +404,7 @@ class OrbMapOverlay final : public rex::ui::DialogBase {
     }
     // The dots show as much as the native map they belong to did in the last presented frame.
     const NativeMapVisibility shown = Presented();
-    if (shown.Minimap() > 0.0f && cheats::Available()) {
+    if (shown.Minimap() > 0.0f && (cheats::Available() || mp16::presence.active)) {
       std::lock_guard lock(g_minimap_mutex);
       DrawDots(window, g_minimap, kMinimapDotRadius, shown.Minimap());
     }
@@ -393,9 +423,38 @@ class OrbMapOverlay final : public rex::ui::DialogBase {
   static void DrawDots(const LayoutToWindow& window, const Frame& frame, float layout_radius, float opacity) {
     const float radius = std::max(1.5f, layout_radius * window.scale_y);
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    std::array<ImVec2, mp16::kSeats> badges{};
+    size_t used = 0;
     for (const Dot& dot : frame.dots) {
       const ImVec2 at(window.left + (frame.origin_x + dot.x) * window.scale_x,
                       window.top + (frame.origin_y + dot.y) * window.scale_y);
+      if (dot.slot) {
+        if (!mp16::presence.active) continue;
+        const auto label = std::to_string(dot.slot);
+        const auto size = ImGui::CalcTextSize(label.c_str());
+        if (used == badges.size()) continue;
+        // Keep the native projection as the anchor. Spread nearby badges
+        // outwards and draw a short line back to the true position.
+        ImVec2 badge = at;
+        const float spacing = size.y * 1.45f;
+        const auto overlaps = [&] {
+          for (size_t i = 0; i < used; ++i)
+            if (std::hypot(badges[i].x - badge.x, badges[i].y - badge.y) < spacing) return true;
+          return false;
+        };
+        for (int n = 0; n < 48 && overlaps(); ++n) {
+          const float angle = n * 2.399963f;
+          const float distance = spacing * (1.05f + n / 6.f * .35f);
+          badge = {at.x + distance * std::cos(angle), at.y + distance * std::sin(angle)};
+        }
+        badges[used++] = badge;
+        const auto color = Faded(mp16::SlotColor(dot.slot), opacity);
+        draw->AddLine(at, badge, color, 1.f);
+        draw->AddCircleFilled(badge, size.y * .67f, Faded(IM_COL32(12, 44, 70, 235), opacity));
+        draw->AddText({badge.x - size.x / 2, badge.y - size.y / 2}, color,
+                      label.c_str());
+        continue;
+      }
       draw->AddCircleFilled(at, radius + 1.0f, Faded(kOutlineColor, opacity));
       draw->AddCircleFilled(at, radius, Faded(dot.hidden ? kHiddenColor : kAgilityColor, opacity));
     }
@@ -422,6 +481,8 @@ void CreateOverlay(rex::ui::IUISystem& ui) { g_guard = ui.AddDialog(g_overlay); 
 
 void DestroyOverlay() { g_guard = {}; }
 
+bool PauseMapVisible() { return Presented().Map() > 0.f; }
+
 void NoteHudBatch(const HudBatchBounds& batch) {
   const std::optional<float> opacity = MinimapBatchOpacity(batch, g_minimap_centre_x, g_minimap_centre_y);
   if (opacity) {
@@ -441,6 +502,10 @@ void NotePresentedFrame() {
     std::lock_guard lock(g_native_mutex);
     before = g_presented;
     now = g_presented = g_native_frame.Present();
+  }
+  if (mp16::campaign_controller && mp16::hud_frames < 15) {
+    if (now.Minimap() > 0.f) ++mp16::hud_frames;
+    else mp16::hud_frames = 0;
   }
   LogVisibilityChange("minimap", before.Minimap() > 0.0f, now.Minimap() > 0.0f, now.minimap_opacity, now.minimap_cover);
   LogVisibilityChange("map image", before.Map() > 0.0f, now.Map() > 0.0f, now.map_opacity, now.map_cover);
@@ -537,7 +602,7 @@ void crackdown::hooks::OrbMinimapProjection(PPCContext& ctx, uint8_t* base, Gues
   using namespace crackdown::orb_map;
   const bool show_agility = ShowOnMinimap(crackdown::cheats::Cheat::AgilityOrbsOnMap);
   const bool show_hidden = ShowOnMinimap(crackdown::cheats::Cheat::HiddenOrbsOnMap);
-  if (t_override || (!show_agility && !show_hidden) || !crackdown::cheats::Available()) {
+  if (t_override || (!mp16::presence.active && ((!show_agility && !show_hidden) || !crackdown::cheats::Available()))) {
     original(ctx, base);
     return;
   }
@@ -557,7 +622,7 @@ void crackdown::hooks::OrbMinimapProjection(PPCContext& ctx, uint8_t* base, Gues
   t_anchor = marker;
   t_anchor_seen = now;
   t_anchor_shown = shown;
-  ProjectOrbs(entry, ctx, base, marker, shown, show_agility, show_hidden, original);
+  ProjectOrbs(entry, ctx, base, marker, shown, show_agility && cheats::Available(), show_hidden && cheats::Available(), original);
 }
 
 // Codegen hook where XUI sets an element's colour factor before drawing it: r3 = the render context, r4 = the factor
@@ -567,7 +632,7 @@ void crackdown_xui_element_opacity(PPCRegister& context, PPCRegister& factor, PP
   using namespace crackdown::orb_map;
   uint8_t* base = g_base;
   if (!base || !Plausible(element.u32) ||
-      (!ShowOnMap(crackdown::cheats::Cheat::AgilityOrbsOnMap) && !ShowOnMap(crackdown::cheats::Cheat::HiddenOrbsOnMap))) {
+      (!crackdown::mp16::presence.active && !ShowOnMap(crackdown::cheats::Cheat::AgilityOrbsOnMap) && !ShowOnMap(crackdown::cheats::Cheat::HiddenOrbsOnMap))) {
     return;
   }
   const uint32_t id = Load32(base, element.u32 + kElementId);

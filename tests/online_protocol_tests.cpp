@@ -6,6 +6,7 @@
 #include <string>
 
 #include "online/protocol.h"
+#include "mp16/service.h"
 
 using namespace crackdown::online;
 
@@ -194,8 +195,8 @@ void TestEventsDecode() {
   CHECK(back && back->kind == Kind::kMatchPeerBack);
   const auto left = DecodeServerMessage("{\"ev\":\"match.left\",\"slot\":1,\"reason\":\"disconnect\"}");
   CHECK(left && left->kind == Kind::kMatchLeft && left->slot == 1 && left->reason == "disconnect");
-  CHECK(!DecodeServerMessage("{\"ev\":\"match.peer_lost\",\"slot\":3}"));
-  CHECK(!DecodeServerMessage("{\"ev\":\"match.left\",\"slot\":4,\"reason\":\"disconnect\"}"));
+  CHECK(!DecodeServerMessage("{\"ev\":\"match.peer_lost\",\"slot\":17}"));
+  CHECK(!DecodeServerMessage("{\"ev\":\"match.left\",\"slot\":17,\"reason\":\"disconnect\"}"));
   const auto request = DecodeServerMessage(
       "{\"ev\":\"friend.request\",\"player\":\"ABCD-2345\",\"name\":\"Player\",\"display_name\":\"Player-A41C\"}");
   CHECK(request && request->kind == Kind::kFriendRequest && request->request.name == "Player-A41C");
@@ -211,10 +212,10 @@ void TestEventsDecode() {
 void TestMalformedMessagesAreRejected() {
   for (const char* text : {"", "x", "[]", "{}", "{\"re\":1}", "{\"ev\":5}", "{\"ev\":\"unknown\"}", "{\"ev\":\"match.peer\"}",
                            "{\"ev\":\"match.peer\",\"slot\":2,\"ip\":\"1.2.3.4\",\"port\":70000}",
-                           "{\"ev\":\"match.peer\",\"slot\":5,\"ip\":\"1.2.3.4\",\"port\":7001}",
+                           "{\"ev\":\"match.peer\",\"slot\":17,\"ip\":\"1.2.3.4\",\"port\":7001}",
                            "{\"ev\":\"match.peer\",\"slot\":0,\"ip\":\"1.2.3.4\",\"port\":7001}",
-                           "{\"ev\":\"match.left\"}", "{\"ev\":\"match.left\",\"slot\":9}",
-                           "{\"ev\":\"match.transport\",\"a\":1,\"b\":9,\"transport\":\"relay\"}",
+                           "{\"ev\":\"match.left\"}", "{\"ev\":\"match.left\",\"slot\":17}",
+                           "{\"ev\":\"match.transport\",\"a\":1,\"b\":17,\"transport\":\"relay\"}",
                            "{\"ev\":\"party.ended\"}", "{\"ev\":\"party.update\",\"party\":{}}",
                            "{\"ev\":\"challenge\"}", "{\"ev\":\"friend.status\",\"friend\":5}"}) {
     CHECK(!DecodeServerMessage(text));
@@ -311,7 +312,7 @@ void TestCrackdownDirectoryAnswersDecode() {
         !refused_row->lobby_sessions->at(0).joinable && refused_row->lobby_sessions->at(0).required == 9);
   CHECK(listed && !listed->sessions);  // a Lobby row has no host friend code, so it is no search result
   const auto oversized = DecodeServerMessage(
-      "{\"re\":3,\"code\":\"ok\",\"sessions\":[{\"session\":\"x\",\"capacity\":16,\"joinable\":true}]}");
+      "{\"re\":3,\"code\":\"ok\",\"sessions\":[{\"session\":\"x\",\"capacity\":17,\"joinable\":true}]}");
   CHECK(oversized && !oversized->lobby_sessions);
 
   CHECK(DescribeServiceError("other_game") == "The online service did not accept this game.");
@@ -352,7 +353,7 @@ void TestPartyMessages() {
       "{\"match\":\"00ff00ff00ff00ff\",\"diag\":\"0123456789ab\",\"host\":\"ABCD-2345\",\"generation\":3,\"session\":\"\","
       "\"members\":[{\"slot\":1,\"player\":\"ABCD-2345\",\"name\":\"A\",\"platform\":\"Windows\",\"version\":\"0.2.2\",\"state\":\"connected\"},"
       "{\"slot\":2,\"player\":\"EFGH-6789\",\"name\":\"B\",\"platform\":\"Linux\",\"version\":\"0.2.2\",\"state\":\"connecting\"},"
-      "{\"slot\":9,\"player\":\"XXXX-2222\",\"name\":\"C\"}],"
+      "{\"slot\":17,\"player\":\"XXXX-2222\",\"name\":\"C\"}],"
       "\"invited\":[{\"player\":\"JKLM-3456\",\"name\":\"D\"}]}";
   const auto update = DecodeServerMessage(std::string("{\"ev\":\"party.update\",\"party\":") + snapshot + "}");
   CHECK(update && update->kind == Kind::kPartyUpdate && update->party);
@@ -369,7 +370,7 @@ void TestPartyMessages() {
       "\"join_token\":\"" + std::string(32, 'c') + "\",\"generation\":0,\"party\":" + snapshot + "}");
   CHECK(created && created->access && created->access->slot == 1 && created->access->match == "00ff00ff00ff00ff" &&
         created->access->join_token.size() == 32 && created->access->party && created->access->party->members.size() == 2);
-  CHECK(!DecodeServerMessage("{\"re\":1,\"code\":\"ok\",\"match\":\"m\",\"slot\":7}")->access);
+  CHECK(!DecodeServerMessage("{\"re\":1,\"code\":\"ok\",\"match\":\"m\",\"slot\":17}")->access);
 
   const auto ended = DecodeServerMessage("{\"ev\":\"party.ended\",\"match\":\"00ff00ff00ff00ff\",\"reason\":\"host_left\"}");
   CHECK(ended && ended->kind == Kind::kPartyEnded && ended->match_id == "00ff00ff00ff00ff" && ended->reason == "host_left");
@@ -463,6 +464,16 @@ void TestLobbyRequestsCarryNoFriendCode() {
 
 int main() {
   std::printf("online protocol tests\n");
+  using crackdown::mp16::Endpoint;
+  using crackdown::mp16::TestEndpoint;
+  CHECK(TestEndpoint("ws://127.0.0.1:18791/") == Endpoint::Local);
+  CHECK(TestEndpoint("wss://test.example.invalid:8443/") == Endpoint::Secure);
+  CHECK(TestEndpoint("ws://test.example.invalid/") == Endpoint::Disabled);
+  CHECK(TestEndpoint("ws://127.0.0.1:18791@other.test/") == Endpoint::Disabled);
+  CHECK(TestEndpoint("") == Endpoint::Disabled);
+  CHECK(TestEndpoint(kDefaultServiceUrl) == Endpoint::Disabled);
+  CHECK(TestEndpoint("wss://CRACKDOWN.saulobenigno.workers.dev.:443/") == Endpoint::Disabled);
+  CHECK(TestEndpoint("wss://crackdown-lobby.saulobenigno.workers.dev/") == Endpoint::Disabled);
   TestLobbyRequestsCarryNoFriendCode();
   TestRelaySignalling();
   TestRequestsAreWellFormed();

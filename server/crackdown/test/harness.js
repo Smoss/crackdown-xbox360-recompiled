@@ -196,11 +196,13 @@ export function befriend(a, b) {
 
 // A host and `size - 1` guests that joined through invites, each also connected to the room unless `connect` is false.
 // `clients[i]` is the directory socket and `rooms[i]` the room socket of slot i + 1.
-export function buildParty(env, size = 4, { connect = true, first = 100, relay = true } = {}) {
-  const clients = [greeted(env, first)];
+export function buildParty(env, size = 4, { connect = true, first = 100, relay = true, clientOptions } = {}) {
+  const clients = [greeted(env, first, clientOptions)];
   const data = [clients[0].call('party.create')];
   for (let i = 1; i < size; i++) {
-    const guest = greeted(env, first + i);
+    // Host spends two social tokens per guest (friend and invite).
+    if (clientOptions) env.advance(2100);
+    const guest = greeted(env, first + i, clientOptions);
     befriend(clients[0], guest);
     const invite = clients[0].call('invite.send', { player: guest.who.player });
     data.push(guest.call('invite.accept', { invite: invite.invite }));

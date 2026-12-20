@@ -1,0 +1,455 @@
+#include "mp16/overlay.h"
+
+#include <algorithm>
+#include <bit>
+#include <string>
+#include <cstdio>
+#include "mp16/slot_color.h"
+
+#include "main_menu_quit.h"
+#include "mp16/lobby.h"
+#include "mp16/input.h"
+#include "mp16/menu_pad.h"
+#include "mp16/presence.h"
+#include "mp16/world.h"
+#include "online_bridge.h"
+#include "online_runtime.h"
+#include "orb_map.h"
+
+namespace crackdown::mp16 {
+namespace {
+// Owned by the ImGui thread. This diagnostic is opt-in on the local Worker
+// and measures input delivery independently of the guest simulation.
+struct Session {
+  std::string match;
+  int slot = 0;
+  Lobby lobby{0};
+  std::optional<LockstepEngine16> engine;
+  double announce = 0, next = 0;
+  uint64_t input_hash = 0;
+  std::array<uint8_t, kSeats> buttons{};
+  uint16_t acknowledged = 0;
+  bool game_input = false, overflow = false;
+  double launch_time = 0;
+  double confirm_at = 0;
+  int launch_attempts = 0;
+  uint16_t requested = 0;
+  PoseFeed feed;
+  uint16_t ready_before = 0;
+  std::array<uint8_t, kSeats> presets_before{};
+
+  void Pump(const online::Party& party, double now) {
+    uint16_t mask = 0;
+    for (const auto& m : party.members) mask |= Bit(m.slot);
+    const bool changed = lobby.settings.mask != mask;
+    lobby.Roster(mask);
+    if (!lobby.locked() && (changed || lobby.ready != ready_before || lobby.settings.presets != presets_before)) {
+      ConfigureSpawn(lobby.settings, slot);
+      ready_before = lobby.ready;
+      presets_before = lobby.settings.presets;
+    }
+    if (!(mask & Bit(slot))) return;
+    const uint64_t ms = uint64_t(now * 1000);
+    WithMp16Transport(SessionTag(match), [&](netplay::LobbyMux& mux) {
+      auto send = [&](int to, const Bytes& bytes) {
+        mux.SendLobby(to, {kPort, kPort, bytes});
+      };
+      int from;
+      netplay::LobbyDatagram d;
+      for (int n = 0; n < 128 && mux.TakePort(kPort, from, d); ++n) {
+        if (d.from_port != kPort || d.data.empty()) continue;
+        if (d.data.front() == WorldFrame::kType && engine && slot != 1 && (engine->mask() & Bit(1))) {
+          world.Receive(from, lobby.settings.epoch, d.data, AppliedTicks());
+        } else if (d.data.front() == PoseFeed::kType && engine) {
+          feed.Receive(slot, from, lobby.settings.epoch, mask & engine->mask(), d.data, now);
+        } else if (d.data.front() < 16) {
+          lobby.Receive(from, std::move(d.data));
+        } else if (engine && engine->Receive(from, d.data, ms, send)) {
+          acknowledged |= Bit(from);
+        }
+      }
+      if (lobby.locked()) {
+        if (!launch_time) {
+          launching = true;
+          launch_time = now;
+          ConfigureSpawn(lobby.settings, slot);
+        }
+        // XUI may still be opening the Campaign tile when the roster
+        // freezes. Retry once only if the main menu is still active.
+        if (!campaign_controller && main_menu_quit::InMainMenu() && launch_attempts < 2 &&
+            now - launch_time >= .35 + 4 * launch_attempts) {
+          menu_pad.Press(0x5800, 4096);
+          confirm_at = now + .55;
+          ++launch_attempts;
+        }
+        if (confirm_at && now >= confirm_at) {
+          if (!campaign_controller && now - confirm_at < 1) menu_pad.Press(0x5800, 4096);
+          confirm_at = 0;
+        }
+        if (hud_frames >= 15) lobby.MarkLoaded();
+      }
+      if (now >= announce) {
+        const auto bytes = lobby.Announcement();
+        for (int s = 1; s <= kSeats; ++s) {
+          if (!(mask & Bit(s)) || s == slot || (slot != 1 && s != 1)) continue;
+          if (!engine || (slot == 1 && !(acknowledged & Bit(s)))) send(s, bytes);
+        }
+        announce = now + 0.2;
+      }
+      if (!lobby.CanRun()) return;
+      if (!engine) {
+        ConfigureSpawn(lobby.settings, slot);
+        SetInputSession(lobby.settings.epoch, slot);
+        engine.emplace(lobby.settings, slot, ms);
+      }
+      std::deque<WorldCheck> checks;
+      std::deque<Bytes> updates;
+      {
+        std::lock_guard guard(world.mutex);
+        checks.swap(world.checks);
+        if (slot == 1) updates.swap(world.outgoing);
+      }
+      for (auto check : checks) engine->RecordWorld(check, send);
+      if (slot == 1) {
+        for (int s = 2; s <= kSeats; ++s) if (!(mask & Bit(s))) engine->Disconnect(s);
+        engine->Settings(lobby.settings.pvp, lobby.settings.bubbles);
+        for (const auto& packet : updates)
+          for (int s = 2; s <= kSeats; ++s)
+            if (mask & engine->mask() & Bit(s)) send(s, packet);
+      }
+      if (now >= feed.next) {
+        const uint16_t active = mask & engine->mask();
+        {
+          std::lock_guard guard(presence.mutex);
+          feed.players[slot - 1] = presence.local;
+          feed.seen[slot - 1] = now;
+        }
+        const auto bytes = feed.Encode(lobby.settings.epoch, slot == 1 ? active : Bit(slot));
+        for (int s = 1; s <= kSeats; ++s)
+          if (s != slot && (active & Bit(s)) && (slot == 1 || s == 1)) send(s, bytes);
+        feed.next = now + 0.1;
+      }
+      // Spawn only after every live seat has advertised a playable
+      // position. Keep the starting formation still while peers load.
+      const uint16_t others = mask & engine->mask() & ~Bit(slot);
+      const auto missing = uint16_t(others & ~physical_mask.load());
+      const auto& self = feed.players[slot - 1];
+      if (self && missing && !(requested & missing) && AppliedTicks() >= 30) {
+        bool placed = true;
+        for (int s = 1; s <= kSeats; ++s) {
+          if (!(missing & Bit(s))) continue;
+          const auto& peer = feed.players[s - 1];
+          if (!peer || !SameLaunchArea(*self, *peer)) placed = false;
+        }
+        if (placed) {
+          requested |= missing;
+          preview_slot.fetch_or(missing);
+        }
+      }
+      // A cold character load can take seconds while the lobby keeps
+      // polling. Stop producing inputs before the guest queue fills.
+      // Continue receiving and servicing repairs above. Leave room for
+      // the four-frame world packet wait in the guest input pump.
+      constexpr uint32_t max_lead = 8;
+      if (now < next || engine->tick() >= AppliedTicks() + max_lead) return;
+      Pad pad{};
+      game_input = ReadLocalPad(pad);
+      if (!game_input) pad[0] = uint8_t(ImGui::IsKeyDown(ImGuiKey_W) | (ImGui::IsKeyDown(ImGuiKey_A) << 1) |
+                       (ImGui::IsKeyDown(ImGuiKey_S) << 2) | (ImGui::IsKeyDown(ImGuiKey_D) << 3) |
+                       (ImGui::IsKeyDown(ImGuiKey_Space) << 4));
+      if (missing) pad = {};
+      if (auto f = engine->Poll(ms, pad, input_hash, send)) {
+        for (int i = 0; i < kSeats; ++i) {
+          buttons[i] = uint8_t(std::count_if(f->pads[i].begin(), f->pads[i].end(), [](uint8_t v) { return v != 0; }));
+          for (auto v : f->pads[i]) input_hash = input_hash * 131 + v;
+        }
+        if (!overflow) overflow = !QueueInputFrame(*f);
+        input_hash = input_hash * 131 + f->mask;
+        next = std::max(next + 1.0 / 30, now);
+      }
+    });
+    if (engine) {
+      feed.Expire(mask & engine->mask(), now);
+      std::lock_guard guard(presence.mutex);
+      presence.remote = feed.players;
+      presence.remote[slot - 1].reset();
+    }
+  }
+};
+
+void DrawPeers(const online::Party& party, int slot) {
+  std::optional<Camera> camera;
+  std::optional<Pose> self;
+  Poses poses;
+  {
+    std::lock_guard guard(presence.mutex);
+    camera = presence.camera;
+    self = presence.local;
+    poses = presence.remote;
+  }
+  if (!camera || !self) return;
+  auto* draw = ImGui::GetBackgroundDrawList();
+  const auto screen = ImGui::GetIO().DisplaySize;
+  // Approximate the gameplay lens. Vehicles and zoom can change the FOV.
+  const float focal = screen.y * 1.25f;
+  std::array<ImVec2, kSeats> used{};
+  int count = 0;
+  for (const auto& m : party.members) {
+    if (!Bit(m.slot) || m.slot == slot || !poses[m.slot - 1]) continue;
+    const auto& peer = *poses[m.slot - 1];
+    const auto p = camera->Project(*self, peer);
+    if (!p) continue;
+    char label[128];
+    std::snprintf(label, sizeof(label), "%02d  %s  %.0fm%s", m.slot, m.name.c_str(), p->metres,
+                  peer.driving ? "  Drive" : "");
+    const auto size = ImGui::CalcTextSize(label);
+    float x = screen.x * .5f - p->x * focal;
+    float y = screen.y * .5f - p->y * focal - screen.y * .1f;
+    if (x < 0 || x > screen.x || y < 0 || y > screen.y) continue;
+    x = std::clamp(x, size.x / 2 + 5, std::max(size.x / 2 + 5, screen.x - size.x / 2 - 5));
+    for (int i = 0; i < count; ++i)
+      if (std::abs(used[i].x - x) < size.x + 12 && std::abs(used[i].y - y) < size.y + 10)
+        y = used[i].y - size.y - 10;
+    if (y < size.y + 8) continue;
+    used[count++] = {x, y};
+    x -= size.x / 2;
+    draw->AddRectFilled({x - 4, y - size.y - 6}, {x + size.x + 4, y + 1}, IM_COL32(0, 15, 28, 190), 3);
+    draw->AddText({x, y - size.y - 4}, IM_COL32(220, 246, 255, 255), label);
+    draw->AddRectFilled({x, y - 2}, {x + size.x * peer.health / 100, y}, SlotColor(m.slot));
+  }
+}
+
+void Panel(Session& state, const std::optional<online::Party>& party) {
+  static int capacity = 6;
+  auto& online_service = Online();
+  if (!online_service.SignedIn()) {
+    ImGui::TextUnformatted("Waiting for local sign-in...");
+    return;
+  }
+  if (!party) {
+    ImGui::SliderInt("Seats", &capacity, 2, kSeats);
+    if (capacity > 4) ImGui::TextColored({1, .75f, .25f, 1}, "Experimental above four players");
+    if (ImGui::Button("Host")) {
+      online::SessionOptions options;
+      options.privacy = online::kPrivacyPublic;
+      online_service.HostPlayerMatch({}, capacity, options);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Find rooms")) online_service.AskPlayerMatchSearch();
+    for (const auto& ad : online_service.PlayerMatchResults()) {
+      ImGui::PushID(ad.session.c_str());
+      if (ImGui::Button("Join")) online_service.JoinPlayerMatch(ad.session);
+      ImGui::SameLine();
+      ImGui::Text("%s   %d seats", ad.name.c_str(), ad.slots);
+      ImGui::PopID();
+    }
+    return;
+  }
+  auto& lobby = state.lobby;
+  auto& settings = lobby.settings;
+  ImGui::Text("%d / %d players", int(party->members.size()), party->slots);
+  const auto snapshot = online_service.snapshot();
+  for (const auto& m : party->members) {
+    if (!Bit(m.slot)) continue;
+    ImGui::PushID(m.slot);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(SlotColor(m.slot)), "%02d  %s%s  Agent %u  %s", m.slot, m.name.c_str(), m.slot == state.slot ? " (you)" : "",
+                unsigned(settings.presets[m.slot - 1]) + 1, lobby.ready & Bit(m.slot) ? "Ready" : "Waiting");
+    for (const auto& peer : snapshot.peers) {
+      if (peer.slot != m.slot) continue;
+      ImGui::SameLine();
+      ImGui::TextUnformatted(online::MatchTransport::kRelay == peer.transport ? "Relay" :
+                             online::MatchTransport::kDirect == peer.transport ? "UDP" : "...");
+      if (peer.rtt_ms) {
+        ImGui::SameLine();
+        ImGui::Text("%d ms", *peer.rtt_ms);
+      }
+    }
+    if (state.engine) {
+      ImGui::SameLine();
+      const auto& pose = state.feed.players[m.slot - 1];
+      if (pose) ImGui::Text("HP %u%% %s %.0f,%.0f", unsigned(pose->health),
+                            pose->driving ? "Drive" : "Foot", pose->x, pose->z);
+      else ImGui::Text("Actions %u", unsigned(state.buttons[m.slot - 1]));
+    }
+    if (physical_mask & Bit(m.slot)) {
+      ImGui::SameLine();
+      std::lock_guard guard(presence.mutex);
+      const auto error = presence.peer_error[m.slot - 1];
+      if (error) ImGui::Text("%.2f m", *error);
+      else ImGui::TextUnformatted("Spawned");
+    }
+    if (state.slot == 1 && m.slot != 1) {
+      ImGui::SameLine(465);
+      if (ImGui::SmallButton("Kick")) online_service.KickFromParty(m.player);
+    }
+    ImGui::PopID();
+  }
+  if (!lobby.locked() && Bit(state.slot)) {
+    int preset = settings.presets[state.slot - 1] + 1;
+    bool ready = (lobby.ready & Bit(state.slot)) != 0;
+    if (ImGui::SliderInt("Local preset", &preset, 1, 8)) ready = false;
+    ImGui::Checkbox("Ready", &ready);
+    lobby.Select(uint8_t(preset - 1), ready);
+    if (state.slot == 1) {
+      ImGui::Checkbox("PvP", &settings.pvp);
+      int cap = settings.bubbles;
+      if (ImGui::SliderInt("Streaming points", &cap, 1, kSeats)) settings.bubbles = uint8_t(cap);
+      ImGui::BeginDisabled(lobby.ready != settings.mask || std::popcount(settings.mask) < 2);
+      if (ImGui::Button("Start match")) {
+        auto tag = SessionTag(state.match);
+        if (lobby.Launch(tag, tag ^ 0x167ac45u)) {
+          online::SessionOptions locked;
+          locked.privacy = online::kPrivacyPrivate;
+          online_service.HostPlayerMatch({}, party->slots, locked);
+        }
+      }
+      ImGui::EndDisabled();
+    }
+  } else if (state.engine) {
+    ImGui::Text("Tick %u   Delay %u   Input hash %08X", state.engine->tick(), unsigned(settings.delay),
+                unsigned(state.input_hash));
+    ImGui::Text("TU6 applied %u frames   Source: %s", AppliedTicks(), state.game_input ? "Game actions" : "Keyboard check");
+    ImGui::SameLine();
+    ImGui::Text("Bubbles %u", world.leaders.load());
+    if (auto drift = state.engine->world_drift())
+      ImGui::TextColored({1, .4f, .25f, 1}, "TU6 desync at frame %u, slot %d", drift->tick, drift->slot);
+    else if (world.mismatch) ImGui::TextColored({1, .4f, .25f, 1}, "TU6 desync at frame %u", world.mismatch.load());
+    else if (world.verified) ImGui::Text("Last TU6 checksum match at frame %u", world.verified.load());
+    if (preview_status < 0) ImGui::TextUnformatted("Peer spawn unavailable. Check the TU6 log.");
+    const auto missing = uint16_t(state.engine->mask() & ~Bit(state.slot) & ~physical_mask.load());
+    if (missing) {
+      bool ready = true;
+      const auto& self = state.feed.players[state.slot - 1];
+      for (int i = 0; i < kSeats; ++i) {
+        const auto& other = state.feed.players[i];
+        if ((missing & Bit(i+1)) && (!self || !other || !SameLaunchArea(*self, *other))) ready = false;
+      }
+      ImGui::BeginDisabled(!ready);
+      if (ImGui::SmallButton("Retry spawn")) preview_slot = missing;
+      ImGui::EndDisabled();
+    } else ImGui::Text("Physical peers: %d", std::popcount(physical_mask.load()));
+    ImGui::SameLine();
+    if (state.slot == 1) ImGui::Checkbox("PvP", &settings.pvp);
+    else ImGui::Text("PvP %s", state.engine->PvpEnabled() ? "on" : "off");
+    if (state.overflow) ImGui::TextUnformatted("TU6 queue full. Guest input stopped. Leave and restart the check.");
+    if (auto drift = state.engine->drift()) ImGui::Text("Input mismatch on tick %u, slot %d", drift->tick, drift->slot);
+    if (state.engine->host_lost()) ImGui::TextUnformatted("Host disconnected");
+  } else {
+    if (state.slot == 1)
+      ImGui::Text("Campaign loaded: %d / %d", std::popcount(lobby.loaded), std::popcount(settings.mask));
+    else
+      ImGui::TextUnformatted(lobby.loaded & Bit(state.slot) ? "Waiting for the other campaigns" : "Loading campaign");
+    if (!campaign_controller && state.launch_time && OnlineNowSeconds() - state.launch_time > 8)
+      ImGui::TextUnformatted("Select Solo Campaign on the main menu to finish loading.");
+  }
+  if (ImGui::Button("Leave room")) {
+    online_service.CancelPlayerMatch();
+    online_service.LeaveParty();
+  }
+}
+}  // namespace
+
+void DrawLobby() {
+  static Session state;
+  static bool visible = true;
+  if (ImGui::IsKeyPressed(ImGuiKey_F8, false) ||
+      (state.engine && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Tab, false)))
+    visible = !visible;
+  if (!OnlineRunning()) {
+    SetInputSession(0);
+    state = {};
+    return;
+  }
+  auto party = Online().party();
+  if (!party) {
+    SetInputSession(0);
+    state = {};
+  }
+  else {
+    const int slot = Online().my_slot();
+    if (!Bit(slot)) return;
+    if (party->match != state.match || slot != state.slot) {
+      SetInputSession(0);
+      state = {};
+      state.match = party->match;
+      state.slot = slot;
+      state.lobby = Lobby(slot);
+    }
+    state.Pump(*party, OnlineNowSeconds());
+    if (state.engine && !visible && !orb_map::PauseMapVisible()) DrawPeers(*party, slot);
+  }
+  if (!visible) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false)) menu_pad.Press(0x5814, 16);
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) menu_pad.Press(0x5800, 4096);
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) menu_pad.Press(0x5801, 8192);
+    if (ImGui::IsKeyPressed(ImGuiKey_G, false)) menu_pad.Press(0x5804, 512);
+    if (ImGui::IsKeyPressed(ImGuiKey_P, false)) menu_pad.Press(0x5803, 32768);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) menu_pad.Press(0x5810, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) menu_pad.Press(0x5811, 2);
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) menu_pad.Press(0x5812, 4);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) menu_pad.Press(0x5813, 8);
+    uint32_t motion = 0;
+    if (ImGui::IsKeyDown(ImGuiKey_W)) motion |= MenuPad::Forward;
+    if (ImGui::IsKeyDown(ImGuiKey_S)) motion |= MenuPad::Reverse;
+    if (ImGui::IsKeyDown(ImGuiKey_A)) motion |= MenuPad::Left;
+    if (ImGui::IsKeyDown(ImGuiKey_D)) motion |= MenuPad::Right;
+    if (ImGui::IsKeyDown(ImGuiKey_E)) motion |= MenuPad::Accelerate;
+    if (ImGui::IsKeyDown(ImGuiKey_Q)) motion |= MenuPad::Brake;
+    if (ImGui::IsKeyDown(ImGuiKey_J)) motion |= MenuPad::PanLeft;
+    if (ImGui::IsKeyDown(ImGuiKey_L)) motion |= MenuPad::PanRight;
+    if (ImGui::IsKeyDown(ImGuiKey_I)) motion |= MenuPad::TiltUp;
+    if (ImGui::IsKeyDown(ImGuiKey_K)) motion |= MenuPad::TiltDown;
+    if (motion) menu_pad.Move(motion, 80);
+    return;
+  }
+  ImGui::SetNextWindowPos({12, 12}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize({520, 350}, ImGuiCond_FirstUseEver);
+  if (ImGui::Begin("MP16  /  Network test  [F8]", &visible)) {
+    ImGui::TextWrapped("Experimental. World state can diverge.");
+    ImGui::Separator();
+    Panel(state, party);
+    ImGui::Separator();
+    ImGui::TextUnformatted("Local pad");
+    auto button = [](const char* label, uint16_t key, uint16_t bits) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton(label)) menu_pad.Press(key, bits);
+    };
+    button("Start", 0x5814, 16);
+    button("A", 0x5800, 4096);
+    button("B", 0x5801, 8192);
+    button("Up", 0x5810, 1);
+    button("Down", 0x5811, 2);
+    button("Left", 0x5812, 4);
+    button("Right", 0x5813, 8);
+    button("Y", 0x5803, 32768);
+    button("Map", 0x5815, 32);
+    if (ImGui::SmallButton("Run 2s")) menu_pad.Move(MenuPad::Forward, 2000);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Drive 2s")) menu_pad.Move(MenuPad::Accelerate, 2000);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Strafe L")) menu_pad.Move(MenuPad::Left, 750);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Strafe R")) menu_pad.Move(MenuPad::Right, 750);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Pan L")) menu_pad.Move(MenuPad::PanLeft, 450);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Pan R")) menu_pad.Move(MenuPad::PanRight, 450);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Stop")) menu_pad.Move(0, 0);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("LT 5s")) menu_pad.Move(MenuPad::Brake, 5000);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Drive L")) menu_pad.Move(MenuPad::Accelerate | MenuPad::Left, 750);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Drive R")) menu_pad.Move(MenuPad::Accelerate | MenuPad::Right, 750);
+    if (state.slot == 1 && state.engine && physical_mask.load()) {
+      if (ImGui::SmallButton("Test car impact")) world.test = 1;
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Test car explosion")) world.test = 2;
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Stage traffic")) world.test = 3;
+    }
+  }
+  ImGui::End();
+}
+}  // namespace crackdown::mp16

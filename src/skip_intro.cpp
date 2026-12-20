@@ -1,4 +1,5 @@
 #include "skip_intro.h"
+#include "mp16/input.h"
 
 #include <atomic>
 #include <bit>
@@ -102,26 +103,39 @@ void crackdown::hooks::EngineMovie(PPCContext& ctx, uint8_t* base, GuestFunction
   original(ctx, base);
 }
 
-void crackdown::hooks::PlayVideo(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!crackdown::Settings().skip_intro.Get() || !IsPreTitleMovie(base, ctx.r4.u32)) {
-    original(ctx, base);
-    return;
-  }
-  const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, r6 = ctx.r6.u64, r7 = ctx.r7.u64;
-  const uint64_t lr = ctx.lr;
-  crackdown::SelectedGuest().calls->movie_singleton(ctx, base);
-  const uint32_t singleton = ctx.r3.u32;
-  ctx.r3.u64 = r3;
-  ctx.r4.u64 = r4;
-  ctx.r5.u64 = r5;
-  ctx.r6.u64 = r6;
-  ctx.r7.u64 = r7;
-  ctx.lr = lr;
+void crackdown::hooks::Mp16Dossier(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
 
-  if (!IsGuestAddress(singleton)) {
+  // TU6 clears the pending flag and timer before testing the two dossier
+  // pointers. Take the empty-request path so screens 63 and 95 cannot pause
+  // just one simulation. Leave the campaign's dossier records intact.
+  auto* request = rex::memory::GuestPtr<uint8_t*>(base, ctx.r3.u32 + 108);
+  uint8_t saved[8];
+  std::memcpy(saved, request, sizeof(saved));
+  std::memset(request, 0, sizeof(saved));
+  original(ctx, base);
+  std::memcpy(request, saved, sizeof(saved));
+  REXLOG_INFO("[MP16] dossier dismissed frame={}", mp16::AppliedTicks());
+}
+
+void crackdown::hooks::Mp16CampaignVideo(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::launching) return PlayVideo(ctx, base, original);
+  original(ctx, base);
+}
+
+void crackdown::hooks::PlayVideo(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  // An unplayed profile can run a campaign introductory movie while
+  // returning players are already at the supply point. Keep all MP16
+  // campaign launches on TU6's own video-disabled path until HUD ready.
+  if (!mp16::launching && (!crackdown::Settings().skip_intro.Get() || !IsPreTitleMovie(base, ctx.r4.u32))) {
     original(ctx, base);
     return;
   }
+  auto call = ctx;
+  crackdown::SelectedGuest().calls->movie_singleton(call, base);
+  const uint32_t singleton = call.r3.u32;
+  if (!IsGuestAddress(singleton)) return original(ctx, base);
+
   const uint8_t enabled = ReadByte(base, singleton + kVideosEnabledOffset);
   WriteByte(base, singleton + kVideosEnabledOffset, 0);
   original(ctx, base);

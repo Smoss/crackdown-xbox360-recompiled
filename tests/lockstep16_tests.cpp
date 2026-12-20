@@ -1,0 +1,402 @@
+#include "lockstep16/engine.h"
+#include "mp16/lobby.h"
+#include "mp16/combat.h"
+#include "mp16/presence.h"
+#include "mp16/world.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+using namespace crackdown::mp16;
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%d: %s\n", __LINE__, #x); std::abort(); } } while (0)
+
+namespace {
+Pad Sample(int slot, uint32_t tick) {
+  Pad pad;
+  for (size_t i = 0; i < pad.size(); ++i) pad[i] = uint8_t(slot * 37 + tick + i);
+  return pad;
+}
+
+struct Packet { int source, dest; Bytes data; };
+
+void TestCombat() {
+  std::array<RespawnTimer, kSeats> timers{};
+  for (int i = 1; i <= 180; ++i) {
+    CHECK(timers.front().Advance(true) == (i == 90));
+    CHECK(timers.back().Advance(i > 20) == (i == 110));
+  }
+  CHECK(!timers.front().Advance(false));
+  for (int i = 1; i <= 90; ++i) CHECK(timers.front().Advance(true) == (i == 90));
+
+  CombatRoster roster;
+  roster.characters[0] = 100;
+  roster.characters[1] = 200;
+  CHECK(!roster.HasExternalTracker());
+  roster.characters[2] = 300;
+  roster.characters[3] = 400;
+  CHECK(roster.HasExternalTracker());
+  roster.characters[1] = roster.characters[3] = 0;
+  CHECK(roster.HasExternalTracker());
+  roster.characters[2] = 0;
+  CHECK(!roster.HasExternalTracker());
+  roster.characters[15] = 900;
+  CHECK(roster.HasExternalTracker());
+  CHECK(!roster.Friendly(100,900));
+  roster.session = 7;
+  roster.controllers[0] = 1100;
+  CHECK(roster.Friendly(1100,900));
+  CHECK(!roster.Friendly(1100,100));
+  CHECK(roster.Friendly(100,900) && roster.Friendly(900,100));
+  CHECK(roster.PreventLock(900,132) && !roster.PreventLock(900,0));
+  CHECK(!roster.Friendly(0,900) && !roster.Friendly(300,100));
+  CHECK(!roster.Friendly(100,100) && !roster.Friendly(900,300));
+  roster.pvp = true;
+  CHECK(!roster.Friendly(900,100) && !roster.PreventLock(900,132));
+  roster.pvp = false;
+  roster.characters[15] = 0;
+  CHECK(!roster.Friendly(100,900));
+}
+
+void TestWorld() {
+  WorldFrame frame;
+  frame.frame = 90;
+  frame.checksum = 0xf123456789abcdefULL;
+  frame.counted = 257;
+  Car car;
+  car.type = 42;
+  for (int i = 0; i < 3; ++i) car.basis[i][i] = 1;
+  for (unsigned i = 1; i <= WorldFrame::kCars; ++i) {
+    car.id = i;
+    car.position = {1.f*i, 0, -2};
+    frame.cars.push_back(car);
+  }
+  for (unsigned i = 1; i <= WorldFrame::kBlasts; ++i)
+    frame.blasts.push_back({i,80+i,2,65535,{1,2,3}});
+  auto packet = frame.Encode(17);
+  CHECK(packet.size() <= 1400 && WorldFrame::Decode(1,17,packet) == frame);
+  BlastCursor host, guest;
+  const auto received = WorldFrame::Decode(1,17,packet);
+  for (int retry = 0; retry < 4; ++retry) {
+    for (const auto& event : frame.blasts) CHECK(host.Accept(event.id) == !retry);
+    for (const auto& event : received->blasts) CHECK(guest.Accept(event.id) == !retry);
+    CHECK(host.last == guest.last);
+  }
+  CHECK(!WorldFrame::Decode(2,17,packet));
+  CHECK(!WorldFrame::Decode(1,18,packet));
+  WorldChannel channel;
+  channel.Reset(17);
+  channel.Receive(1,17,packet,80);
+  channel.Receive(1,17,packet,81);
+  CHECK(channel.Available(90) && !channel.Available(91));
+  CHECK(!channel.Take(89));
+  CHECK(channel.Take(90) == frame && !channel.Take(91));
+  CHECK(!channel.Available(90));
+  channel.Receive(1,17,packet,90);
+  CHECK(!channel.Take(103));
+  while (!packet.empty()) {
+    packet.pop_back();
+    CHECK(!WorldFrame::Decode(1,17,packet));
+  }
+  frame.cars.back().id = 1;
+  CHECK(!WorldFrame::Decode(1,17,frame.Encode(17)));
+  frame.cars.pop_back();
+  frame.cars.front().basis[0][0] = -1;
+  CHECK(!WorldFrame::Decode(1,17,frame.Encode(17)));
+  frame.cars.clear();
+  frame.blasts[1].type = 16;
+  CHECK(!WorldFrame::Decode(1,17,frame.Encode(17)));
+}
+
+void Run(int count, bool loss, bool timeout, int departures = 1) {
+  Start start{123, 321, uint16_t((1u << count) - 1), 5};
+  for (int i = 0; i < count; ++i) start.presets[i] = uint8_t(i % 8);
+  CHECK(Start::Decode(start.Encode()) == start);
+  std::vector<LockstepEngine16> peers;
+  for (int i = 1; i <= count; ++i) peers.emplace_back(start, i, 0);
+  std::multimap<uint64_t, Packet> queue;
+  std::map<uint32_t, Frame> history;
+  std::mt19937 rng(42);
+  std::vector<uint64_t> sums(count, 123);
+  int alive = count;
+  uint64_t now = 0;
+  auto sender = [&](int source) {
+    return [&, source](int dest, const Bytes& bytes) {
+      CHECK(source == 1 || dest == 1);
+      CHECK(bytes.size() <= 1400);
+      if (loss && rng() % 20 == 0) return;
+      // Lose three consecutive redundant inputs to force an explicit repair.
+      if (loss && source == 2 && bytes[0] == 0x10 && peers[1].tick() >= 120 && peers[1].tick() <= 122) return;
+      queue.emplace(now + (loss ? 25 + rng() % 51 : 1), Packet{source, dest, bytes});
+    };
+  };
+  constexpr uint32_t target = 1800;
+  for (; now < 160000; now += 5) {
+    if (count > 2 && peers.front().tick() == 450 && alive == count) {
+      alive -= departures;
+      if (!timeout) {
+        for (int slot = alive + 1; slot <= count; ++slot) peers[0].Disconnect(slot);
+      }
+    }
+    while (!queue.empty() && queue.begin()->first <= now) {
+      auto p = queue.extract(queue.begin()).mapped();
+      if (p.dest <= alive) peers[p.dest - 1].Receive(p.source, p.data, now, sender(p.dest));
+    }
+    if (now / 33 == (now + 5) / 33) continue;
+    bool done = true;
+    for (int i = 0; i < alive; ++i) {
+      auto& peer = peers[i];
+      if (peer.tick() == target) continue;
+      done = false;
+      if (!i && peer.tick() == 210) peer.Settings(true, 2);
+      const auto f = peer.Poll(now, Sample(i + 1, peer.tick()), sums[i], sender(i + 1));
+      if (peer.drift() || peer.host_lost()) std::fprintf(stderr, "peer %d tick %u time %llu loss %d drift %d\n",
+          i + 1, peer.tick(), (unsigned long long)now, loss, int(peer.drift().has_value()));
+      CHECK(!peer.drift() && !peer.host_lost());
+      if (!f) continue;
+      if (!i) history.emplace(f->tick, *f);
+      CHECK(history.at(f->tick) == *f);
+      CHECK(f->pvp == (f->tick >= 210));
+      CHECK(peer.PvpEnabled() == f->pvp);
+      CHECK(f->bubbles == (f->pvp ? 2 : 4));
+      if (count > 2 && !timeout) {
+        for (int s = count - departures + 1; s <= count; ++s)
+          CHECK(bool(f->mask & Bit(s)) == (f->tick < 457));
+      }
+      for (int s = 1; s <= alive; ++s) {
+        CHECK(f->mask & Bit(s));
+        CHECK(f->pads[s - 1] == (f->tick < start.delay ? Pad{} : Sample(s, f->tick - start.delay)));
+      }
+      for (const Pad& pad : f->pads) {
+        for (auto v : pad) sums[i] = sums[i] * 31 + v;
+      }
+    }
+    if (done) break;
+  }
+  for (int i = 0; i < alive; ++i) {
+    CHECK(peers[i].tick() == target);
+    CHECK(peers[i].mask() == (1 << alive) - 1);
+    CHECK(sums[i] == sums[0]);
+  }
+  std::printf("%d peers, %u ticks, loss=%d, timeout=%d passed\n", count, target, loss, timeout);
+}
+
+void TestLobby() {
+  Lobby host(1), two(2), four(4);
+  for (Lobby* p : {&host, &two, &four}) p->Roster(11);
+  CHECK(!host.Receive(2, {3, 8, 1}));
+  host.Select(0, true);
+  two.Select(3, true);
+  four.Select(6, true);
+  CHECK(!host.Launch(1, 2));
+  CHECK(!two.Receive(4, four.Announcement()));
+  CHECK(!host.Receive(3, four.Announcement()));
+  CHECK(host.Receive(2, two.Announcement()));
+  CHECK(host.Receive(4, four.Announcement()));
+  CHECK(two.Receive(1, host.Announcement()) && two.settings.presets[3] == 6);
+  CHECK(!four.Launch(1, 2));
+  CHECK(host.Launch(1, 2));
+  host.MarkLoaded();
+  CHECK(!host.CanRun());
+  for (Lobby* p : {&two, &four}) {
+    CHECK(p->Receive(1, host.Announcement()));
+    p->MarkLoaded();
+    CHECK(!p->CanRun());
+  }
+  auto stale = two.Announcement();
+  stale[4] ^= 1;
+  CHECK(!host.Receive(2, stale));
+  CHECK(host.Receive(2, two.Announcement()));
+  CHECK(host.Receive(4, four.Announcement()));
+  CHECK(host.CanRun());
+  for (Lobby* p : {&two, &four}) {
+    CHECK(p->Receive(1, host.Announcement()));
+    CHECK(p->CanRun() && p->settings == host.settings);
+  }
+}
+
+void TestPoseFeed() {
+  Camera camera{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}};
+  const Pose self{0, 0, -2};
+  auto point = camera.Project(self, Pose{3, 0, -6});
+  CHECK(point && point->x == .5f && point->metres == 5);
+  CHECK(!camera.Project(self, Pose{0, 0, 5}));
+  CHECK(!camera.Project(self, Pose{0, 0, -160}));
+  Pose origin{0, 0, 0, 100};
+  CHECK(SameLaunchArea(origin, origin));
+  CHECK(SameLaunchArea(origin, Pose{7, 0, 0, 100}));
+  CHECK(!SameLaunchArea(origin, Pose{9, 0, 0, 100}));
+  CHECK(!SameLaunchArea(origin, Pose{1, 2, 0, 100}));
+  CHECK(!SameLaunchArea(origin, Pose{0, 0, 0, 0}));
+  CHECK(!SameLaunchArea(origin, Pose{0, 0, 0, 100, true}));
+  CHECK(!CanPlacePeer(origin, origin));
+  CHECK(!CanPlacePeer(origin, Pose{1, 0, 0, 100}));
+  CHECK(CanPlacePeer(origin, Pose{1.365f, 0, 0, 100}));
+  CHECK(CanPlacePeer(origin, Pose{2, 0, 0, 100}));
+  CHECK(!CanPlacePeer(origin, Pose{51, 0, 0, 100}));
+  CHECK(!CanPlacePeer(origin, Pose{4, 7, 0, 100}));
+  CHECK(!CanPlacePeer(origin, Pose{4, 0, 0, 100, true}));
+  EarlyReports early;
+  CHECK(!early.Match(10, Pose{1, 0, 0, 100, false, 12}));
+  CHECK(!early.Match(11, Pose{2, 0, 0, 100, false, 13}));
+  const auto due = early.Match(12, Pose{3, 0, 0, 100, false, 14});
+  CHECK(due && due->x == 1 && due->applied == 12);
+  CHECK(!early.Match(13, std::nullopt));
+  CHECK(!early.Match(14, Pose{4, 0, 0, 100, false, 15}));
+  CHECK(early.Match(16, Pose{4, 0, 0, 100, false, 15}));
+  FootCorrection recovery;
+  auto nearby = origin;
+  nearby.x = 0.6f;
+  CHECK(!recovery.Ready(origin, origin, nearby));
+  origin.applied = nearby.applied = 10;
+  CHECK(recovery.Ready(origin, origin, nearby));
+  origin.applied = nearby.applied = 20;
+  CHECK(!recovery.Ready(origin, origin, nearby));
+  for (int tick : {100, 110}) {
+    origin.applied = nearby.applied = tick;
+    nearby.driving = true;
+    CHECK(!recovery.Ready(origin, origin, nearby));
+    nearby.driving = false;
+    auto old = origin;
+    old.applied -= 15;
+    CHECK(!recovery.Ready(origin, old, nearby));
+    auto far = nearby;
+    far.x = 5;
+    CHECK(!recovery.Ready(origin, origin, far));
+  }
+  FootCorrection exit;
+  Pose car{0, 0, 0, 100, true, 100};
+  auto driver = car;
+  driver.x = 2.65f;
+  CHECK(!exit.Ready(car, car, driver));
+  car.driving = driver.driving = false;
+  car.applied = driver.applied = 110;
+  CHECK(!exit.Ready(car, car, driver));
+  car.applied = driver.applied = 121;
+  CHECK(exit.Ready(car, car, driver));
+  for (int tick : {190, 201}) {
+    car.applied = driver.applied = tick;
+    CHECK(!exit.Ready(car, car, driver));
+  }
+  PoseFeed sender, host, viewer;
+  sender.players[5] = Pose{105, 20, -243, 63, true, 12345, -1.25f};
+  auto packet = sender.Encode(77, Bit(6));
+  CHECK(!host.Receive(1, 2, 77, 63, packet, 0));
+  CHECK(!host.Receive(1, 6, 78, 63, packet, 0));
+  CHECK(!viewer.Receive(2, 6, 77, 63, packet, 0));
+  auto bad = packet;
+  bad[10] = bad[11] = 255;
+  CHECK(!host.Receive(1, 6, 77, 63, bad, 0));
+  bad = packet;
+  bad[27] = bad[28] = 255;
+  CHECK(!host.Receive(1, 6, 77, 63, bad, 0));
+  CHECK(host.Receive(1, 6, 77, 63, packet, 0));
+  CHECK(!host.Receive(1, 6, 77, 63, packet, 0));
+  host.players[0] = Pose{106, 30, -247, 92, false};
+  CHECK(viewer.Receive(2, 1, 77, 63, host.Encode(77, 63), .1));
+  CHECK(viewer.players[0] && viewer.players[0]->health == 92);
+  CHECK(viewer.players[5] && viewer.players[5]->z == -243 && viewer.players[5]->driving);
+  CHECK(viewer.players[5]->applied == 12345);
+  CHECK(viewer.players[5]->yaw == -1.25f);
+  viewer.Expire(31, .3);
+  CHECK(!viewer.players[5] && viewer.players[0]);
+  viewer.Expire(31, 2);
+  CHECK(!viewer.players[0]);
+}
+
+void HighestSlot() {
+  // A host and one remaining guest after a sparse lobby. Verify that
+  // slot 16 keeps the high mask bit and isn't renumbered as slot 2.
+  Start start{99, 42, uint16_t(Bit(1) | Bit(16)), 1};
+  start.presets[15] = 7;
+  CHECK(!Bit(-1) && !Bit(0) && !Bit(17));
+  CHECK(Start::Decode(start.Encode()) == start);
+  LockstepEngine16 host(start, 1, 0), guest(start, 16, 0);
+  Bytes bundle, input;
+  auto to_guest = [&](int to, const Bytes& b) { CHECK(to == 16); bundle = b; };
+  auto to_host = [&](int to, const Bytes& b) { CHECK(to == 1); input = b; };
+  for (uint32_t tick = 0; tick < 16; ++tick) {
+    const auto now = tick * 33;
+    const auto frame = host.Poll(now, Sample(1, tick), tick, to_guest);
+    CHECK(frame && frame->mask == 0x8001);
+    CHECK(frame->pads[15] == (tick ? Sample(16, tick - 1) : Pad{}));
+    CHECK(!guest.Receive(2, bundle, now, to_host));
+    CHECK(guest.Receive(1, bundle, now, to_host));
+    CHECK(guest.Poll(now, Sample(16, tick), tick, to_host) == frame);
+    CHECK(!host.Receive(17, input, now, to_guest));
+    CHECK(host.Receive(16, input, now, to_guest));
+  }
+  host.Disconnect(16);
+  for (uint32_t tick = 16; tick <= 19; ++tick) {
+    const auto frame = host.Poll(tick * 33, {}, tick, to_guest);
+    CHECK(frame && frame->mask == (tick == 19 ? 1 : 0x8001));
+    CHECK(frame->pads[15] == Pad{});
+    CHECK(!host.Receive(16, input, tick * 33, to_guest));
+  }
+  CHECK(!guest.Poll(13000, {}, 16, to_host) && guest.host_lost());
+}
+
+void WorldChecks() {
+  Start start{1, 2, uint16_t(Bit(1) | Bit(16))};
+  LockstepEngine16 host(start, 1, 0), guest(start, 16, 0);
+  auto ignore = [](int, const Bytes&) {};
+  for (uint32_t tick = 0; tick < 90; ++tick) {
+    auto to_guest = [&](int slot, const Bytes& b) {
+      CHECK(slot == 16 && guest.Receive(1, b, tick, ignore));
+    };
+    auto to_host = [&](int slot, const Bytes& b) {
+      CHECK(slot == 1 && host.Receive(16, b, tick, ignore));
+    };
+    CHECK(host.Poll(tick, {}, tick, to_guest));
+    CHECK(guest.Poll(tick, {}, tick, to_host));
+  }
+  Bytes packet;
+  auto capture = [&](int slot, const Bytes& b) { CHECK(slot == 1); packet = b; };
+  host.RecordWorld({30, 11, 0xFFAABBCC12345678ULL}, ignore);
+  host.RecordWorld({60, 9, 42}, ignore);
+  guest.RecordWorld({30, 11, 0xFFAABBCC12345678ULL}, capture);
+  CHECK(!packet.empty());
+  CHECK(!guest.Receive(1, packet, 90, ignore));
+  CHECK(!host.Receive(2, packet, 90, ignore));
+  for (size_t n = 0; n < packet.size(); ++n)
+    CHECK(!host.Receive(16, std::span(packet).first(n), 90, ignore));
+  CHECK(host.Receive(16, packet, 90, ignore));
+  CHECK(!host.world_drift());
+  guest.RecordWorld({60, 9, 43}, capture);
+  CHECK(host.Receive(16, packet, 90, ignore));
+  CHECK(host.world_drift() && host.world_drift()->slot == 16 && host.world_drift()->tick == 60);
+  CHECK(host.world_drift()->expected == 42 && host.world_drift()->actual == 43);
+  CHECK(!host.drift());
+  host.Disconnect(16);
+  CHECK(!host.Receive(16, packet, 91, ignore));
+}
+
+void Corruption() {
+  Start start{1, 2, 3};
+  LockstepEngine16 host(start, 1, 0), guest(start, 2, 0);
+  Bytes packet;
+  auto send = [&](int, const Bytes& b) { packet = b; };
+  CHECK(host.Poll(0, {}, 0x100000000ULL, send));
+  for (size_t n = 0; n < packet.size(); ++n) CHECK(!guest.Receive(1, std::span(packet).first(n), 1, send));
+  CHECK(!guest.Receive(3, packet, 1, send));
+  CHECK(guest.Receive(1, packet, 1, send));
+  CHECK(!guest.Poll(1, {}, 0x100000001ULL, send));
+  CHECK(guest.drift() && !guest.tick() && guest.drift()->slot == 2);
+}
+}  // namespace
+
+int main() {
+  TestCombat();
+  TestWorld();
+  TestLobby();
+  TestPoseFeed();
+  HighestSlot();
+  WorldChecks();
+  Corruption();
+  for (int size : {2, 4, 6, 16}) {
+    Run(size, false, false);
+    Run(size, true, true);
+    if (size >= 6) Run(size, true, false, 2);
+  }
+}

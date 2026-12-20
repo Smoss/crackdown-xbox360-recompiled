@@ -6,12 +6,13 @@ The images are written by crackdown_dump_image (see tools/codegen.ps1 and tools/
 out/tu6/tu0_image.bin and out/tu6/default_image.bin. Nothing is checked against an image whose SHA-256 is not a pinned
 one, so a different update can never be verified against these mappings.
 
-The base image is pinned in two forms that differ in ten words of the kernel import records in .rdata: the static
+The original base pins cover two forms that differ in ten words of the kernel import records in .rdata: the static
 decode of Default.xex (the loader has not run) and the dump_image snapshot of guest memory (the loader has written host
-addresses over them). Code, .text, .pdata and all other data are identical. The Title Update 6 pin is a snapshot.
+addresses over them). Code, .text, .pdata and all other data are identical. Both builds also have Windows ReXGlue
+0.14 snapshot pins.
 
 Function rows must still look like the same function (instruction skeleton similarity not below the row's ratio minus
-0.02), and site and return rows must still hold the recorded instruction word.
+0.02). Site and return rows and TU6-only functions with a recorded first instruction must match that word.
 """
 import csv
 import difflib
@@ -23,9 +24,13 @@ import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 MAP = os.path.join(ROOT, 'config', 'tu6', 'address-map.csv')
-BASE_SHA256 = ('e2e74dd9905dbbb73e9a6769b78726fba8e8abc508149d51a6c7c983f92575f5',
+# ReXGlue 0.14.0 Windows dumps from the supported XEX and XEXP in codegen-inputs.ps1.
+# Independently reproduced with the Release and RelWithDebInfo dump targets.
+BASE_SHA256 = ('386084f1c85c4521af953d1c82965a7bc8cedd75e687ea8f4c372a38c24fc84c',
+               'e2e74dd9905dbbb73e9a6769b78726fba8e8abc508149d51a6c7c983f92575f5',
                '4788d2d74b2f671cc8e1095f5f31f91703aa4a539e5eb91ca754c14793493b11')
-TU6_SHA256 = ('c5fa7e119b08981aac05e3cc43779a1b4d1efc49cc132ff6bb6bae20d102e872',)
+TU6_SHA256 = ('77716aa5d73a927dc0e44134020a632871bfbb8339c6ea932c2cd4e24f321f93',
+              'c5fa7e119b08981aac05e3cc43779a1b4d1efc49cc132ff6bb6bae20d102e872',)
 IMAGE_BASE = 0x82000000
 
 
@@ -78,7 +83,7 @@ def main():
                     print('MISMATCH %s %s: similarity %.2f, recorded %s' % (kind, name, got, want.group(1)))
                     failures += 1
                 checked += 1
-            elif kind in ('site', 'return'):
+            elif kind in ('site', 'return') or (kind in ('fn', 'call') and row['tu6_word'] and not row['tu0']):
                 for column, image, word in (('tu0', base, 'tu0_word'), ('tu6', tu6, 'tu6_word')):
                     if row[column]:
                         got = image.word(int(row[column], 16))

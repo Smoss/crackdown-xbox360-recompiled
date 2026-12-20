@@ -178,7 +178,7 @@ std::optional<std::vector<LobbySession>> ReadLobbySessions(const json::Value* v)
     if (const json::Value* age = row.Find("age_ms"); age && age->IsNumber()) s.age_ms = age->AsInt64().value_or(0);
     s.transport = StringOf(row.Find("transport"));
     // A row from the pm.search answer, which shares the key, carries a host and no capacity.
-    if (s.session.empty() || s.capacity < 1 || s.capacity > kMaxParty || !row.Find("joinable")) return std::nullopt;
+    if (s.session.empty() || s.capacity < 1 || s.capacity > kMp16Slots || !row.Find("joinable")) return std::nullopt;
     out.push_back(std::move(s));
   }
   return out;
@@ -226,7 +226,7 @@ MemberState MemberStateOf(const std::string& text) {
 // A service that does not say offers the whole party.
 int SlotsOf(const json::Value* v) {
   const int slots = IntOf(v);
-  return slots >= 2 && slots <= kMaxParty ? slots : kMaxParty;
+  return slots >= 2 && slots <= kMp16Slots ? slots : kMaxParty;
 }
 
 std::optional<Party> ReadParty(const json::Value* v) {
@@ -248,7 +248,7 @@ std::optional<Party> ReadParty(const json::Value* v) {
       member.platform = StringOf(row.Find("platform"));
       member.version = StringOf(row.Find("version"));
       member.state = MemberStateOf(StringOf(row.Find("state")));
-      if (member.slot >= 1 && member.slot <= kMaxParty && !member.player.empty()) party.members.push_back(member);
+      if (member.slot >= 1 && member.slot <= kMp16Slots && !member.player.empty()) party.members.push_back(member);
     }
   }
   if (const json::Value* invited = v->Find("invited"); invited && invited->IsArray()) {
@@ -273,7 +273,7 @@ std::optional<std::vector<RoomMember>> ReadRoomMembers(const json::Value* v) {
         member.links.push_back({IntOf(link.Find("peer")), StringOf(link.Find("transport")), StringOf(link.Find("state"))});
       }
     }
-    if (member.slot >= 1 && member.slot <= kMaxParty) members.push_back(member);
+    if (member.slot >= 1 && member.slot <= kMp16Slots) members.push_back(member);
   }
   return members;
 }
@@ -286,7 +286,7 @@ std::optional<PartyAccess> ReadAccess(const json::Value& v) {
   access.join_token = StringOf(v.Find("join_token"));
   access.generation = IntOf(v.Find("generation"));
   access.party = ReadParty(v.Find("party"));
-  if (access.match.empty() || access.slot < 1 || access.slot > kMaxParty) return std::nullopt;
+  if (access.match.empty() || access.slot < 1 || access.slot > kMp16Slots) return std::nullopt;
   return access;
 }
 
@@ -394,7 +394,7 @@ std::optional<ServerMessage> DecodeServerMessage(std::string_view text) {
     message.slot = IntOf(root->Find(event == "relay.closed" ? "peer" : "slot"));
     message.reason = StringOf(root->Find("reason"));
     const bool needs_slot = message.kind != Kind::kRelayClosed;
-    return needs_slot && (message.slot < 1 || message.slot > kMaxParty) ? std::nullopt : std::optional<ServerMessage>(message);
+    return needs_slot && (message.slot < 1 || message.slot > kMp16Slots) ? std::nullopt : std::optional<ServerMessage>(message);
   }
   if (event == "match.transport") {
     message.kind = Kind::kMatchTransport;
@@ -402,7 +402,7 @@ std::optional<ServerMessage> DecodeServerMessage(std::string_view text) {
     message.pair_b = IntOf(root->Find("b"));
     message.pair_by = IntOf(root->Find("by"));
     message.transport = StringOf(root->Find("transport"));
-    const bool slots = message.pair_a >= 1 && message.pair_b >= 1 && message.pair_a <= kMaxParty && message.pair_b <= kMaxParty;
+    const bool slots = message.pair_a == 1 && message.pair_b >= 2 && message.pair_b <= kMp16Slots;
     const bool known = message.transport == "direct" || message.transport == "relay";
     return slots && known ? std::optional<ServerMessage>(message) : std::nullopt;
   }
@@ -413,7 +413,7 @@ std::optional<ServerMessage> DecodeServerMessage(std::string_view text) {
     peer.name = StringOf(root->Find("name"));
     peer.ip = StringOf(root->Find("ip"));
     const int port = IntOf(root->Find("port"));
-    if (peer.slot < 1 || peer.slot > kMaxParty || port < 1 || port > 65535 || peer.ip.empty()) return std::nullopt;
+    if (peer.slot < 1 || peer.slot > kMp16Slots || port < 1 || port > 65535 || peer.ip.empty()) return std::nullopt;
     peer.port = uint16_t(port);
     peer.same_network = BoolOf(root->Find("same_network"), false);
     if (const json::Value* lan = root->Find("lan"); lan && lan->IsArray()) {

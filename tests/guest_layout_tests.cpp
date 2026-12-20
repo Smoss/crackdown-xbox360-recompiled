@@ -167,7 +167,27 @@ void TestRecordMatchesTheLayout() {
   std::printf("the address record equals both layout tables\n");
   const std::map<std::string, Accessor> accessors = Accessors();
   std::set<std::string> covered;
+  std::map<std::string, uint32_t> tu6_data = {
+      {"mp16_action_vtable", crackdown::kTu6ActionVtable},
+      {"mp16_respawn_event", crackdown::kTu6RespawnEvent},
+      {"mp16_sync_enabled", crackdown::kTu6SyncEnabled},
+      {"mp16_explosion_manager", crackdown::kTu6ExplosionManager},
+      {"mp16_motion_transform", crackdown::kTu6MotionTransform},
+      {"mp16_motion_linear", crackdown::kTu6MotionLinear},
+      {"mp16_motion_angular", crackdown::kTu6MotionAngular},
+      {"mp16_action_count", crackdown::kTu6ActionCount}, {"mp16_network", crackdown::kTu6Network},
+      {"mp16_level", crackdown::kTu6Level}, {"mp16_streaming", crackdown::kTu6Streaming},
+      {"mp16_water_manager", crackdown::kTu6WaterManager},
+      {"mp16_fade_scale", crackdown::kTu6FadeScale},
+      {"mp16_fade_radius", crackdown::kTu6FadeRadius},
+      {"mp16_district_manager", crackdown::kTu6DistrictManager},
+      {"mp16_remote", crackdown::kTu6RemoteController}};
   for (const Row& row : LoadMap()) {
+    if (row.kind == "data" && tu6_data.contains(row.name)) {
+      CHECK(row.tu0.empty() && Hex(row.tu6) == tu6_data.at(row.name));
+      tu6_data.erase(row.name);
+      continue;
+    }
     if (row.kind != "data" && row.kind != "return" && row.kind != "layout") {
       continue;
     }
@@ -181,6 +201,7 @@ void TestRecordMatchesTheLayout() {
     CHECK(it->second(kLayoutBase) == (hex ? Hex(row.tu0) : uint32_t(std::stoul(row.tu0))));
     CHECK(it->second(kLayoutTitleUpdate6) == (hex ? Hex(row.tu6) : uint32_t(std::stoul(row.tu6))));
   }
+  CHECK(tu6_data.empty());
   for (const auto& [name, accessor] : accessors) {
     CHECK(covered.count(name) == 1);
   }
@@ -316,6 +337,7 @@ void TestTheLayoutsDifferWhereTheGuestsDo() {
     if (row.kind != "data" && row.kind != "return") {
       continue;
     }
+    if (row.tu0.empty()) continue;  // A TU6-only address has no base counterpart.
     const Accessor& get = accessors.at(row.name);
     CHECK(get(kLayoutBase) != get(kLayoutTitleUpdate6));
   }

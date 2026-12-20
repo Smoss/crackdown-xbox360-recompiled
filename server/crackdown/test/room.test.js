@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { CAPABILITIES, LIMITS, ROOM_SLOTS, PROTOCOL, encodeRelayFrame } from '../src/protocol.js';
+import { CAPABILITIES, LIMITS, PROTOCOL, encodeRelayFrame } from '../src/protocol.js';
 import { MatchRoom } from '../src/room.js';
 import { buildParty, greeted, makeHub } from './harness.js';
 
@@ -56,7 +56,7 @@ test('a room answers malformed requests without crashing', () => {
   assert.equal(a.call('ping').code, 'ok');
   assert.equal(a.call('match.link', { peer: 2, state: 'maybe' }).code, 'bad_request');
   assert.equal(a.call('match.link', { peer: 1, state: 'connected' }).code, 'bad_request');
-  assert.equal(a.call('match.link', { peer: 9, state: 'connected' }).code, 'bad_request');
+  assert.equal(a.call('match.link', { peer: 17, state: 'connected' }).code, 'bad_request');
   assert.equal(a.call('match.link', { peer: 3, state: 'connected' }).code, 'not_found');
   assert.equal(env.logs.filter((l) => l.includes('internal')).length, 0);
 });
@@ -74,7 +74,7 @@ test('a socket that never says hello is closed after ten seconds', () => {
 
 test('a fifth member cannot get in: a full roster answers party_full, and sockets are capped', () => {
   const env = makeHub();
-  const { rooms, match, data } = buildParty(env, ROOM_SLOTS);
+  const { rooms, match, data } = buildParty(env, 4);
   const fifth = env.room(match);
   const hello = (extra) => fifth.call('match.hello', { proto: PROTOCOL, match, slot: 5, token: data[0].join_token, ...extra });
   assert.equal(hello({}).code, 'party_full');
@@ -82,12 +82,12 @@ test('a fifth member cannot get in: a full roster answers party_full, and socket
   assert.equal(hello({ slot: 2 }).code, 'unauthorized');
   assert.equal(rooms.filter((r) => r.closedWith).length, 0);
   const crowd = [];
-  while (crowd.length < 20) {
-    const extra = env.room(match);
+  while (crowd.length < LIMITS.roomSockets) {
+    const extra = env.room(match, null, { ip: `198.51.100.${crowd.length + 1}` });
     if (!extra.admitted) break;
     crowd.push(extra);
   }
-  assert.equal(crowd.length + 1 + ROOM_SLOTS, LIMITS.roomSockets);
+  assert.equal(crowd.length + 1 + 4, LIMITS.roomSockets);
 });
 
 test('the directory follows the room: connecting, connected, disconnected', () => {
@@ -290,7 +290,7 @@ test('an older roster never undoes a newer one', () => {
   assert.equal(room.stats().members, 3);
   room.apply({ ...stale, rev: 'x' });
   room.apply({ ...stale, members: 'no' });
-  room.apply({ ...stale, rev: 1000, members: [{ slot: 9, name: 'x', hash: 'a'.repeat(64) }] });
+  room.apply({ ...stale, rev: 1000, members: [{ slot: 17, name: 'x', hash: 'a'.repeat(64) }] });
   assert.equal(room.stats().members, 3);
   room.apply({ ...stale, match: '1111111111111111', rev: 1000 });
   assert.equal(room.stats().members, 3);
@@ -484,7 +484,7 @@ test('transport requests are validated, and relay needs both ends relay-capable 
     return r;
   });
   const choose = (i, extra) => rooms[i].call('match.transport', extra);
-  for (const peer of [0, 5, 'x', null, 1.5]) assert.equal(choose(0, { peer, transport: 'relay' }).code, 'bad_request');
+  for (const peer of [0, 17, 'x', null, 1.5]) assert.equal(choose(0, { peer, transport: 'relay' }).code, 'bad_request');
   assert.equal(choose(0, { peer: 2, transport: 'udp' }).code, 'bad_request');
   assert.equal(choose(0, { peer: 2 }).code, 'bad_request');
   assert.equal(choose(0, { peer: 1, transport: 'relay' }).code, 'bad_request');

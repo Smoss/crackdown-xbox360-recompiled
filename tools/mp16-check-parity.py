@@ -1,0 +1,411 @@
+"""Require continuous, exact TU6 comparisons over a shared live MP16 run."""
+import argparse
+import math
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+import re
+
+
+def read(path, end, seats):
+    samples = {}
+    slot = start = None
+    spawns = {}
+    with path.open(encoding="utf8", errors="replace") as stream:
+        for line in stream:
+            if "GUEST_FAULT" in line or "crackdown crash report" in line or "TU6 desync" in line or re.search(r"\btype=8\b.*desync", line, re.I):
+                raise ValueError(f"{path}: {line.strip()}")
+            if "[MP16]" not in line:
+                continue
+            if entry := re.search(r"preview registered slot=(\d+) tracker=\w+ frame=(\d+)", line):
+                seat, tick = map(int, entry.groups())
+                if seat in spawns or seat < 2 or seat > 16:
+                    raise ValueError(f"{path}: unexpected character creation for seat {seat}")
+                spawns[seat] = tick
+            if "clock slot=" in line:
+                fields = dict(re.findall(r"(\w+)=(\d+)", line))
+                frame = int(fields["frame"])
+                if not frame:
+                    if start:
+                        raise ValueError(f"{path}: multiple sessions")
+                    slot = int(fields["slot"])
+                    start = datetime.fromisoformat(line[:23])
+                if int(fields["elapsed"]) != frame or int(fields["input"]) != frame:
+                    raise ValueError(f"{path}: guest clock disagreement at {frame}")
+            if "checksum slot=" not in line:
+                continue
+            fields = dict(re.findall(r"(\w+)=(\S+)", line))
+            frame = int(fields["frame"])
+            if int(fields["slot"]) != slot or frame in samples or frame <= 0 or frame % 30:
+                raise ValueError(f"{path}: invalid slot or duplicate/invalid frame {frame}")
+            count = int(fields["counted"])
+            if count < seats or int(fields["missing"]):
+                raise ValueError(f"{path}: incomplete object set at frame {frame}")
+            samples[frame] = fields["native"], count, int(fields["bits"], 16)
+    if not start:
+        raise ValueError(f"{path}: no startup clock")
+    for frame in range(30, end + 1, 30):
+        if frame not in samples:
+            raise ValueError(f"{path}: missing comparison at frame {frame}")
+    return slot, start, samples, spawns
+
+
+def stage_a(path, end):
+    """Collect action evidence within the checked interval on this machine."""
+    events = []
+    drove = set()
+    exited = set()
+    first = {}
+    moved = set()
+    for line in path.read_text(encoding="utf8", errors="replace").splitlines():
+        if "[MP16]" in line:
+            if "TU6 desync" in line or "type=8 " in line:
+                raise ValueError(f"{path}: {line}")
+            if entry := re.search(r"combat tick=(\d+) pvp=(true|false)", line):
+                events.append(("pvp", *entry.groups()))
+            if entry := re.search(r"damage from=(\d+) to=(\d+) amount=(\S+) blocked=(true|false)", line):
+                events.append(("damage", *entry.groups()))
+            if entry := re.search(r"ring respawn slot=(\d+) frame=(\d+) state=1", line):
+                events.append(("respawn", *entry.groups()))
+            if entry := re.search(r"slot=(\d+) applied=\d+ error=\S+ driving=(true/true|false/false)", line):
+                seat, state = entry.groups()
+                if state == "true/true":
+                    drove.add(seat)
+                elif seat in drove:
+                    exited.add(seat)
+            if "checksum slot=" in line and f" frame={end} " in line:
+                break
+        if "[WORLD]" in line:
+            if entry := re.search(r"explosion=(\d+) type=(\d+) xyz=(\S+) frame=(\d+)", line):
+                events.append(("blast", *entry.groups()))
+            if entry := re.search(r"host=(\d+) xyz=(\S+) speed=(\S+)", line):
+                car, xyz, speed = entry.groups()
+                position = tuple(map(float, xyz.split(",")))
+                if math.dist(first.setdefault(car, position), position) > 1 and float(speed) > 1:
+                    moved.add(car)
+    if not any(e[0] == "blast" for e in events):
+        raise ValueError(f"{path}: no explosion")
+    if not any(e[0] == "damage" and e[-1] == "false" for e in events):
+        raise ValueError(f"{path}: no player damage")
+    if not any(e[0] == "respawn" for e in events):
+        raise ValueError(f"{path}: no synchronized regeneration")
+    if not moved:
+        raise ValueError(f"{path}: no moving vehicle")
+    return events, exited, moved
+
+
+def check_departure(paths, runs, drop, earliest, stop=None, duration=10):
+    """Require all survivors to release the same seat and agree for another 10s."""
+    departures = set()
+    survivors = {}
+    for path, (slot, _, samples, _) in zip(paths, runs):
+        if slot == drop:
+            continue
+        log = path.read_text(encoding="utf8", errors="replace")
+        records = re.findall(rf"departure slot={drop} frame=(\d+) detached=true tracking=false bound=false", log)
+        releases = re.findall(rf"controller released slot={drop} frame=(\d+)", log)
+        if len(records) != 1 or records != releases:
+            raise ValueError(f"{path}: incomplete removal of slot {drop}")
+        tick = int(records[0])
+        if tick < earliest:
+            raise ValueError(f"{path}: slot {drop} left before the requested interval")
+        departures.add(tick)
+        survivors[slot] = samples
+        observed = {int(peer) for peer, frame in re.findall(r"slot=(\d+) applied=(\d+) error=", log)
+                    if int(frame) >= tick + 150 and (stop is None or int(frame) < stop)}
+        if observed != {run[0] for run in runs} - {slot, drop}:
+            raise ValueError(f"{path}: survivor roster mismatch after frame {tick}")
+    if len(departures) != 1 or len(survivors) != len(runs) - 1:
+        raise ValueError("no common departure frame")
+    tick = departures.pop()
+    for frame in range(30, ((tick + 29) // 30 + duration) * 30 + 1, 30):
+        if frame not in survivors[1] or any(s.get(frame) != survivors[1][frame] for s in survivors.values()):
+            raise ValueError(f"incomplete or divergent survivor checksums at {frame}")
+    print(f"Slot {drop} released on frame {tick}, {len(survivors)} survivors matched through {frame}.")
+    return frame
+
+
+def check_departures(paths, runs, drops, end, duration):
+    """Require each consecutive exit to leave ten seconds of verified play."""
+    active = {run[0]: (path, run) for path, run in zip(paths, runs)}
+    host = active[1][0].read_text(encoding="utf8", errors="replace")
+    exits = {int(s): int(t) for s, t in re.findall(r"departure slot=(\d+) frame=(\d+)", host)}
+    for i, drop in enumerate(drops):
+        if drop == 1 or drop not in active or drop not in exits or len(active) < 3:
+            raise ValueError(f"invalid or missing departure for slot {drop}")
+        stop = exits.get(drops[i + 1]) if i + 1 < len(drops) else None
+        paths, runs = zip(*active.values())
+        end = check_departure(paths, runs, drop, end, stop, duration if stop is None else 10)
+        del active[drop]
+
+
+def check_targeting(paths, slots, end):
+    """Verify a player lock before and after a synchronized PvP disable."""
+    common = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        switches = [(int(t), state == "true") for t, state in
+                    re.findall(r"combat tick=(\d+) pvp=(true|false)", log) if int(t) <= end]
+        locks = [(int(t), int(a), int(b), blocked == "true") for t, a, b, blocked in
+                 re.findall(r"\block tick=(\d+) from=(\d+) to=(\d+) blocked=(true|false)", log)]
+        aim = [(int(t), int(a), int(c, 16), int(v, 16)) for t, a, c, v in
+               re.findall(r"aim tick=(\d+) from=(\d+) candidate=(\w+) locked=(\w+)", log)]
+        verified = set()
+        for tick, source, target in re.findall(r"unlock tick=(\d+) from=(\d+) to=(\d+) cleared=true", log):
+            off, src, dst = map(int, (tick, source, target))
+            if src == dst or not {src, dst} <= slots or (off, False) not in switches:
+                continue
+            index = switches.index((off, False))
+            if not index or not switches[index - 1][1]:
+                continue
+            on = switches[index - 1][0]
+            before = {c for t, a, c, v in aim if a == src and c and c == v and max(on, off - 30) <= t < off}
+            after = {c for t, a, c, v in aim if a == src and c and not v and off < t <= min(end, off + 30)}
+            events = [(t, blocked) for t, a, b, blocked in locks if a == src and b == dst and t <= end]
+            if before & after and any(on <= t < off and not b for t, b in events) and any(
+                    off < t <= off + 60 and b for t, b in events):
+                verified.add((off, src, dst))
+        if not verified or (common is not None and common != verified):
+            raise ValueError(f"{path}: missing or different held player lock across PvP disable")
+        common = verified
+    print(f"All games released and blocked the held lock (tick, attacker, target) {sorted(common)}.")
+
+
+def check_mixed_routes(paths, runs):
+    """Check both ends of the star at gameplay start. This cannot prove WAN traversal."""
+    routes = {}
+    for path, (slot, *_) in zip(paths, runs):
+        links = {}
+        with path.open(encoding="utf8", errors="replace") as stream:
+            for line in stream:
+                if "[MP16] clock slot=" in line:
+                    break
+                if match := re.search(r"\[NETPLAY\] peer routed slot=(\d+) transport=(\w+)", line):
+                    links[int(match[1])] = match[2]
+                if match := re.search(r"\[NETPLAY\] peer unrouted slot=(\d+)", line):
+                    links.pop(int(match[1]), None)
+        routes[slot] = links
+    host = routes.pop(1)
+    if host.keys() != routes.keys() or set(host.values()) != {"direct", "relay"}:
+        raise ValueError(f"expected direct and relayed guests on the host, got {host}")
+    for guest, links in routes.items():
+        if links != {1: host[guest]}:
+            raise ValueError(f"guest {guest} routes {links} disagree with the host")
+    print(f"Both ends agreed on startup routes {host}.")
+
+
+def check_water_entry(paths):
+    """Follow the same vehicle down through sea level, including any pre-correction error."""
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        records = re.findall(
+            r"tick=(\d+) host=(\d+) xyz=(\S+) speed=(\S+) hp=(\S+) wreck=(\w+) before=(\S+) after=(\S+)", log)
+        cars = {car for tick, car, xyz, *_ in records if tick == "690"
+                and abs(float(xyz.split(",")[0]) - 2849) < 2 and abs(float(xyz.split(",")[2]) + 222) < 2}
+        if len(cars) != 1:
+            raise ValueError(f"{path}: expected one vehicle at the docks water entry")
+        trace = [row for row in records if row[1] in cars and 685 <= int(row[0]) <= 697]
+        if [int(row[0]) for row in trace] != list(range(685, 698)):
+            raise ValueError(f"{path}: incomplete water entry trace")
+        if not (float(trace[0][2].split(",")[1]) > 0 > float(trace[-1][2].split(",")[1])
+                and float(trace[0][3]) > float(trace[-1][3])):
+            raise ValueError(f"{path}: vehicle did not enter the water and slow down")
+        if (reference is not None and trace != reference) or any(
+                float(value) != 0 for row in trace for value in row[-2:]):
+            raise ValueError(f"{path}: vehicle diverged on water entry")
+        reference = trace
+    print("Vehicle positions and speeds matched at log precision for frames 685 through 697.")
+
+
+def check_driver(paths, end):
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        if (re.findall(r"driver wreck slot=3 frame=(\d+)", log) != ["900"]
+                or not re.search(r"tick=900 host=\d+ .*hp=0\.00 wreck=true", log)
+                or re.findall(r"ring respawn slot=3 frame=(\d+)", log) != ["990"]):
+            raise ValueError(f"{path}: missing wreck or mistimed driver respawn")
+        if "clock slot=3 " in log:
+            continue
+        states = re.findall(r"slot=3 applied=(\d+) error=0\.00m driving=(\w+/\w+) hp=(\d+/\d+)", log)
+        if not any(990 < int(t) <= end and drive == "false/false" and hp == "100/100"
+                   for t, drive, hp in states):
+            raise ValueError(f"{path}: no healthy on-foot Agent after the wreck")
+    print("All games wrecked slot 3's car at 900 and respawned the driver at 990.")
+
+
+def check_streaming(paths, end, street=False, tunnel=False):
+    """Require the guest's enabled tracker mask, not just the host's requested cap."""
+    reference = combat = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        moves = re.findall(r"stream move slot=(\d+) frame=(\d+) xyz=(\S+)", log)
+        expected = [(2, 300), (3, 600), (4, 900), (2, 1200), (3, 1200), (4, 1200)]
+        if tunnel:
+            expected = [(3, t) for t in (*range(300, 901, 60), 1200)]
+            if "clock slot=3 " in log:
+                dismissed = re.findall(r"dossier dismissed frame=(\d+)", log)
+                if len(dismissed) != 1 or not 300 < int(dismissed[0]) < 1200:
+                    raise ValueError(f"{path}: missing or repeated tunnel dossier")
+            samples = re.findall(r"sector slot=3 frame=(450|750|1050) .*? xyz=[^,]+,([^,]+),", log)
+            if [t for t, _ in samples] != ["450", "750", "1050"] or any(
+                not -36 < float(y) < -10 for _, y in samples
+            ):
+                raise ValueError(f"{path}: missing tunnel samples or Agent above road {samples}")
+        if [(int(s), int(t)) for s, t, _ in moves] != expected:
+            raise ValueError(f"{path}: incomplete scripted moves")
+        if reference is not None and reference != moves:
+            raise ValueError(f"{path}: different scripted destinations")
+        reference = moves
+        # Both render buffers must still have a mesh and nonzero opacity
+        # five seconds after separation. Camera flags alone missed this.
+        if "skin seat=" in log:
+            snapshots = re.findall(
+                r"skin seat=(\d+) tick=1050 ready=(\w+) mesh=(\w+)/(\w+) alpha=(\d+)/(\d+)", log)
+            if len(snapshots) != 1:
+                raise ValueError(f"{path}: missing or repeated settled character sample")
+            seat, ready, first, second, a, b = snapshots[0]
+            if ready != "true" or not all((int(first, 16), int(second, 16), int(a), int(b))):
+                raise ValueError(f"{path}: invisible character in slot {seat} at frame 1050")
+        respawn = None
+        if street:
+            hits = re.findall(r"damage from=0 to=2 amount=(\S+) blocked=false type=(\d+)", log)
+            returns = re.findall(r"ring respawn slot=2 frame=(\d+)", log)
+            if not hits or len(returns) != 1 or not 300 < int(returns[0]) < 1200:
+                raise ValueError(f"{path}: missing docks damage or respawn")
+            respawn = int(returns[0])
+            if combat is not None and combat != (hits, respawn):
+                raise ValueError(f"{path}: different docks damage or respawn frame")
+            combat = hits, respawn
+        # Tracker indices follow allocation order. Check disjoint sector
+        # membership after the sweep without assuming a seat-to-bit mapping.
+        if "sector slot=" in log:
+            sectors = re.findall(r"sector slot=(\d+) frame=(\d+) flags=(\w+) display=(\d+) members=(\d+)", log)
+            for frame, isolated in ((450, 2), (750, 3), (1050, 4), (1350, 1)):
+                if street and abs(frame - respawn) < 90:
+                    continue  # The respawn transition may still be loading.
+                away = set(range(2, isolated + 1))
+                if tunnel:
+                    away = {3} if frame < 1200 else set()
+                if street and frame > respawn:
+                    away.discard(2)
+                active = set()
+                observed = set()
+                for seat, tick, flags, display, members in sectors:
+                    if int(tick) != frame or int(seat) == 1:
+                        continue
+                    slot, mask = int(seat), int(display)
+                    if slot in observed or int(flags, 16) & 3 != 3 or not mask or mask & (mask - 1):
+                        raise ValueError(f"{path}: invalid display for slot {slot} at {frame}")
+                    observed.add(slot)
+                    if slot in away and (mask == 1 or int(members) != mask or mask in active):
+                        raise ValueError(f"{path}: overlapping isolated sectors at {frame}")
+                    if slot not in away and (mask != 1 or int(members).bit_count() != 4 - len(away)):
+                        raise ValueError(f"{path}: unexpected garage membership at {frame}")
+                    active.add(mask)
+                if observed != {2, 3, 4}:
+                    raise ValueError(f"{path}: incomplete sector coverage at {frame}")
+        checks = re.findall(r"stream check frame=(\d+) leaders=(\d+) enabled=(\d+) updated=(\w+)", log)
+        seen = set()
+        for tick, leaders, enabled, updated in checks:
+            frame = int(tick)
+            if frame < 30 or frame > end:
+                continue
+            masks = (1, 5, 5, 5, 1) if tunnel else (1, 3, 7, 15, 1)
+            mask = masks[min(frame // 300, 4)]
+            if street and frame > respawn:
+                mask &= ~2
+            if frame in seen or int(leaders) != mask or int(enabled) != mask or updated != "true":
+                raise ValueError(f"{path}: unexpected trackers at {frame}: {leaders}/{enabled}/{updated}")
+            seen.add(frame)
+        if seen != set(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: incomplete streaming checks")
+    if tunnel:
+        print("All four games tracked slot 3 through Door 1 and back to the garage.")
+    elif street:
+        print(f"All four games matched docks damage, respawn at {combat[1]} and tracker transitions.")
+    else:
+        print("All four games enabled 1, 2, 3, 4 and then 1 streaming trackers.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("logs", nargs="+", type=Path)
+    parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--stage-a", action="store_true",
+                        help="also verify two distinct Agents, combat, respawn, explosives and driving")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
+    route.add_argument("--driver", action="store_true", help="require a seated death and synchronized recovery")
+    route.add_argument("--tunnel", action="store_true", help="check the Door 1 road samples and return")
+    route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
+    parser.add_argument("--water-entry", action="store_true", help="check the docks vehicle across sea level")
+    parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
+    parser.add_argument("--survivor-seconds", type=int, default=10,
+                        help="minimum time to verify after the final departure (at least 10 seconds)")
+    parser.add_argument("--targeting", action="store_true", help="require a held player lock across PvP disable")
+    parser.add_argument("--mixed-routes", action="store_true", help="require both relay and direct links at launch")
+    args = parser.parse_args()
+    if args.survivor_seconds < 10 or (not args.drop and args.survivor_seconds != 10):
+        parser.error("survivor checks require --drop and at least ten seconds")
+    if args.drop and (min(args.drop) < 2 or len(args.logs) < 3):
+        parser.error("dropout requires a guest and at least three logs")
+    if args.stage_a and (len(args.logs) != 2 or args.seconds < 600):
+        parser.error("Stage A requires two logs and at least 600 seconds")
+    if not 2 <= len(args.logs) <= 16 or args.seconds <= 0:
+        parser.error("provide 2 to 16 logs and a positive duration")
+    end = args.seconds * 30
+    runs = [read(p, end, len(args.logs)) for p in args.logs]
+    slots = {s for s, _, _, _ in runs}
+    if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
+        raise ValueError("expected one host and distinct guest slots")
+    expected = {seat: 15 + i for i, seat in enumerate(sorted(slots - {1}))}
+    for slot, _, _, spawns in runs:
+        if spawns != expected:
+            raise ValueError(f"slot {slot} created agents at {spawns}, expected {expected}")
+    starts = [t for _, t, _, _ in runs]
+    if (max(starts) - min(starts)).total_seconds() > 10:
+        raise ValueError("logs have different session start times")
+    host = next(samples for slot, _, samples, _ in runs if slot == 1)
+    for frame in range(30, end + 1, 30):
+        for slot, _, samples, _ in runs:
+            if samples[frame] != host[frame]:
+                raise ValueError(f"slot {slot} differs from host at frame {frame}")
+    if args.targeting:
+        check_targeting(args.logs, slots, end)
+    if args.mixed_routes:
+        check_mixed_routes(args.logs, runs)
+    if args.driver:
+        if slots != {1, 2, 3, 4} or end < 1200:
+            parser.error("driver test requires slots 1 to 4 and at least 40 seconds")
+        check_driver(args.logs, end)
+    if args.streaming or args.street_level or args.tunnel:
+        if slots != {1, 2, 3, 4} or end < 1350:
+            parser.error("streaming requires slots 1 to 4 and at least 45 seconds")
+        check_streaming(args.logs, end, args.street_level, args.tunnel)
+    if args.water_entry:
+        if not args.street_level:
+            parser.error("water entry requires --street-level")
+        check_water_entry(args.logs)
+    if args.drop is not None:
+        check_departures(args.logs, runs, args.drop, end, args.survivor_seconds)
+    if args.stage_a:
+        a, b = [stage_a(path, end) for path in args.logs]
+        if a[0] != b[0] or not a[2].intersection(b[2]):
+            raise ValueError("different combat events, respawns, explosions or moving cars")
+        if not (a[1] | b[1]):
+            raise ValueError("no player observed entering and exiting a vehicle")
+        agents = Path(__file__).with_name("mp16-check-agents.py")
+        result = subprocess.run([sys.executable, str(agents), "--presets", "--min-frame", str(end), *args.logs])
+        if result.returncode:
+            raise ValueError("physical Agent checks failed")
+        print("Stage A action checks passed.")
+    print(f"{len(slots)} seats matched for {args.seconds} seconds through frame {end}.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError) as error:
+        raise SystemExit(str(error))

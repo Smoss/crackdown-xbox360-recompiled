@@ -284,7 +284,7 @@ void TestSlotRange() {
   PeerPing p;
   std::vector<uint8_t> reply;
   const std::vector<uint8_t> ping = {'T', 'P', 'N', 'G', 1, 0, 0, 0, 1, 0, 0, 0, 0};
-  for (int slot : {0, 5, -1, 100}) {
+  for (int slot : {0, 17, -1, 100}) {
     CHECK(!p.Due(slot, 0).has_value());
     CHECK(!p.Take(slot, ping.data(), ping.size(), 0, reply));
     CHECK(!p.rtt_ms(slot).has_value());
@@ -293,6 +293,8 @@ void TestSlotRange() {
   CHECK(p.Take(4, ping.data(), ping.size(), 0, reply));  // slot 4 is valid
   CHECK(reply.size() == 13 && reply[4] == 2);
   CHECK(p.Due(4, 0).has_value());
+  Sample(p, 6, 100, 37);
+  CHECK(p.rtt_ms(6) == 37);
 
   // A ping from a peer is always answered, with or without our own traffic.
   std::vector<uint8_t> again;
