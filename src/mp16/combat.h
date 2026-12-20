@@ -1,6 +1,9 @@
 #pragma once
 
 #include "lockstep16/engine.h"
+#include <bit>
+#include <cmath>
+#include <map>
 #include <mutex>
 
 namespace crackdown::mp16 {
@@ -24,6 +27,9 @@ struct CombatRoster {
   std::array<uint32_t,kSeats> characters{};
   std::array<uint32_t,kSeats> controllers{};
   uint16_t leaders = 0;
+  uint8_t tag = 0;
+  uint32_t tick = 0;
+  bool host = false;
   // Only the first two seats use TU6's embedded player trackers. Evicting
   // a lower seat never renumbers the remaining controllers.
   bool HasExternalTracker() const {
@@ -46,6 +52,33 @@ struct CombatRoster {
     return reference >= 32 && Friendly(owner,reference - 32);
   }
 };
+// Host-only decisions. Damage workers contribute a bit per shooter. Consume
+// completed ticks in order, breaking simultaneous hits by stable seat number.
+struct RocketTag {
+  uint8_t tagged_slot = 0;  // zero based, meaningful only while active
+  bool active = false;
+  uint32_t eligible = 0;
+  uint8_t Owner() const { return active ? uint8_t(tagged_slot + 1) : 0; }
+  uint8_t Advance(bool enabled, uint16_t seats, uint32_t tick, uint16_t hits) {
+    if (!enabled || std::popcount(seats) < 2) {
+      active = false;
+      return 0;
+    }
+    if (!active || !(seats & Bit(Owner()))) {
+      tagged_slot = uint8_t(std::countr_zero(seats));
+      active = true;
+      eligible = tick;
+    } else if (tick >= eligible) {
+      const auto scoring = uint16_t(hits & seats & ~Bit(Owner()));
+      if (scoring) {
+        tagged_slot = uint8_t(std::countr_zero(scoring));
+        eligible = tick + 30;  // One second of immunity at 30 Hz.
+      }
+    }
+    return Owner();
+  }
+};
+
 // Damage may run on a physics worker rather than the input thread.
 class CombatState {
  public:
@@ -55,9 +88,31 @@ class CombatState {
   }
   void store(const CombatRoster& roster) {
     std::lock_guard lock(mutex_);
+    if (roster_.session != roster.session || roster_.tag != roster.tag) hits_.clear();
     roster_ = roster;
   }
+  // TU6 cTagMiniGame::damage (82229990) accepts blast and firearm hits.
+  void Hit(const CombatRoster& r, uint32_t source, uint32_t target, uint32_t type, float amount) {
+    if (!r.host || !r.tag || !r.pvp || (type != 7 && type != 9) || !std::isfinite(amount) || amount <= 0 ||
+        r.Slot(target) != r.tag) return;
+    const int shooter = r.Slot(source);
+    if (!shooter || shooter == r.tag) return;
+    std::lock_guard lock(mutex_);
+    if (r.session == roster_.session && r.tag == roster_.tag && r.tick == roster_.tick)
+      hits_[r.tick] |= Bit(shooter);
+  }
+  uint16_t TakeHits(uint32_t session, uint8_t owner, uint32_t eligible, uint16_t seats) {
+    std::lock_guard lock(mutex_);
+    if (session != roster_.session || !owner || owner != roster_.tag) return 0;
+    while (!hits_.empty() && hits_.begin()->first < roster_.tick) {
+      const auto [tick, hits] = *hits_.begin();
+      hits_.erase(hits_.begin());
+      if (tick >= eligible && (hits & seats)) return hits & seats;
+    }
+    return 0;
+  }
  private:
+  std::map<uint32_t, uint16_t> hits_;
   mutable std::mutex mutex_;
   CombatRoster roster_;
 };

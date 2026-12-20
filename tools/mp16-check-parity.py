@@ -430,14 +430,15 @@ def route_masks(docks):
     return (1, 1 | (1 << (docks - 1)), 15 ^ (1 << (order[2] - 1)), 15, 1)
 
 
-def check_streaming(paths, end, street=False, tunnel=False, docks=2):
+def check_streaming(paths, end, street=False, tunnel=False, docks=2, tag=False):
+    regroup = 1260 if tag else 1200
     """Require the guest's enabled tracker mask, not just the host's requested cap."""
     reference = combat = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
         moves = re.findall(r"stream move slot=(\d+) frame=(\d+) xyz=(\S+)", log)
         order = route_slots(docks)
-        expected = list(zip(order, (300, 600, 900))) + [(s, 1200) for s in (2, 3, 4)]
+        expected = list(zip(order, (300, 600, 900))) + [(s, regroup) for s in (2, 3, 4)]
         if tunnel:
             expected = [(3, t) for t in (*range(300, 901, 60), 1200)]
             if "clock slot=3 " in log:
@@ -468,7 +469,7 @@ def check_streaming(paths, end, street=False, tunnel=False, docks=2):
         if street:
             hits = re.findall(rf"damage from=0 to={docks} amount=(\S+) blocked=false type=(\d+)", log)
             returns = re.findall(rf"ring respawn slot={docks} frame=(\d+)", log)
-            if not hits or len(returns) != 1 or not 300 < int(returns[0]) < 1200:
+            if not hits or len(returns) != 1 or not 300 < int(returns[0]) < regroup:
                 raise ValueError(f"{path}: missing docks damage or respawn")
             respawn = int(returns[0])
             if combat is not None and combat != (hits, respawn):
@@ -509,7 +510,7 @@ def check_streaming(paths, end, street=False, tunnel=False, docks=2):
             if frame < 30 or frame > end:
                 continue
             masks = (1, 5, 5, 5, 1) if tunnel else route_masks(docks)
-            mask = masks[min(frame // 300, 4)]
+            mask = masks[4 if frame >= regroup else min(frame // 300, 3)]
             if street and frame > respawn:
                 mask &= ~(1 << (docks - 1))
             if frame in seen or int(leaders) != mask or int(enabled) != mask or updated != "true":
@@ -1093,6 +1094,38 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
+def check_tag(paths):
+    reference = None
+    shot_reference = None
+    locals_seen = set()
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        if "Getting Busy: setting=on effective=on" not in log:
+            raise ValueError(f"{path}: Getting Busy not active")
+        records = re.findall(r"rocket tag local=(\d+) tick=(\d+) owner=(\d+) pvp=(true|false)", log)
+        if [int(row[2]) for row in records] != [1, 4, 3, 2, 0, 1, 4, 0]:
+            raise ValueError(f"{path}: unexpected tag sequence {records}")
+        if len({row[0] for row in records}) != 1:
+            raise ValueError(f"{path}: tag changed local seat")
+        locals_seen.add(int(records[0][0]))
+        events = [(int(tick), int(owner), pvp) for _, tick, owner, pvp in records]
+        for (tick, owner, pvp), start in zip(events, [90, 120, 180, 240, 300, 1500, 1545, 1710]):
+            if not start <= tick <= start + (60 if start == 1545 else 12) or (pvp == "true") != bool(owner):
+                raise ValueError(f"{path}: invalid tag timing or PvP {events}")
+        hits = re.findall(r"damage from=4 to=1 amount=(\S+) blocked=false type=9 npc=false frame=(15\d\d)", log)
+        if not hits or not 1545 <= int(hits[0][1]) <= events[6][0] or not float(hits[0][0]) > 0:
+            raise ValueError(f"{path}: missing live firearm hit before transfer")
+        if shot_reference is not None and hits != shot_reference:
+            raise ValueError(f"{path}: firearm hits differ between agents")
+        shot_reference = hits
+        if reference is not None and reference != events:
+            raise ValueError(f"{path}: tag transfer disagrees with host")
+        reference = events
+    if locals_seen != {1, 2, 3, 4}:
+        raise ValueError("Expected four distinct Rocket Tag agents")
+    print(f"All four agents matched controlled and live tag transfers {reference}")
+
+
 def check_audio(paths, probe):
     skipped = probes = 0
     for path in paths:
@@ -1128,6 +1161,7 @@ def main():
     route.add_argument("--supply", action="store_true", help="check two simultaneous supply respawns")
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
@@ -1245,11 +1279,15 @@ def main():
     if args.streaming or args.street_level or args.tunnel:
         if slots != {1, 2, 3, 4} or end < 1350:
             parser.error("streaming requires slots 1 to 4 and at least 45 seconds")
-        check_streaming(args.logs, end, args.street_level, args.tunnel, args.docks_slot)
+        check_streaming(args.logs, end, args.street_level, args.tunnel, args.docks_slot, args.tag_test)
     if args.water_entry:
         if not args.street_level:
             parser.error("water entry requires --street-level")
         check_water_entry(args.logs)
+    if args.tag_test:
+        if not args.street_level or end < 1800:
+            parser.error("--tag-test requires --street-level and at least 60 seconds")
+        check_tag(args.logs)
     if args.audio or args.audio_probe:
         check_audio(args.logs, args.audio_probe)
     if args.npc_hits:

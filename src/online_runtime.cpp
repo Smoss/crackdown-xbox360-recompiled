@@ -249,6 +249,17 @@ bool Mp16StreetTest() {
   return street && Mp16StreamingTest();
 }
 
+bool Mp16TagAvailable() {
+  std::lock_guard lock(g_mutex);
+  constexpr auto packs = online::kContentFreeForAll | online::kContentGettingBusy;
+  return g_guest == online::kGuestTu6 && (g_content & (packs | online::kContentUnverified)) == packs;
+}
+
+bool Mp16TagTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TAG_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
 bool Mp16AudioProbe() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_AUDIO_PROBE") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();

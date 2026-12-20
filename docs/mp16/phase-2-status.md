@@ -927,3 +927,46 @@ waves. The host skipped the controlled 655.89 m effect and then retained
 effects at 38.49 and 68.49 m. No unforced distant skip was observed.
 The test verifies queue decisions and simulation parity. It does not
 establish audible dialogue quality or voice-pool savings under load.
+
+### 2D-2 · Rocket Tag ownership
+
+In a running TU6 room with verified Free-For-All and Getting Busy enabled,
+the host can toggle **Rocket Tag** in F8. The HUD names the current owner.
+The first active seat starts with the tag. A positive blast or firearm hit
+on the owner from another active agent transfers it to the shooter.
+These are the damage types checked by TU6 at 0x82229990. The host reads
+the source controller at damage record +104. It uses the lowest seat for
+simultaneous hits and allows one second of immunity after a transfer.
+Ending the round restores the room's PvP setting. A departing owner gives
+the tag to the first remaining seat.
+
+Frame byte 11 uses bit zero for PvP and bits 1–5 for the one-based owner
+(zero means inactive). That keeps ordinary sessions byte-compatible and
+includes tag changes in repairs, history, input hashes and recordings.
+Use the same build on every client. Older clients reject tagged frames.
+
+The overlay runs these rules with the agents' current weapons. Native
+mission entry, the DLC weapon loadout, round timer and trophy flow are
+still separate. A real launcher hit needs its source attribution verified.
+
+Pass `-AutoRoom -StreetLevel -TagTest` to each of four loopback instances.
+This copies the installed Free-For-All directory and matching header into
+each isolated profile. The first round injects scoring events using live
+controller links, including one during immunity. In the second round
+Agent 4 aims down and fires the starting pistol through the normal pad
+path. The DLC route regroups at 1,260 to allow a longer docks firefight.
+Its traffic differed from the route without DLC, including no observed
+vehicle water entry in logs 754–757.
+
+```powershell
+python tools/mp16-check-parity.py --tag-test --street-level --npc-hits --ai-probes --regions --districts --docks-vehicles --indexed --population --seconds 60 @logs
+```
+
+Logs 770–773 matched Agent 4's 2.5 damage to Agent 1 at frame 1,570
+and transfer at tick 1,571. The fourth log lacked the first two checksum
+samples, so this run only verifies the tag events.
+
+Logs 774–777 repeated the live hit at 1,570 and transfer at 1,571,
+with all 60 comparisons matching through 1,800. All four games matched
+the 1 → 4 → 3 → 2 controlled round, the live 1 → 4 round, both PvP
+restores, 13 vehicle arrivals, 152 NPC hits and the respawn at 1,208.

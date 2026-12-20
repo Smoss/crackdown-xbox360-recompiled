@@ -9,6 +9,7 @@
 
 #include "main_menu_quit.h"
 #include "mp16/lobby.h"
+#include "mp16/combat.h"
 #include "mp16/input.h"
 #include "mp16/menu_pad.h"
 #include "mp16/presence.h"
@@ -68,6 +69,8 @@ struct Session {
   int slot = 0;
   Lobby lobby{0};
   Recorder recorder;
+  RocketTag rocket_tag;
+  bool tag_available = false, tag_requested = false;
   std::optional<jip::History> history;
   jip::Receiver receiver;
   jip::Admission profile;
@@ -335,7 +338,13 @@ struct Session {
       for (auto check : checks) engine->RecordWorld(check, send);
       if (slot == 1) {
         for (int s = 2; s <= kSeats; ++s) if (!(mask & Bit(s))) engine->Disconnect(s);
-        engine->Settings(lobby.settings.pvp, lobby.settings.bubbles);
+        const auto tick = engine->tick();
+        if (Mp16TagTest() && tick <= 1710)
+          tag_requested = (tick >= 90 && tick < 300) || (tick >= 1500 && tick < 1710);
+        const auto seats = engine->mask() & mask;
+        const auto hits = combat.TakeHits(lobby.settings.epoch, rocket_tag.Owner(), rocket_tag.eligible, seats);
+        const auto owner = rocket_tag.Advance(tag_available && tag_requested, seats, tick, hits);
+        engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner);
         for (const auto& packet : updates) {
           recorder.World(packet);
           if (history && (!admission || history->frames.size() < admission->tick)) history->World(packet);
@@ -396,6 +405,12 @@ struct Session {
         if (admission && admission->tick == f->tick)
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join boundary local={} tick={} mask={} hash={:016X}",
               slot, f->tick, f->mask, f->checksum);
+        if (Mp16TagTest() && slot == 4) {
+          if (f->tick == 1515) menu_pad.Move(MenuPad::Brake, 1200);
+          if (f->tick == 1545) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 1200);
+          if (f->tick == 1548) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate | MenuPad::TiltDown, 400);
+          if (f->tick == 1552) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 650);
+        }
         recorder.Input(*f);
         if (history && (!admission || f->tick < admission->tick)) history->Input(*f);
         if (Mp16JoinTest() && ((slot == 1 && f->tick == 90) ||
@@ -750,8 +765,12 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
       ImGui::EndDisabled();
     } else ImGui::Text("Physical peers: %d", std::popcount(physical_mask.load()));
     ImGui::SameLine();
-    if (state.slot == 1) ImGui::Checkbox("PvP", &settings.pvp);
+    if (state.slot == 1 && !state.tag_requested) ImGui::Checkbox("PvP", &settings.pvp);
     else ImGui::Text("PvP %s", state.engine->PvpEnabled() ? "on" : "off");
+    if (state.slot == 1 && state.tag_available) {
+      ImGui::SameLine();
+      ImGui::Checkbox("Rocket Tag", &state.tag_requested);
+    }
     if (state.overflow) ImGui::TextUnformatted("TU6 queue full. Guest input stopped. Leave and restart the check.");
     if (auto drift = state.engine->drift()) ImGui::Text("Input mismatch on tick %u, slot %d", drift->tick, drift->slot);
     if (state.engine->host_lost()) ImGui::TextUnformatted("Host disconnected");
@@ -817,6 +836,7 @@ void DrawLobby() {
       state.match = party->match;
       state.slot = slot;
       state.lobby = Lobby(slot);
+      state.tag_available = Mp16TagAvailable();
     }
     if (state.engine && awaiting_respawn && respawn_ticks) {
       const auto points = AvailableSupplies();
@@ -840,6 +860,16 @@ void DrawLobby() {
     } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
     if (state.engine && fixed_step) {
+      if (auto owner = combat.load().tag) {
+        const float anchor = visible ? 1.f : .5f;
+        ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * anchor - (visible ? 12.f : 0.f), 12.f},
+                                ImGuiCond_Always, {anchor, 0});
+        if (ImGui::Begin("##MP16Tag", nullptr, ImGuiWindowFlags_NoDecoration |
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings)) {
+          ImGui::Text("Rocket Tag   /   Agent %u%s", unsigned(owner), owner == slot ? " (you)" : "");
+        }
+        ImGui::End();
+      }
       state.boss_queue |= defeated_bosses.exchange(0);
       const auto tick = AppliedTicks();
       if (state.boss_queue && tick >= state.boss_until) {

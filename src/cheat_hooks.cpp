@@ -516,6 +516,8 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
     const auto info = ctx.r4.u32;
     const auto source = Load32(base, info + 104);
     const bool blocked = roster.Friendly(source, character);
+    if (roster.tag)
+      mp16::combat.Hit(roster, source, character, Load32(base, info + 128), LoadFloat(base, info + 96));
     if (roster.Slot(character)) {
       // A zero source slot alone cannot distinguish an NPC from fall
       // damage. Verify both directions of the controller/character link.

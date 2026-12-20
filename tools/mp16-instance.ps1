@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Launch an isolated TU6 test on loopback or an explicit MP16 WSS Worker.
-  This copies only the installed title update, never the main profile, saves or online identity.
+  Copies the installed title update and, for TagTest, the Free-For-All pack and its header.
+  Never copies the main profile, saves or online identity.
 #>
 [CmdletBinding()]
 param(
@@ -19,6 +20,7 @@ param(
     [switch]$StreamingTest,
     [switch]$StreetLevel,
     [switch]$AudioProbe,
+    [switch]$TagTest,
     [switch]$GangTest,
     [switch]$TrafficTest,
     [switch]$BubbleTest,
@@ -44,6 +46,7 @@ if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
 }
 if ($DocksSlot -eq 6 -and -not $BubbleTest) { throw 'DocksSlot 6 requires BubbleTest.' }
+if ($TagTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'TagTest requires four-seat StreetLevel AutoRoom.' }
 if ($AudioProbe -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'AudioProbe requires StreetLevel and AutoRoom.' }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
 if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
@@ -161,6 +164,20 @@ if (-not (Test-Path -LiteralPath $settings)) {
         'ui.fullscreen = false'
     ) | Set-Content -LiteralPath $settings -Encoding utf8
 }
+if ($TagTest) {
+    $pack = '0000000000000000\4D5307DC\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F'
+    $header = '0000000000000000\4D5307DC\Headers\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F.header'
+    $targetHeader = Join-Path $folder $header
+    if (-not (Test-Path -LiteralPath $targetHeader)) {
+        New-Item -ItemType Directory -Path (Split-Path $targetHeader -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $header) -Destination $targetHeader
+    }
+    $targetPack = Join-Path $folder $pack
+    if (-not (Test-Path -LiteralPath $targetPack)) {
+        New-Item -ItemType Directory -Path (Split-Path $targetPack -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $pack) -Destination $targetPack -Recurse
+    }
+}
 $update = Join-Path $folder 'title_update\4D5307DC'
 if (-not (Test-Path -LiteralPath $update)) {
     New-Item -ItemType Directory -Path (Split-Path $update -Parent) -Force | Out-Null
@@ -188,6 +205,7 @@ $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
 $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent

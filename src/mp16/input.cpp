@@ -1271,11 +1271,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool tunnel = Mp16TunnelTest();
     const bool profiling = Mp16BubbleTest();
     const unsigned interval = profiling ? 150 : 300;
-    const unsigned regroup = profiling ? 1050 : 1200;
+    // With the DLC crowd the dock fight can last beyond frame 1200.
+    const unsigned regroup = profiling ? 1050 : Mp16TagTest() ? 1260 : 1200;
     const bool returning = f.tick == regroup;
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
-                                           : f.tick % interval == 0;
+                                           : returning || f.tick % interval == 0;
     if (fixed_step && placed && f.mask == 15 && Mp16OrbTest() &&
         (f.tick == 180 || f.tick == 270 || f.tick == 360)) {
       const int s = f.tick == 270 ? 4 : 3;
@@ -1344,6 +1345,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (returning) {
           target->x += ring[s - 1].x_mm / 1000.f;
           target->z += ring[s - 1].z_mm / 1000.f;
+          if (Mp16TagTest() && s == 4) {
+            // Face the host along the garage camera's initial heading.
+            target->x = origin.x + ring[0].x_mm / 1000.f - 3.078f;
+            target->z = origin.z + ring[0].z_mm / 1000.f - 3.94f;
+          }
         }
         const auto body = guest::Load32(base, controller + 292) - 32;
         const auto xyz = scratch + 64;
@@ -1574,6 +1580,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "combat tick={} pvp={}",f.tick,f.pvp);
       CombatRoster roster{wanted, f.pvp};
       roster.leaders = region_mask;
+      roster.host = current_slot == 1 && !catching_up && !Mp16ReplayTest();
+      roster.tick = f.tick;
+      roster.tag = f.tag;
+      if (previous.tag != roster.tag)
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "rocket tag local={} tick={} owner={} pvp={}",
+                               current_slot, f.tick, f.tag, f.pvp);
       // Until the final controller is created, every machine still
       // controls the campaign Agent. Using the eventual local seat here
       // would omit that seat's body from priority and physics queries.
@@ -1591,6 +1603,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (roster.host && f.mask == 15 && roster.tag && Mp16TagTest()) {
+        // Use the live controller links, with controlled scoring events so
+        // the test can exercise seats 3 and 4 independently of auto-aim.
+        auto hit = [&](int shooter, int victim, unsigned type) {
+          combat.Hit(roster, roster.controllers[shooter-1], roster.characters[victim-1], type, 1.f);
+        };
+        if (f.tick == 120) hit(4, 1, 7);
+        if (f.tick == 140 || f.tick == 180) hit(3, 4, 9);
+        if (f.tick == 240) hit(2, 3, 7);
+      }
       if (Mp16BossTest() && f.mask == 15 && (f.tick == 180 || f.tick == 300)) {
         const auto boss = BossInfo(0);
         const auto hud = boss ? guest::Load32(base, boss + 156) : 0;

@@ -27,6 +27,54 @@ Pad Sample(int slot, uint32_t tick) {
 
 struct Packet { int source, dest; Bytes data; };
 
+void TestRocketTag() {
+  RocketTag tag;
+  CombatState combatants;
+  CombatRoster r{14, true};
+  r.host = true;
+  r.tick = 5;
+  constexpr uint16_t seats = Bit(1) | Bit(3) | Bit(16);
+  r.tag = tag.Advance(true, seats, 0, 0);
+  CHECK(r.tag == 1 && tag.tagged_slot == 0);
+  for (int i = 0; i < kSeats; ++i) {
+    r.controllers[i] = 100 + i;
+    r.characters[i] = 200 + i;
+  }
+  combatants.store(r);
+  combatants.Hit(r, 100, 200, 7, 10);
+  combatants.Hit(r, 102, 215, 9, 10);
+  combatants.Hit(r, 102, 200, 8, 10);
+  combatants.Hit(r, 102, 200, 9, 0);
+  combatants.Hit(r, 115, 200, 7, 10);
+  CHECK(!combatants.TakeHits(14, 1, 0, seats));
+  ++r.tick;
+  combatants.store(r);
+  CHECK(!combatants.TakeHits(15, 1, 0, seats));
+  CHECK(tag.Advance(true, seats, 7, combatants.TakeHits(14, 1, 0, seats)) == 16);
+  CHECK(tag.tagged_slot == 15);
+  CHECK(tag.Advance(true, seats, 36, Bit(3)) == 16);
+  CHECK(tag.Advance(true, seats, 37, Bit(3) | Bit(1)) == 1);
+  CHECK(tag.Advance(true, seats, 67, Bit(16)) == 16);
+  CHECK(tag.Advance(true, seats & ~Bit(16), 68, 0) == 1);
+  CHECK(!tag.Advance(false, seats, 70, 0));
+  CHECK(!tag.Advance(true, Bit(1), 71, 0));
+  Frame frame{1, seats, true, 4};
+  for (int i : {1, 3, 16}) {
+    frame.tag = uint8_t(i);
+    CHECK(Frame::Decode(5, frame.Bundle(5)) == frame);
+  }
+  const auto hash = frame.NextHash();
+  frame.tag = 129;
+  CHECK(frame.Bundle(5).empty());
+  frame.tag = 0;
+  CHECK(frame.NextHash() != hash);
+  auto packet = frame.Bundle(5);
+  for (auto invalid : {2, 5, 35, 255}) {
+    packet[11] = uint8_t(invalid);
+    CHECK(!Frame::Decode(5, packet));
+  }
+}
+
 void TestWaveDistance() {
   const Point listener{-500, 50, 10};
   CHECK(WaveDistance({500, 50, 10}, listener) == 0.f);
@@ -326,7 +374,7 @@ void Run(int count, bool loss, bool timeout, int departures = 1) {
       auto& peer = peers[i];
       if (peer.tick() == target) continue;
       done = false;
-      if (!i && peer.tick() == 210) peer.Settings(true, 2);
+      if (!i && peer.tick() == 210) peer.Settings(true, 2, uint8_t(count));
       const auto f = peer.Poll(now, Sample(i + 1, peer.tick()), sums[i], sender(i + 1));
       if (peer.drift() || peer.host_lost()) std::fprintf(stderr, "peer %d tick %u time %llu loss %d drift %d\n",
           i + 1, peer.tick(), (unsigned long long)now, loss, int(peer.drift().has_value()));
@@ -337,6 +385,7 @@ void Run(int count, bool loss, bool timeout, int departures = 1) {
       sums[i] = ReplayRegions(*f, i, sums[i]);
       CHECK(f->pvp == (f->tick >= 210));
       CHECK(peer.PvpEnabled() == f->pvp);
+      CHECK(f->tag == (!f->pvp ? 0 : (f->mask & Bit(count)) ? count : 1));
       CHECK(f->bubbles == (f->pvp ? 2 : 4));
       if (count > 2 && !timeout) {
         for (int s = count - departures + 1; s <= count; ++s)
@@ -1051,6 +1100,7 @@ void Corruption() {
 
 int main() {
   TestCombat();
+  TestRocketTag();
   TestWaveDistance();
   TestAgentDistances();
   TestTraffic();
