@@ -488,3 +488,15 @@ address = 0x823105B0
 name = "crackdown_grenade_throw_spent"
 registers = ["r31"]
 after_instruction = false
+
+# Keep external MP16 trackers out of the three embedded grid records.
+[[midasm_hook]]
+address = 0x82137454
+name = "crackdown_mp16_grid_cache"
+registers = ["r24", "r25"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x821317C4
+name = "crackdown_mp16_stream_step"
+registers = ["ctx"]

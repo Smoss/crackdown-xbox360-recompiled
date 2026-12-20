@@ -12,6 +12,13 @@ run apply_pad sub_82412638
 run action_step sub_8240B5B8
 run guest_memset sub_82ABDE40
 host fixed_delta sub_8254C568
+run advance_grid sub_82137358
+value kStreamingGrid 0x82DE2340
+value kGridManager 0x82DE2338
+value kGridRadius 0x821302E8
+value kGridHeight 0x82130308
+value kGridScaleFloat 0x820ED654
+value kGridScaleDouble 0x820ED658
 run tracker_fade sub_82136278
 run tracker_contains sub_82130258
 run make_tracker sub_82134BB0
@@ -99,3 +106,7 @@ run set_angular sub_82988AF0
 run update_motion sub_829A47B8
 host init_quaternion sub_8213E250
 run make_quaternion sub_829A28F0
+run make_action sub_8240C368
+run make_axis sub_8240B128
+run make_button sub_8240B0B0
+host allocate_action sub_82381650

@@ -1305,7 +1305,7 @@ The same release build passed the Road 14 repeat (922â€“925) through
 frame 1,200, including all three driver credits, movement, wreck and
 on-foot recovery. The nine focused headless tests also passed.
 
-### 2E · Base game streaming trackers
+### 2E Â· Base game streaming trackers
 
 The base registration routine at 825034C8 loads the streaming manager
 at 82DE2338. Like TU6 it iterates two 160-byte records from manager
@@ -1355,11 +1355,11 @@ clients to launch MP16. The executable still gates live play to TU6.
 
 Four live games in one local Worker room matched all 60 one-second
 samples through frame 1800 on the scripted district route both before
-(logs 1002–1005) and after (1006–1009) the skill address correction.
+(logs 1002â€“1005) and after (1006â€“1009) the skill address correction.
 All 12 observer directions passed. The games agreed on 12 vehicle
 arrivals, four NPC hits on seat 2 and its respawn at frame 781.
 
-A separate four-game driving run (1010–1013) also matched through
+A separate four-game driving run (1010â€“1013) also matched through
 frame 1800, including 35 course starts, five leaderboard changes,
 seat 3's wreck at frame 900 and its return on foot at 990. This run
 uses staged gate crossings and ordinary driving input. A full road
@@ -1402,7 +1402,7 @@ asset loading or controller teardown in a live base campaign.
 
 The display test covers both an unowned character and the indirect
 controller link at +5148. The Release build, all 12 focused tests and
-461 image checks passed. Four live TU6 games (1014–1017) in one room
+461 image checks passed. Four live TU6 games (1014â€“1017) in one room
 matched through frame 1800, including all 12 observer paths, presets,
 12 vehicle arrivals, four NPC hits and the frame 781 respawn. The
 scripted district route exercised synthetic targeting probes and
@@ -1427,7 +1427,7 @@ Allocation, camera effects, observer registration and follow targets
 are supplied by the fixture. Live base play remains gated.
 
 Release built successfully. All 12 focused tests and 475 image checks
-passed. In the four-game TU6 driving run (1018–1021), all three guest
+passed. In the four-game TU6 driving run (1018â€“1021), all three guest
 views matched their intended camera. All 12 observer paths passed
 through frame 1800 and the other three games observed seat 3 driving
 and exiting. All games agreed on the staged race results, wreck at
@@ -1458,7 +1458,7 @@ candidates. Virtual controller positions and alert notifications
 are supplied by the fixture.
 
 Release, 12 focused tests and 504 image checks passed. Four live TU6
-games (1022–1025) in one room matched through frame 2100 on all 12
+games (1022â€“1025) in one room matched through frame 2100 on all 12
 observer paths. They agreed on nine gang timers, three scripted alert
 owners, 12 vehicle arrivals, four hits on seat 2 and respawn at frame
 781. Seat 3 left on frame 3029. All three survivors cleared its alert
@@ -1488,7 +1488,33 @@ for open water in both builds.
 
 The Release build, 12 focused tests and 532 image checks passed.
 Four TU6 games in one local room with the eight-car request limit
-(logs 1026–1029) matched all 121 reduced requests, nine arrivals,
+(logs 1026â€“1029) matched all 121 reduced requests, nine arrivals,
 three NPC hits, two explosions at frames 700 and 701 and seat 2's
 respawn at 791. All 12 observer paths and the 60-second world
 comparison passed.
+
+The standard traffic run (logs 1030 to 1033) passed the water-entry
+check. All four games matched 12 arrivals, four NPC hits, seat 2's
+respawn at frame 781 and the streaming transitions. All 12 observer
+paths passed and world checksums matched through 60 seconds.
+
+### 2E continued with input handlers and the streaming grid
+
+The stock input banks start at manager +7712 in both games. Each
+build's native constructor now runs in tests for all 14 cases. They
+cover 12 vtables and three allocation sizes. Both banks have separate
+button state for all 16 seats. Opening placement checks the build's
+position setter, body pointer and dirty flag range.
+
+Four live TU6 games (1034 to 1037) each initialized 78 actions and
+132 handlers. All three observers saw seat 3 drive and exit. The
+four games matched the wreck at frame 900, respawn at 990, five
+leaderboard changes and the first 60 seconds of world checksums.
+All 12 observer paths passed. The road gates were scripted.
+
+Base code generation now calls the external tracker update at
+821317C4 with the manager in r31. The grid hook at 82137454
+redirects r25 before the first cell read. The native grid test
+checks 16 distinct cells, bounds and intact radius and scale fields
+on each build. Release built, 534 image checks and 12 focused tests
+passed. Live base MP16 remains disabled pending the other bindings.

@@ -13,10 +13,14 @@
 #include "guest/mp16_events.h"
 #include "guest/mp16_camera.h"
 #include "guest/mp16_world.h"
+#include "guest/mp16_actions.h"
+#include "guest/mp16_grid.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
 using namespace guest_test;
+
+REX_EXTERN(allocate_action) { AllocateAction(ctx); }
 
 static constexpr auto manager = kHeap + 4096, sector = kHeap + 8192;
 static uint32_t next_node = kHeap + 0x200000;
@@ -91,6 +95,10 @@ constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
   if (WorldVirtual(ctx, base, target, kLayoutBase)) return;
+  if (target == kGridRadius || target == kGridHeight) {
+    ctx.f1.f64 = 150.;
+    return;
+  }
   if (CameraVirtual(ctx, target)) return;
   if (target == 0x82200020) {
     CHECK(ctx.r3.u32 == respawn_actor || ctx.r3.u32 == respawn_camera);
@@ -186,6 +194,8 @@ int main() {
   auto* base = ReserveGuestMemory();
   if (!base) return 1;
   CheckWorld(base, kLayoutBase);
+  CheckActions(base, kLayoutBase);
+  TestGrid(base);
   CheckLocalViews(base, kLayoutBase);
   TestGangBanks(base);
   auto call = [&](auto fn, auto... args) {
@@ -333,7 +343,7 @@ int main() {
     }
   }
   constexpr auto actor = kHeap + 0x300000, xyz = actor + 16384, body = xyz + 256;
-  word(actor + 1344 + 660, body);
+  word(actor + kLayoutBase.position_body, body);
   number(xyz, 3.5f);
   number(xyz + 4, 2.f);
   number(xyz + 8, -3.5f);

@@ -22,7 +22,7 @@ inline float TrackerFade(float distance2, float radius, float scale) {
   return std::min(1.f, (outer2 - distance2) * (1.f / width));
 }
 
-// The TU6 input manager constructs two banks of 80 24-byte actions per
+// The input manager constructs two banks of 80 24-byte actions per
 // network provider. Keep the scratch pad alive until the guest call returns.
 struct Provider {
   uint32_t address;
@@ -59,6 +59,28 @@ class InputPool {
       // The guest skips the binding call for mode 0 on a fresh provider.
       bind(p.address, p.state[0], 0);
     }
+  }
+  // Both native switches allocate 12 handler types with 32-byte vtable spacing.
+  // Pressed/released flags at +88/+89 must remain private to each seat.
+  template <class Readable>
+  bool CloneAction(uint8_t* base, uint32_t entry, uint32_t first_vtable, int mode,
+                   int index, Readable readable) const {
+    if (!Handler(1, mode, index) || !readable(entry, 24)) return false;
+    const auto src = LoadBE32(base + entry, 12);
+    if (!src || !readable(src, 4)) return false;
+    const auto offset = LoadBE32(base + src, 0) - first_vtable;
+    if (offset % 32 || offset >= 12 * 32) return false;
+    const auto kind = offset / 32;
+    const auto size = kind < 2 ? 96u : (kind == 3 || kind >= 9 ? 112u : 104u);
+    if (!readable(src, size)) return false;
+    for (int s = 1; s <= kSeats; ++s) {
+      const auto dest = At(s).state[mode] + index * 24;
+      const auto handler = Handler(s, mode, index);
+      std::copy_n(base + entry, 24, base + dest);
+      std::copy_n(base + src, size, base + handler);
+      StoreBE32(base + dest, 12, handler);
+    }
+    return true;
   }
   template <class ApplyPad>
   bool Apply(uint8_t* base, const Frame& f, ApplyPad apply) const {

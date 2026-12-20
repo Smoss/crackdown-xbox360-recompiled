@@ -116,6 +116,10 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
   a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
   a["mp16_skill_defaults"] = [](const GuestLayout& l) { return l.skill_defaults; };
+  a["mp16_action_vtable"] = [](const GuestLayout& l) { return l.action_vtable; };
+  a["mp16_position_agent"] = [](const GuestLayout& l) { return l.position_agent; };
+  a["mp16_position_body"] = [](const GuestLayout& l) { return l.position_body; };
+  a["mp16_position_bytes"] = [](const GuestLayout& l) { return l.position_bytes; };
   a["mp16_action_count"] = [](const GuestLayout& l) { return l.action_count; };
   a["mp16_register_result"] = [](const GuestLayout& l) { return l.register_result; };
   a["mp16_get_skills"] = [](const GuestLayout& l) { return l.get_skills; };
@@ -219,7 +223,6 @@ void TestRecordMatchesTheLayout() {
   const std::map<std::string, Accessor> accessors = Accessors();
   std::set<std::string> covered;
   std::map<std::string, uint32_t> tu6_data = {
-      {"mp16_action_vtable", crackdown::kTu6ActionVtable},
       {"mp16_profile_manager", crackdown::kTu6ProfileManager},
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},

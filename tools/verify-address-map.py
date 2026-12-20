@@ -115,6 +115,10 @@ def check_spawn(image, column, records):
     low = word("select local camera", 5)
     cameras = ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
     expected = {
+        "mp16_position_agent": [int(records["MP16 character position"][column], 16)],
+        "mp16_position_bytes": [1 + ((word("character position", 8) & 65535) +
+                                    (word("character position", 12) & 65535) if column == "tu0"
+                                    else word("character position", 17) & 65535)],
         "mp16_camera_manager": [cameras],
         "mp16_camera_allocation": [word("make_camera", 9 if column == "tu0" else 12) & 65535],
         "mp16_camera_player_flag": [word("attach camera", 19) & 65535],

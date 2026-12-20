@@ -60,6 +60,10 @@ struct GuestLayout {
   uint32_t remote;
   uint32_t skill_defaults;
   uint32_t register_result;
+  uint32_t action_vtable;
+  uint32_t position_agent;
+  uint32_t position_body;
+  uint32_t position_bytes;
   uint32_t action_count;
   uint32_t get_skills;
   uint32_t skill_virtual;
@@ -194,6 +198,10 @@ inline constexpr GuestLayout kLayoutBase = {
     .remote = 0x82DE3F40,
     .skill_defaults = 0x82BA84E8,
     .register_result = 0x830A18A4,
+    .action_vtable = 0x820AAD18,
+    .position_agent = 0x822A2738,
+    .position_body = 2004,
+    .position_bytes = 9005,
     .action_count = 0x82DE2920,
     .get_skills = 0x822989B8,
     .skill_virtual = 1220,
@@ -270,9 +278,7 @@ inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
-inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
 inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
-inline constexpr uint32_t kTu6ActionVtable = 0x820B14C8;
 inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
@@ -324,6 +330,10 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .remote = 0x82E7B3E0,
     .skill_defaults = 0x82C38AFC,
     .register_result = 0x830C88BC,
+    .action_vtable = 0x820B14C8,
+    .position_agent = 0x822CB3D0,
+    .position_body = 1260,
+    .position_bytes = 7007,
     .action_count = 0x82E79D98,
     .get_skills = 0x822C1B10,
     .skill_virtual = 1240,

@@ -102,8 +102,8 @@ site,crackdown_mp16_crowd_member,,82379BE8,,8169041C,,,TU6 second member test be
 site,crackdown_mp16_crowd_single,,82379C10,,83EBB3DC,,,TU6 primary crowd controller with one district
 site,crackdown_mp16_crowd_primary,,82379D10,,83CBB3DC,,,TU6 primary crowd controller with two districts
 site,crackdown_mp16_crowd_controller,,82379D1C,,83ABB3E0,,,TU6 controller supplying second crowd position
-site,crackdown_mp16_grid_cache,,8214818C,,3B39F200,,,TU6 r25 holds grid bounds cache for tracker r24 before first access
-site,crackdown_mp16_stream_step,,82141C9C,,480045ED,,,TU6 update external tracker classes before the embedded pass drains activation queues
+site,crackdown_mp16_grid_cache,82137454,8214818C,3B39F200,3B39F200,,,Both builds r25 holds grid bounds cache for tracker r24 before first access
+site,crackdown_mp16_stream_step,821317C4,82141C9C,48003CFD,480045ED,,,Update external trackers before draining activation queues. Manager in base r31 and TU6 r28
 site,crackdown_crowd_anim_step,823308DC,82365AA4,C00AD7CC,C00A8154,,,lfs f0 of 1/30 (value verified)
 site,crackdown_crowd_move_step,8233871C,8236D92C,EC000372,EC000372,,,fmuls f0,f0,f13 of the crowd move (speed * step; same instruction in both builds)
 site,crackdown_crowd_smoothing_step,82338850,8236DAA8,11A06A8C,11A06A8C,,,vspltw v13,v13,0 of the 0.05 velocity smoothing factor (same instruction in both builds)
@@ -468,7 +468,10 @@ call,MP16 activate_agent,822A1728,822CA540,7D8802A6,7D8802A6,624,512,TU6 agent a
 call,MP16 display_agent,822A1AC8,822CA860,7D8802A6,7D8802A6,116,84,TU6 enable agent display; ratio 0.60; TU0 resolves link +5148 minus 32 before virtual +120
 call,MP16 character position,822A2738,822CB3D0,7D8802A6,7D8802A6,92,92,TU6 character virtual method at offset 164 updates physics and transform history; ratio 0.96
 call,MP16 controller registration,823893E8,823C9598,7D8802A6,7D8802A6,332,332,TU6 level spawn and controller registration; ratio 1.00
-data,mp16_action_vtable,,820B14C8,,,,,TU6 first of twelve action handler vtables in 8245ABC8
+data,mp16_action_vtable,820AAD18,820B14C8,,,,,First of twelve action handler vtables in 8240C368 and 8245ABC8
+data,mp16_position_agent,822A2738,822CB3D0,,,,,Character virtual method at +164
+layout,mp16_position_body,2004,1260,,,,,Base embedded component +1344 has a body at +660. TU6 loads the component directly
+layout,mp16_position_bytes,9005,7007,,,,,Extent including the final position dirty flag
 data,mp16_respawn_event,83071034,83095F60,,,,,Character event ID compared by the TU6 respawn handler
 data,mp16_sync_enabled,82DE25C7,82E79A1B,,,,,Byte enabling the checksum pass in 8234F5B8
 note,MP16 explosion caller,8236D7BC,823AC524,,,,,Load manager for explosion dispatch

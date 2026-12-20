@@ -10,6 +10,8 @@
 #include "guest/mp16_events.h"
 #include "guest/mp16_camera.h"
 #include "guest/mp16_world.h"
+#include "guest/mp16_actions.h"
+#include "guest/mp16_grid.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -24,7 +26,9 @@ constexpr uint32_t kSector = kHeap + 0x300000;
 constexpr uint32_t kRecords = kHeap + 0x400000;
 static unsigned render_buffers = 0;
 REX_EXTERN(render_pool_tag) { ctx.r3.u64 = 57; }
+REX_EXTERN(register_action_debug) { CHECK(false); }
 REX_EXTERN(allocate_node) {
+  if (testing_action) return AllocateAction(ctx);
   if (pending_camera_node) return AllocateCameraNode(ctx);
   if (ctx.r3.u32 == 64) {
     ctx.r3.u64 = kRecords;
@@ -53,16 +57,6 @@ constexpr uint32_t kPhysicsMove = 0x82200004;
 static uint32_t moved_body = 0;
 constexpr uint32_t kTestCars = kHeap + 0x360000;
 static unsigned type_checks = 0;
-struct GridRemote {
-  uint32_t storage = 0;
-  uint32_t tracker() const { return storage; }
-  uint32_t grid() const { return storage + 160; }
-};
-static std::array<GridRemote, kSeats> grid_remotes;
-void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
-  record.u64 = TrackerGridRecord(grid_remotes, tracker.u32, record.u32);
-}
-
 static Bytes serialized_skills;
 static size_t skill_cursor;
 REX_EXTERN(write_skill_bytes) {
@@ -263,42 +257,10 @@ static void TestGangDecay(uint8_t* base) {
   StoreBE32(base + kGangs, 0, 0);
 }
 
-static void TestGrid(uint8_t* base) {
-  constexpr uint32_t grid = kHeap + 0x600000, manager = grid + 0x11000;
-  StoreBE32(base + kStreamingManager, 0, manager);
-  StoreBE32(base + kStreamingGrid, 0, grid);
-  StoreBE32(base + kPlayerTrackerVtable, 24, 0x821402E8);
-  StoreBE32(base + kPlayerTrackerVtable, 32, 0x82140308);
-  StoreBE32(base + manager, 288, kPlayerTrackerVtable);
-  StoreBE32(base + 0x820F7FD0, 0, std::bit_cast<uint32_t>(87.f));
-  StoreBE64(base + 0x820F7FD8, 0, std::bit_cast<uint64_t>(87.));
-  base[grid + 61970] = 3;
-  for (unsigned offset : {61972u, 61976u})
-    StoreBE32(base + grid, offset, std::bit_cast<uint32_t>(1.f));
-  for (unsigned i = 0; i < kSeats; ++i) {
-    const auto tracker = manager + 288 + 192 * i;
-    if (i >= 2) grid_remotes[i].storage = tracker;
-    ConfigureTracker(base, manager, tracker, i);
-    StoreBE32(base + tracker, 96, std::bit_cast<uint32_t>(10.f + i));
-    StoreBE32(base + tracker, 104, std::bit_cast<uint32_t>(40.f + i));
-    auto ctx = Registers(grid, tracker);
-    advance_grid(ctx, base);
-  }
-  for (unsigned i = 0; i < kSeats; ++i) {
-    const auto p = i < 2 ? grid + 61952 + i * 6 : grid_remotes[i].grid();
-    CHECK(base[p] == 10 + i && base[p+1] == 40 + i);
-    CHECK(base[p+2] == 7 + i && base[p+3] == 37 + i);
-    CHECK(base[p+4] == 13 + i && base[p+5] == 43 + i);
-  }
-  CHECK(base[grid + 61970] == 3);
-  for (unsigned offset : {61972u, 61976u})
-    CHECK(LoadBE32(base + grid, offset) == std::bit_cast<uint32_t>(1.f));
-}
-
 void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
   if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (CameraVirtual(ctx, target)) return;
-  if (target == 0x821402E8 || target == 0x82140308) {
+  if (target == kGridRadius || target == kGridHeight) {
     ctx.f1.f64 = 150.;
     return;
   }
@@ -332,6 +294,7 @@ int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
   CheckWorld(base, kLayoutTitleUpdate6);
+  CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
   TestSkillSerialization(base);
@@ -426,7 +389,7 @@ int main() {
   // transform and both history buffers must agree after placement.
   constexpr uint32_t actor = manager + 128 * 1024, body = actor + 8192;
   constexpr uint32_t vt = body + 256, xyz = vt + 256;
-  StoreBE32(base + actor, 1260, body);
+  StoreBE32(base + actor, kLayoutTitleUpdate6.position_body, body);
   StoreBE32(base + body, 0, vt);
   StoreBE32(base + vt, 40, kPhysicsMove);
   StoreBE32(base + xyz, 0, 0x40600000);

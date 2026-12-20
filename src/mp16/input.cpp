@@ -917,30 +917,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     pool.Initialize([&](auto p) { invoke(calls.make_provider, p); },
                     [&](auto p) { invoke(calls.make_bank, p); },
                     [&](auto... args) { invoke(calls.bind_bank, args...); });
-    // 82460A68 populates the stock network banks at manager+7712.
-    // Each 24-byte entry points to a mutable action handler. Its pressed
-    // and released bits at 88/89 must be independent for every player.
+    // 82411D88 and 82460A68 populate the two stock network banks.
     const auto memory = guest::CheckedMemory::ForGuestThread();
     int handlers = 0;
     for (int mode = 0; mode < 2; ++mode) {
       for (uint32_t i = 0; i < count; ++i) {
         const auto entry = manager + 7712 + mode * 1920 + i * 24;
-        const auto src = memory.Load32(entry + 12).value_or(0);
-        if (!guest::Plausible(src)) continue;
-        const auto offset = memory.Load32(src).value_or(0) - kTu6ActionVtable;
-        if (offset % 32 || offset >= 12 * 32) continue;
-        // Allocation sizes from the constructor switch in 8245ABC8.
-        const auto kind = offset / 32;
-        const auto size = kind < 2 ? 96u : (kind == 3 || kind >= 9 ? 112u : 104u);
-        if (!memory.Readable(src, size)) continue;
-        ++handlers;
-        for (int s = 1; s <= kSeats; ++s) {
-          auto dest = pool.At(s).state[mode] + i * 24;
-          const auto handler = pool.Handler(s, mode, i);
-          std::memcpy(base + dest, base + entry, 24);
-          std::memcpy(base + handler, base + src, size);
-          guest::Store32(base, dest + 12, handler);
-        }
+        handlers += pool.CloneAction(base, entry, Layout().action_vtable, mode, i,
+            [&](uint32_t address, uint32_t bytes) {
+              return guest::Plausible(address) && memory.Readable(address, bytes);
+            });
       }
     }
     CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 input pool initialized actions={} handlers={}", count, handlers);
@@ -981,9 +967,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       // frozen roster once, after Start, using the physics-aware setter
       // at character vtable +164 (also used by 822E7818).
       const auto vt = guest::Load32(base, character);
-      if (offset && mem.Readable(character, 7007) &&
-          mem.Load32(vt + 164).value_or(0) == kTu6PositionAgent &&
-          guest::Plausible(guest::Load32(base, character + 1260))) {
+      if (offset && mem.Readable(character, Layout().position_bytes) &&
+          mem.Load32(vt + 164).value_or(0) == Layout().position_agent &&
+          guest::Plausible(guest::Load32(base, character + Layout().position_body))) {
         const auto xyz = scratch + 64;
         guest::StoreFloat(base, xyz, pose->x + offset->x_mm / 1000.f);
         guest::StoreFloat(base, xyz + 4, pose->y);
@@ -2184,8 +2170,9 @@ void crackdown_mp16_stream_step(PPCContext& ctx) {
   if (!mp16::fixed_step) return;
   auto* base = guest::Membase();
   const auto session = mp16::epoch.load();
-  if (!base || !session || ctx.r28.u32 != guest::Load32(base, Layout().streaming)) return;
-  const auto end = guest::Load32(base, ctx.r28.u32 + 276);
+  const auto manager = RunningBuild() == content::GuestBuild::kTitleUpdate6 ? ctx.r28.u32 : ctx.r31.u32;
+  if (!base || !session || !manager || manager != guest::Load32(base, Layout().streaming)) return;
+  const auto end = guest::Load32(base, manager + 276);
   for (const auto& r : mp16::remotes) {
     if (r.session != session || !r.tracking) continue;
     const auto p = r.tracker();
@@ -2204,7 +2191,7 @@ void crackdown_mp16_stream_step(PPCContext& ctx) {
 }
 
 // 82140918 zeroes 18 bytes at grid+61952. The radius is at +61970.
-// 82148090 computes grid+61952+6*id before reading or updating the
+// 82137358 and 82148090 compute grid+61952+6*id before reading or updating the
 // previous cell and its four bounds. Give every external tracker its own
 // record, preserving its ID for the sector membership bit operations.
 void crackdown_mp16_grid_cache(PPCRegister& tracker, PPCRegister& record) {
