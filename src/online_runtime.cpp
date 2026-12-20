@@ -257,7 +257,7 @@ bool Mp16TagAvailable() {
 
 bool Mp16RaceTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "1";
-  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+  return enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom();
 }
 
 bool Mp16TagTest() {

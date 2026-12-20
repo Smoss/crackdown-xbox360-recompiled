@@ -1094,7 +1094,7 @@ def check_ai(paths, end, street, docks):
     print("All four games passed the nearest-controller and synthetic crowd probes.")
 
 
-def check_race(paths):
+def check_race(paths, driver=False):
     reference = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
@@ -1107,15 +1107,42 @@ def check_race(paths):
         if reference is not None and reference != (starts, boards):
             raise ValueError(f"{path}: divergent course starts or race standings")
         reference = starts, boards
-        rooftop = [row for row in boards if row[1] == "14"]
-        if not rooftop or rooftop[-1][2:] != ("4,3,2,1", "16,16,16,16"):
+        kinds = {int(course): roof for course, roof, _ in starts}
+        if kinds[14] != "false" or kinds[16] != "true":
+            raise ValueError(f"{path}: expected Road 14 and Rooftop 16")
+        if driver:
+            staged = re.findall(r"road driver tick=(\d+) slot=3 gate=(\d+) moved=true", log)
+            if staged != [("540", "1"), ("600", "2"), ("660", "3")]:
+                raise ValueError(f"{path}: missing seated driver at a road gate")
+            wrecked = set(re.findall(r"tick=900 host=(\d+) .*hp=0\.00 wreck=true", log))
+            moving = {car for car, speed in re.findall(
+                r"tick=7[2-6]\d host=(\d+) xyz=\S+ speed=([\d.]+) .*wreck=false", log)
+                      if float(speed) > 5}
+            if not wrecked.intersection(moving):
+                raise ValueError(f"{path}: no moving race car before the wreck")
+            progress = []
+            for tick, course, order, scores in boards:
+                if course != "14" or not re.fullmatch(r"0,0,\d+,0", scores):
+                    raise ValueError(f"{path}: unexpected course or on-foot credit")
+                step = int(scores.split(",")[2])
+                if step and not order.startswith("3,"):
+                    raise ValueError(f"{path}: driver must lead after crossing the gate")
+                if not progress or step != progress[-1]:
+                    if step and not 480 + 60 * step <= int(tick) < 540 + 60 * step:
+                        raise ValueError(f"{path}: road gate credited outside its test window")
+                    progress.append(step)
+            if progress != [0, 1, 2, 3]:
+                raise ValueError(f"{path}: road gate sequence {progress}")
+            continue
+        rooftop = [row for row in boards if row[1] == "16"]
+        if not rooftop or rooftop[-1][2:] != ("4,3,2,1", "17,17,17,17"):
             raise ValueError(f"{path}: incomplete or incorrect rooftop finish")
         for seat in range(4):
             progress = [int(row[3].split(",")[seat]) for row in rooftop]
             sequence = [v for i, v in enumerate(progress) if not i or progress[i-1] != v]
-            if sequence != list(range(17)):
+            if sequence != list(range(18)):
                 raise ValueError(f"{path}: skipped or repeated gate for seat {seat+1}")
-        if boards[-1][1:] != ("33", "1,2,3,4", "0,0,0,0"):
+        if boards[-1][1:] != ("14", "1,2,3,4", "0,0,0,0"):
             raise ValueError(f"{path}: road race did not reset the on-foot roster")
     print(f"All games matched 35 course starts and {len(boards)} leaderboard changes.", flush=True)
 
@@ -1211,7 +1238,7 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--launchers", action="store_true", help="also require the live tag launcher round")
-    parser.add_argument("--race-test", action="store_true", help="check four-player rooftop finish and road reset")
+    parser.add_argument("--race-test", action="store_true", help="check rooftop finish and road reset, or seated road gates with --driver")
     parser.add_argument("--tag-test", action="store_true", help="require controlled Rocket Tag transfers")
     parser.add_argument("--audio-probe", action="store_true", help="require one controlled distant wave skip")
     parser.add_argument("--audio", action="store_true", help="require nearby and distant TU6 wave decisions")
@@ -1270,7 +1297,7 @@ def main():
     if args.race_test:
         if len(args.logs) != 4 or end < 900:
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
-        check_race(args.logs)
+        check_race(args.logs, args.driver)
     runs = [read(p, end, len(args.logs)) for p in args.logs]
     slots = {s for s, _, _, _ in runs}
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):

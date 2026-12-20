@@ -993,7 +993,7 @@ Select Off to end the race or clear results before restarting the same
 course. Rocket Tag and races are mutually exclusive. The selector lists
 only courses registered by the current TU6 campaign scripts. The isolated
 test with both installed packs registered 35 missions and 951 gates per
-copy. Without the optional test pack the same launch listed Road 10 only.
+copy. Without the optional test pack the same launch listed Rooftop 10 only.
 
 The host tracks up to 16 physical Agents on the registered route, starting
 at gate zero. Each living Agent must reach each gate in sequence, on foot
@@ -1008,7 +1008,7 @@ and local rewards remain separate.
 
 Use four isolated launches with `-AutoRoom -StreetLevel -RaceTest` and
 distinct names on one loopback Worker. The test stages real bodies six
-ticks apart at each of Rooftop 14's 16 gates and switches to Road 33
+ticks apart at each of Rooftop 16's 17 gates and switches to Road 14
 with everyone still on foot. It exercises scoring and replication, not
 player navigation or driving a road course.
 
@@ -1016,8 +1016,10 @@ player navigation or driving a road course.
 python tools/mp16-check-parity.py --race-test --seconds 75 @logs
 ```
 
+The earlier runs below used inverted course labels and eligibility.
+They tested world synchronization and standings only.
 Logs 810–813 matched all 35 start positions and 66 board changes.
-All four Agents finished in order 4, 3, 2, 1 by tick 619. Road 33
+All four Agents finished in order 4, 3, 2, 1 by tick 619. Course 33
 cleared the standings at tick 721. The four games stayed up through
 frame 1,290. The run found three failure paths during development.
 The TU6 crowd grids now allocate 8,192 links each in MP16 and check
@@ -1054,8 +1056,37 @@ at tick 1,120 and the world checksum differed at frame 1,140.
 For equal spawn distances the matcher now prefers the nearest live
 position, then matching creation ID, then the lowest local ID.
 
-With both fixes, logs 870–873 passed the strict 75-second run through
-frame 2,250. All guests paired cars 88 and 89 correctly. All 35 course
-starts, 66 leaderboard changes and 75 world samples matched. The fixture
-moves four physical Agents to the rooftop gates and switches to Road 33
-on foot. Driving a road course still needs a separate live test.
+With both fixes, logs 870–873 passed the strict 120-second run through
+frame 3,600. All guests paired cars 88 and 89 correctly. All 35 course
+starts, 66 leaderboard changes and 120 world samples matched.
+
+### TU6 course types and seated driving
+
+Course 6's second gate is 358 m above sea level. The first driving
+fixture (874–877) exposed that the selector had the types reversed.
+TU6 function 8222F9B8 resolves bit 0 at race +504 to string 2165
+when set and 2166 when clear. Logs 882–885 confirmed the localized
+strings Road Race and Rooftop Race respectively. The selector, HUD
+and host now use that mapping.
+
+For Road 14 use four isolated launches with
+`-AutoRoom -RaceTest -DriverTest` and run
+
+```powershell
+python tools/mp16-check-parity.py --race-test --driver --seconds 40 @logs
+```
+
+Agent 3 enters a garage vehicle using the regular Y input. The test
+moves its chassis to the first three registered gates at ticks 540,
+600 and 660, then accelerates with normal input. It covers scoring,
+movement and recovery. Driving the entire course remains untested.
+Logs 882–885 matched all five board changes and 40 world samples.
+Only the driver earned credit. The car reached 13.77 m/s at tick 750,
+wrecked at 900 and the driver respawned on foot at 990.
+
+**Rooftop 16 traffic remains open.** Logs 886–889 matched all 70
+standings changes through the 17-gate finish and the Road 14 reset.
+All recorded Agent hashes matched through frame 1,200. The strict test
+failed on car 66 at frame 690 for slots 3 and 4. Its first logged
+position difference was 0.001 m at tick 679. Car 74 later spawned
+with different health. Keep the full world comparison enabled.

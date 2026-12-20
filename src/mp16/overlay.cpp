@@ -413,6 +413,10 @@ struct Session {
         if (admission && admission->tick == f->tick)
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join boundary local={} tick={} mask={} hash={:016X}",
               slot, f->tick, f->mask, f->checksum);
+        if (Mp16DriverTest() && Mp16RaceTest() && slot == 3) {
+          if (f->tick == 360) menu_pad.Press(0x5803, 32768);
+          if (f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
+        }
         if (Mp16TagTest() && slot == 4) {
           if (f->tick == 1900) menu_pad.Move(MenuPad::Brake, 1400);
           if (f->tick == 1930) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 220);

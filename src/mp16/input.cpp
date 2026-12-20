@@ -1352,8 +1352,27 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || f.tick % interval == 0;
+    if (fixed_step && placed && f.mask == 15 && driver && Mp16RaceTest() &&
+        f.tick >= 540 && f.tick <= 660 && f.tick % 60 == 0) {
+      const auto controller = current_slot == 3 ? local_controller : remotes[2].controller;
+      const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
+      const auto index = (f.tick - 540) / 60;
+      std::optional<Point> gate;
+      {
+        std::lock_guard guard(races.mutex);
+        const auto& route = races.courses[14];
+        if (index < route.gates.size()) gate = route.gates[index];
+      }
+      if (pose && pose->driving && gate) {
+        const auto body = guest::Load32(base, controller + 292) - 32;
+        const auto car = guest::Load32(base, body + kLayoutTitleUpdate6.character_vehicle);
+        const bool moved = StageRaceCar(ctx, base, scratch, car, *gate);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "road driver tick={} slot=3 gate={} moved={} xyz={},{},{}",
+            f.tick, index + 1, moved, (*gate)[0], (*gate)[1], (*gate)[2]);
+      }
+    }
     // Loopback only. Stagger four physical Agents along the registered rooftop course.
-    if (fixed_step && placed && f.mask == 15 && Mp16RaceTest() && f.tick >= 150 && f.tick < 720) {
+    if (fixed_step && placed && f.mask == 15 && Mp16RaceTest() && !driver && f.tick >= 150 && f.tick < 720) {
       for (int s = 1; s <= 4; ++s) {
         const auto elapsed = f.tick - 150 + (s - 1) * 6;
         if (elapsed < 18 || (elapsed - 18) % 30) continue;
@@ -1361,7 +1380,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         Point point;
         {
           std::lock_guard guard(races.mutex);
-          const auto& course = races.courses[14];
+          const auto& course = races.courses[16];
           if (gate >= course.gates.size()) continue;
           point = course.gates[gate];
         }
@@ -1405,7 +1424,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       }
     }
     if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
-        !Mp16JoinTest() && !Mp16RaceTest() && !supply_test && !Mp16OrbTest() &&
+        !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
       const int docks = Mp16DocksSlot();
       for (int s = 2; s <= (profiling ? 6 : 4); ++s) {
@@ -1710,7 +1729,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           races.shown = {};
         }
         if (Mp16RaceTest() && f.mask == 15 && f.tick < 900)
-          races.requested = f.tick < 90 ? 0 : f.tick < 720 ? 14 : 33;
+          races.requested = f.tick < 90 ? 0 : driver ? 14 : f.tick < 720 ? 16 : 14;
         const auto id = races.requested;
         const auto& route = races.courses[id];
         if (races.shown != f.race && Mp16RaceTest()) {
@@ -2515,7 +2534,9 @@ void crackdown::hooks::Mp16RaceGate(PPCContext& ctx, uint8_t* base, GuestFunctio
                           guest::LoadFloat(base, p + 120)};
   std::lock_guard guard(mp16::races.mutex);
   auto& route = mp16::races.courses[index + 1];
-  if (count == 1) route = {bool(guest::Load32(base, race + 504) & 1), {}};
+  // TU6 8222F9B8 selects string 2165 (Road Race) when bit 0 is set,
+  // and 2166 (Rooftop Race) when it is clear.
+  if (count == 1) route = {!(guest::Load32(base, race + 504) & 1), {}};
   if (route.gates.size() + 1 != count || !mp16::Bounded(point)) {
     route.gates.clear();
     return;

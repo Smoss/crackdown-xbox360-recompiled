@@ -47,7 +47,7 @@ if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
 }
 if ($DocksSlot -eq 6 -and -not $BubbleTest) { throw 'DocksSlot 6 requires BubbleTest.' }
-if ($RaceTest -and ($TagTest -or -not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'RaceTest requires four-seat StreetLevel AutoRoom without TagTest.' }
+if ($RaceTest -and ($TagTest -or ($StreetLevel -eq $DriverTest) -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'RaceTest requires four-seat AutoRoom with StreetLevel or DriverTest and without TagTest.' }
 if ($TagTest -and (-not $StreetLevel -or -not $AutoRoom -or $AutoSeats -ne 4)) { throw 'TagTest requires four-seat StreetLevel AutoRoom.' }
 if ($AudioProbe -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'AudioProbe requires StreetLevel and AutoRoom.' }
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }

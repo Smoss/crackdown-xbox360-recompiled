@@ -426,6 +426,19 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
 
 void ResetWorld() { sim = {}; }
 
+// Loopback fixture. Move the occupied chassis, leaving the driver,
+// checkpoint detection and leaderboard on their normal gameplay paths.
+bool StageRaceCar(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t vehicle, Point gate) {
+  const auto it = sim.vehicles.find(vehicle);
+  if (it == sim.vehicles.end() || !ReadVehicle(base, it->second)) return false;
+  auto target = it->second.state;
+  target.position = gate;
+  target.position[1] += 1.f;
+  target.velocity = target.spin = {};
+  Move(ctx, base, scratch, it->second, target);
+  return true;
+}
+
 unsigned ActiveTraffic(uint32_t session, int slot) {
   return session == sim.session && Bit(slot) ? sim.active[slot-1] : 0;
 }
