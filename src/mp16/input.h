@@ -16,7 +16,7 @@ void ConfigureSpawn(const Start& settings, int slot);
 struct CampaignWorld;
 void PrepareCampaign(const CampaignWorld& world, int slot);
 inline std::atomic<bool> campaign_error{false};
-std::optional<AgentSkills> LoadedSkills();
+std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons);
 inline std::atomic<int> preview_slot{0};
 inline std::atomic<int> preview_status{0};
 inline std::atomic<uint16_t> physical_mask{0};

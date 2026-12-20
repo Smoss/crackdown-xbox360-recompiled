@@ -263,6 +263,26 @@ uint32_t prepared_controller = 0;
 std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
 std::optional<AgentSkills> loaded_skills;
+WeaponUnlocks loaded_weapons{};
+std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto manager = guest::Load32(base, kTu6Armory);
+  if (!guest::Plausible(manager) || !mem.Readable(manager, 36)) return {};
+  const auto start = guest::Load32(base, manager + 12);
+  const auto end = guest::Load32(base, manager + 16);
+  if (!guest::Plausible(start) || end <= start || end - start != Armory::count * 88 ||
+      !mem.Readable(start, end - start)) return {};
+  if (test_slot >= 1 && test_slot <= 4 && Mp16WeaponTest()) {
+    const auto flag = start + 88 * (2 + test_slot) + 9;
+    if (mem.Writable(flag, 1)) guest::Store8(base, flag, 1);
+  }
+  Armory result;
+  for (unsigned i = 0; i < Armory::count; ++i)
+    result.data[i] = guest::Load8(base, start + 88*i + 9);
+  std::copy_n(base + manager + 24, 12, result.data.begin() + Armory::count);
+  if (!Armory::Valid(result.data)) return {};
+  return result;
+}
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
 Bytes starting_supplies;
@@ -311,9 +331,10 @@ void ApplySkills(PPCContext& ctx, uint8_t* base, uint32_t controller, int slot, 
 }
 }  // namespace
 
-std::optional<AgentSkills> LoadedSkills() {
+std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons) {
   std::lock_guard lock(mutex);
   if (campaign_error) return {};
+  weapons = loaded_weapons;
   return loaded_skills;
 }
 
@@ -329,6 +350,13 @@ void ConfigureSpawn(const Start& settings, int slot) {
   planned.reset();
   presets = settings.presets;
   launch_skills = settings.skills;
+  if (settings.HasSkills() && Mp16StreamingTest()) {
+    for (int s = 1; s <= kSeats; ++s) {
+      if (!(settings.mask & Bit(s))) continue;
+      const auto& w = settings.weapons[s-1];
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "weapon manifest seat={} mask={}", s, w[0] | w[1]<<8 | w[2]<<16);
+    }
+  }
   formation = {};
   ForEachSpawn(settings, [&](Spawn s) {
     formation[s.slot - 1] = s;
@@ -500,6 +528,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (!loaded_skills && planned && launching) {
         const auto skills = SkillsOf(campaign_controller);
         if (skills) {
+          const auto armory = ReadArmory(base, planned->slot);
+          if (!armory) {
+            if (!campaign_error.exchange(true))
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "unsupported TU6 weapon catalog");
+            return;
+          }
+          loaded_weapons = armory->Unlocks();
           auto profile = saved_skills.value_or(AgentSkills::Read(base + skills));
           if (Mp16SkillTest()) {
             profile.data[1] = profile.data[2] = uint8_t(planned->slot);
@@ -1830,32 +1865,37 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
       mp16::local_slot > 1) {
     auto save = std::exchange(mp16::guest_save, {});
     const auto writer = ctx.r3.u32;
-    if ((!save.writer || (save.writer == writer && save.prior.size() == mp16::kRecordHeader)) &&
-        guest::Load8(base, writer + 84)) {
-      const auto data = guest::Load32(base, writer + 64);
-      const auto size = guest::Load32(base, writer + 72);
-      std::lock_guard lock(mp16::mutex);
-      if (!mp16::starting_supplies.empty() && size && size <= mp16::kCampaignLimit &&
-          guest::CheckedMemory::ForGuestThread().Writable(data, size) &&
-          mp16::RestoreStartingSupplies({base + data, size}, mp16::starting_supplies))
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "restored first guest supply record bytes={}", mp16::starting_supplies.size());
-    } else if (save.writer == writer && guest::Load8(base, writer + 84)) {
-      const auto data = guest::Load32(base, writer + 64);
-      const auto size = guest::Load32(base, writer + 72);
-      auto* runtime = REX_RUNTIME();
-      if (runtime && size && size <= mp16::kCampaignLimit &&
-          guest::CheckedMemory::ForGuestThread().Readable(data, size) &&
-          mp16::UpdateGuestSkills(save.prior, {base + data, size})) {
-        // Reuse the title's allocation and growth logic. It appends its
-        // own end marker and commits the result through normal save I/O.
-        const uint32_t bytes = uint32_t(save.prior.size() - mp16::kRecordHeader);
+    const auto data = guest::Load32(base, writer + 64);
+    const auto size = guest::Load32(base, writer + 72);
+    auto* runtime = REX_RUNTIME();
+    if (runtime && (!save.writer || save.writer == writer) && guest::Load8(base, writer + 84) &&
+        size && size <= mp16::kCampaignLimit && guest::CheckedMemory::ForGuestThread().Readable(data, size)) {
+      const auto prior_size = save.prior.size();
+      mp16::Bytes pending;
+      if (prior_size <= mp16::kRecordHeader) {
+        pending.assign(base + data, base + data + size);
+        std::lock_guard lock(mp16::mutex);
+        if (mp16::RestoreStartingSupplies(pending, mp16::starting_supplies))
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "restored first guest supply record bytes={}", mp16::starting_supplies.size());
+      } else if (mp16::UpdateGuestSkills(save.prior, {base + data, size})) {
+        save.prior.resize(prior_size - mp16::kRecordHeader);
+        pending = std::move(save.prior);
+      }
+      if (auto armory = mp16::ReadArmory(base); armory && mp16::UpdateGuestWeapons(pending, *armory)) {
+        const auto w = armory->Unlocks();
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "guest weapon save mask={}", w[0] | w[1]<<8 | w[2]<<16);
+      }
+      // TU6 appends the end marker and commits through normal save I/O.
+      if (!pending.empty()) {
+        const uint32_t bytes = uint32_t(pending.size());
         const auto scratch = runtime->GetGuestHeap().SystemHeapAlloc(bytes);
         if (scratch) {
-          std::memcpy(base + scratch, save.prior.data(), bytes);
+          std::memcpy(base + scratch, pending.data(), bytes);
           guest::Store32(base, writer + 72, 0);
           mp16::Call(ctx, base, SelectedGuest().calls->write_campaign_bytes, writer, scratch, bytes);
           runtime->GetGuestHeap().SystemHeapFree(scratch);
-          CRACKDOWN_ONLINE_EVENT("[MP16]", "preserved campaign bytes={} pending={}", save.prior.size(), size);
+          if (prior_size > mp16::kRecordHeader)
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "preserved campaign bytes={} pending={}", prior_size, size);
         }
       }
     }

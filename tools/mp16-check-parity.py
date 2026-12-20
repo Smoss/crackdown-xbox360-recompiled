@@ -585,6 +585,22 @@ def check_leave_save(paths, runs):
     print("Slot 4 serialized its own skills and completed TU6 save I/O before leaving.")
 
 
+def check_weapons(paths, runs):
+    # Stock TU6 Agency gear plus one distinct unlock per test profile.
+    masks = {s: 0xfa0007 | (1 << (2+s)) for s in range(1, 5)}
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = re.findall(r"weapon manifest seat=(\d+) mask=(\d+)", log)
+        if [(int(s), int(mask)) for s, mask in rows] != list(masks.items()):
+            raise ValueError(f"{path}: incorrect weapon unlocks in launch manifest {rows}")
+        data = sandbox_save(path, log)[0].read_bytes()
+        weapons = campaign_records(path, data, 17)
+        flags = bytes((masks[slot] >> i) & 1 for i in range(24))
+        if len(weapons) != 1 or weapons[0][1] != flags + struct.pack(">III", 2, 1, 18):
+            raise ValueError(f"{path}: incorrect personal weapon unlocks or selections")
+    print("All four manifests and campaign files matched their individual Agency weapon unlocks.")
+
+
 def check_room_save(paths, runs):
     check_departure_skills(paths)
     starts = set()
@@ -658,6 +674,15 @@ def check_skill_save(path, log, seat, baselines):
         original = prior.read_bytes()
         if f"preserved campaign bytes={len(original)} " not in log:
             raise ValueError(f"{path}: guest autosave was not observed")
+        if not campaign_records(prior, original, 17) and "guest weapon save mask=" in log:
+            # The original two-bank writer omitted the guest armory. The
+            # street route starts with stock weapons and earns no unlocks.
+            weapons = campaign_records(path, data, 17)
+            stock = bytes((0xfa0007 >> i) & 1 for i in range(24)) + struct.pack(">III", 2, 1, 18)
+            if weapons != [(len(original) - 20, stock)] or len(data) != len(original) + 56:
+                raise ValueError(f"{path}: legacy save did not gain exactly one stock Agency armory")
+            data = data[:-76] + data[-20:]
+            print(f"Seat {seat} added the missing stock weapon record.")
         skill_start = skills[0][0]
         end = skill_start + 20 + len(expected)
         if data[:skill_start] != original[:skill_start] or data[end:] != original[end:]:
@@ -692,7 +717,7 @@ def check_skills(paths, runs, distinct, saves, baselines):
     if saves:
         print("Each sandbox save contains only its own 51-byte skill record.")
     if baselines:
-        print("All three guest campaigns matched their prior saves outside the skill record.")
+        print("All three guest campaigns retained their prior records outside the skill update.")
 
 
 def check_gangs(paths, end, events):
@@ -875,6 +900,7 @@ def main():
     parser.add_argument("--first-supplies", action="store_true", help="check fresh guests with extra host point 1")
     parser.add_argument("--leave-save", action="store_true", help="verify slot 4 LeaveTest with SkillTest")
     parser.add_argument("--room-save", action="store_true", help="verify EndRoomTest with SkillTest")
+    parser.add_argument("--weapons", action="store_true", help="verify WeaponTest launch and saved unlocks")
     parser.add_argument("--distinct-skills", action="store_true", help="verify SkillTest levels and progress")
     parser.add_argument("--skill-saves", action="store_true", help="also read isolated SkillTest campaign saves")
     parser.add_argument("--guest-baselines", nargs=3, metavar=("B", "C", "D"),
@@ -981,6 +1007,10 @@ def main():
         if not (args.street_level or args.streaming):
             parser.error("region checks require --street-level or --streaming")
         check_regions(args.logs, end, args.street_level, args.docks_slot)
+    if args.weapons:
+        if slots != {1, 2, 3, 4} or not args.room_save:
+            parser.error("--weapons requires four agents and --room-save")
+        check_weapons(args.logs, runs)
     if args.room_save:
         if slots != {1, 2, 3, 4} or args.drop:
             parser.error("--room-save requires four agents without dropouts")

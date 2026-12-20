@@ -351,7 +351,7 @@ agents kept their distinct levels and XP across the 60-second route.
 All 12 remote paths passed. After the docks encounter triggered a
 save, `--skill-saves` checked each sandbox's type 3 record against
 its own expected 51 bytes. The title still controls when saves occur.
-Weapon persistence remains open. See the graceful-leave tests below.
+See the graceful-leave and Agency weapon tests below.
 
 Use `-FromRun <run-id>` with the corresponding seat and a loopback
 AutoRoom route to copy an isolated test save into a new sandbox.
@@ -574,7 +574,7 @@ visible with saving disabled.
 The host's Leave room action requests a save through the lockstep
 input stream. The extra control byte follows the 80 native actions
 and respawn selection. A full 16-seat bundle occupies 1,333 bytes.
-The opening packet is now type 8 so earlier builds with shorter pads
+The opening packet changed to type 8 so earlier builds with shorter pads
 cannot launch into this session.
 
 Only the host can initiate shutdown. Each guest keeps servicing
@@ -597,3 +597,33 @@ Logs 606–609 repeated the shutdown with the four previous saves via
 confirmation frames passed with `--campaign`. All three guest files
 remained byte-identical. The host updated records 6, 7 and 14. All
 four blocked a later save attempt about 16 seconds after room closure.
+
+### Agency weapon unlocks
+
+TU6 registers the local Agency catalog as type 17 in 82556C10.
+Its writer at 826BE0E0 emits one flag at offset 9 in each 88-byte
+entry, then three selected equipment IDs. The supported TU6 catalog
+has 24 entries. Other sizes reject launch. Type 25 is the garage.
+
+The lobby reads each local catalog after loading the campaign. The
+opening packet is now type 9. The locked manifest carries three bytes
+per agent for unlocks, bringing the 16-agent packet to 894 bytes before
+the confirmation byte. Each client checks its own row and acknowledges
+the entire manifest. The native menu and selected equipment IDs stay
+local. The guest save merge updates or appends type 17 before the
+terminator. TU6 still writes the host's record.
+
+Logs 610–613 used `-AutoRoom -StreetLevel -EndRoomTest -SkillTest
+-WeaponTest`. This sets one distinct unlock per agent directly in
+the catalog. Logs 614–617 used those saves with `-FromRun`, without
+either profile override. Both passed `--room-save --skills --weapons
+--seconds 17`. Every peer saw the same four distinct masks. Each file
+contained its own mask and the original selections. All three returning
+guest files matched byte for byte after shutdown. Natural delivery of a
+weapon to a supply point and switching weapons in the menu remain untested.
+
+Logs 618–621 repeated the 60-second street route with older saves from
+441–444. The three guests each gained exactly one 56-byte record with
+the stock unlocks and selections. The prior records survived. All 60
+world comparisons and 12 paths passed, including the 14 vehicle arrivals,
+151 NPC hits and seat 2's respawn at frame 1128.

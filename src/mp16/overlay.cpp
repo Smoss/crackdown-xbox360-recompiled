@@ -106,7 +106,8 @@ struct Session {
           confirm_at = 0;
         }
         if (hud_frames >= 15 && !(lobby.loaded & Bit(slot))) {
-          if (auto profile = LoadedSkills()) lobby.MarkLoaded(*profile);
+          WeaponUnlocks weapons{};
+          if (auto profile = LoadedSkills(weapons)) lobby.MarkLoaded(*profile, weapons);
         }
       }
       if (now >= announce) {

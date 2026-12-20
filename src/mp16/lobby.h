@@ -70,9 +70,9 @@ class Lobby {
   }
   bool locked() const { return locked_; }
   bool CanRun() const { return locked_ && settings.HasSkills() && confirmed_ == settings.mask; }
-  void MarkLoaded(const AgentSkills& skills) {
+  void MarkLoaded(const AgentSkills& skills, WeaponUnlocks weapons = {}) {
     if (!locked_ || (loaded & Bit(local_)) || !skills.Valid()) return;
-    AcceptSkills(local_, skills);
+    AcceptSkills(local_, skills, weapons);
   }
 
   // Repeated at 5 Hz until the game's first input. An acknowledgement
@@ -97,6 +97,8 @@ class Lobby {
         b[0] = 5;
         const auto& row = collected_[local_ - 1].data;
         b.insert(b.end(), row.begin(), row.end());
+        const auto& weapons = unlocks_[local_ - 1];
+        b.insert(b.end(), weapons.begin(), weapons.end());
         return b;
       }
       b[0] = 4;
@@ -117,12 +119,15 @@ class Lobby {
       }
       if (b[0] == 5 && !settings.HasSkills()) {
         const auto launch = Opening();
-        if (b.size() != launch.size() + AgentSkills::bytes ||
+        if (b.size() != launch.size() + kProfileBytes ||
             !std::equal(launch.begin() + 1, launch.end(), b.begin() + 1)) return false;
         AgentSkills row;
         std::copy_n(b.begin() + launch.size(), AgentSkills::bytes, row.data.begin());
-        if (!row.Valid() || ((loaded & Bit(from)) && collected_[from - 1] != row)) return false;
-        AcceptSkills(from, row);
+        WeaponUnlocks weapons;
+        std::copy_n(b.end() - weapons.size(), weapons.size(), weapons.begin());
+        if (!row.Valid() || ((loaded & Bit(from)) &&
+            (collected_[from - 1] != row || unlocks_[from - 1] != weapons))) return false;
+        AcceptSkills(from, row, weapons);
         return true;
       }
       if (!settings.HasSkills() || b[0] != 4 || b.back() != 1) return false;
@@ -166,10 +171,14 @@ class Lobby {
     if (!start || start->mask != settings.mask || start->presets[local_ - 1] != settings.presets[local_ - 1])
       return false;
     if (start->HasSkills()) {
-      if (!locked_ || !(loaded & Bit(local_)) || start->skills[local_ - 1] != collected_[local_ - 1])
+      if (!locked_ || !(loaded & Bit(local_)) || start->skills[local_ - 1] != collected_[local_ - 1] ||
+          start->weapons[local_ - 1] != unlocks_[local_ - 1])
         return false;
       Start expected = settings;
-      if (!expected.HasSkills()) expected.skills = start->skills;
+      if (!expected.HasSkills()) {
+        expected.skills = start->skills;
+        expected.weapons = start->weapons;
+      }
       if (*start != expected) return false;
     } else {
       if (!opening || (locked_ && settings != *start)) return false;
@@ -183,12 +192,12 @@ class Lobby {
   }
 
  private:
-  // Earlier peers use shorter pads and cannot acknowledge room shutdown.
-  static constexpr uint8_t kOpening = 8;
+  // Earlier peers lack the per-agent weapon unlock mask.
+  static constexpr uint8_t kOpening = 9;
   // Only the initial launch and its skill reply carry the world. The
   // final sixteen-profile packet remains below the datagram limit.
   Bytes Opening() const {
-    static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + AgentSkills::bytes <= 1400);
+    static_assert(14 + kSeats + CampaignWorld::max_bytes + 6 + kProfileBytes <= 1400);
     auto packet = settings.Encode();
     packet[0] = kOpening;
     packet.insert(packet.end(), campaign_.records.begin(), campaign_.records.end());
@@ -197,15 +206,18 @@ class Lobby {
     return packet;
   }
   CampaignWorld campaign_;
-  void AcceptSkills(int seat, const AgentSkills& skills) {
+  void AcceptSkills(int seat, const AgentSkills& skills, WeaponUnlocks weapons) {
     collected_[seat - 1] = skills;
+    unlocks_[seat - 1] = weapons;
     loaded |= Bit(seat);
     if (local_ == 1 && loaded == settings.mask) {
       settings.skills = collected_;
+      settings.weapons = unlocks_;
       confirmed_ = Bit(1);
     }
   }
   std::array<AgentSkills, kSeats> collected_{};
+  std::array<WeaponUnlocks, kSeats> unlocks_{};
   uint16_t confirmed_ = 0;
   int local_;
   bool locked_ = false;

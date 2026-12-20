@@ -176,6 +176,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_motion_linear", crackdown::kTu6MotionLinear},
       {"mp16_motion_angular", crackdown::kTu6MotionAngular},
       {"mp16_action_count", crackdown::kTu6ActionCount}, {"mp16_network", crackdown::kTu6Network},
+      {"mp16_armory", crackdown::kTu6Armory},
       {"mp16_level", crackdown::kTu6Level}, {"mp16_streaming", crackdown::kTu6Streaming},
       {"mp16_water_manager", crackdown::kTu6WaterManager},
       {"mp16_fade_scale", crackdown::kTu6FadeScale},

@@ -315,6 +315,23 @@ void TestGuestSave() {
     return b;
   };
   auto old = make(1, true), pending = make(4, false);
+  auto armed = pending;
+  Armory armory;
+  armory.data[23] = 1;
+  armory.data[35] = 18;
+  CHECK(armory.Unlocks()[2] == 128);
+  CHECK(UpdateGuestWeapons(armed, armory));
+  CHECK(armed.size() == pending.size() + kRecordHeader + 36 && armed.back() == 18);
+  armory.data[4] = 1;
+  CHECK(UpdateGuestWeapons(armed, armory));
+  CHECK(armed.size() == pending.size() + kRecordHeader + 36 && armed[armed.size()-32] == 1);
+  auto complete = armed;
+  record(complete, 1, {});
+  CHECK(CampaignWorld::Read(complete));
+  complete[complete.size()-21] ^= 1;
+  CHECK(!CampaignWorld::Read(complete));
+  armory.data[4] = 2;
+  CHECK(!UpdateGuestWeapons(armed, armory));
   CHECK(UpdateGuestSkills(old, pending) && old == make(4, true));
   const auto keep = old;
   for (size_t n = 0; n < keep.size(); ++n)
@@ -344,8 +361,9 @@ void TestGuestSave() {
 void TestSkillsManifest() {
   Start start{33, 42, 0xffff};
   for (int i = 0; i < kSeats; ++i) start.skills[i] = TestSkills(i + 1);
+  start.weapons[15] = {1, 2, 128};
   auto packet = start.Encode();
-  CHECK(packet.size() == 846 && Start::Decode(packet) == start);
+  CHECK(packet.size() == 894 && Start::Decode(packet) == start);
   packet.pop_back();
   CHECK(!Start::Decode(packet));
   start.skills[5] = {};
@@ -496,7 +514,7 @@ void TestLobby() {
   CHECK(!host.CanRun());
   for (Lobby* p : {&two, &four}) {
     auto legacy = host.Announcement();
-    legacy[0] = 7;
+    legacy[0] = 8;
     CHECK(!p->Receive(1, legacy) && !p->locked());
     auto invalid = host.Announcement();
     invalid[30 + 20] ^= 1;
@@ -508,7 +526,7 @@ void TestLobby() {
     CHECK(p->campaign() == world);
     invalid[30 + 15] ^= 1;
     CHECK(!p->Receive(1, invalid) && p->campaign() == world);
-    p->MarkLoaded(TestSkills(p == &two ? 2 : 4));
+    p->MarkLoaded(TestSkills(p == &two ? 2 : 4), {uint8_t(p == &two ? 2 : 4), 1, 128});
     CHECK(!p->CanRun());
   }
   auto stale = two.Announcement();
@@ -529,7 +547,11 @@ void TestLobby() {
   CHECK(host.settings.skills[1] == TestSkills(2));
   CHECK(host.settings.skills[2] == AgentSkills{});
   CHECK(host.settings.skills[3] == TestSkills(4));
+  CHECK(host.settings.weapons[1][0] == 2 && host.settings.weapons[3][0] == 4);
   auto wrong = host.Announcement();
+  wrong[wrong.size() - 5] ^= 1;
+  CHECK(!two.Receive(1, wrong));
+  wrong = host.Announcement();
   wrong[30 + AgentSkills::bytes] ^= 1;
   CHECK(!two.Receive(1, wrong));
   CHECK(two.Receive(1, host.Announcement()));

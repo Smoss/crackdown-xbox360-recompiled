@@ -42,6 +42,7 @@ bool Mp16SupplyTest();
 bool Mp16LeaveTest();
 bool Mp16EndRoomTest();
 bool Mp16SkillTest();
+bool Mp16WeaponTest();
 int Mp16DocksSlot();
 bool Mp16DriverTest();
 bool Mp16TunnelTest();

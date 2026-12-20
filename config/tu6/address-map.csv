@@ -307,6 +307,7 @@ fn,startup save steps,826739B8,826EFBD8,,,588,588,new save write and close steps
 fn,online mute list query,829297D0,829B28A0,,,80,80,XUserMuteListQuery: XMsgInProcessCall 0x5800E; identical code; ratio 1.00
 fn,online network error raised,823C49A0,82406A78,,,152,168,sets the network manager error byte; TU6 adds error states; ratio 0.80
 data,mp16_network,,82E79C44,,,,,TU6 82406CC8 network member table owner
+data,mp16_armory,,835FB7EC,,,,,TU6 Agency weapon catalog singleton from 82574C80
 data,mp16_level,,82E79AD0,,,,,TU6 824C3198 level instance
 data,mp16_streaming,,82E79778,,,,,TU6 82566D60 streaming manager
 data,mp16_remote,,82E7B3E0,,,,,TU6 823CAB90 second controller

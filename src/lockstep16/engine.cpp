@@ -45,7 +45,7 @@ bool Start::Valid() const {
   for (int i = 0; i < kSeats; ++i) {
     if (profiles && (mask & Bit(i + 1))) {
       if (!skills[i].Valid()) return false;
-    } else if (skills[i] != AgentSkills{}) return false;
+    } else if (skills[i] != AgentSkills{} || weapons[i] != WeaponUnlocks{}) return false;
   }
   return epoch && (mask & 1) && std::popcount(mask) >= 2 && delay >= 1 && delay <= 12 &&
          bubbles >= 1 && bubbles <= kSeats &&
@@ -58,10 +58,12 @@ Bytes Start::Encode() const {
   Put(b, mask, 2);
   b.insert(b.end(), {delay, bubbles, uint8_t(pvp)});
   b.insert(b.end(), presets.begin(), presets.end());
-  static_assert(15 + kSeats * (1 + AgentSkills::bytes) <= 1400);
+  static_assert(15 + kSeats * (1 + kProfileBytes) <= 1400);
   if (HasSkills()) {
     for (int i = 0; i < kSeats; ++i)
       if (mask & Bit(i + 1)) b.insert(b.end(), skills[i].data.begin(), skills[i].data.end());
+    for (int i = 0; i < kSeats; ++i)
+      if (mask & Bit(i + 1)) b.insert(b.end(), weapons[i].begin(), weapons[i].end());
   }
   return b;
 }
@@ -72,11 +74,16 @@ std::optional<Start> Start::Decode(std::span<const uint8_t> b) {
   std::copy_n(b.begin() + 14, kSeats, s.presets.begin());
   b = b.subspan(14 + kSeats);
   if (!b.empty()) {
-    if (b.size() != std::popcount(s.mask) * AgentSkills::bytes) return {};
+    if (b.size() != std::popcount(s.mask) * kProfileBytes) return {};
     for (int i = 0; i < kSeats; ++i) {
       if (!(s.mask & Bit(i + 1))) continue;
       std::copy_n(b.begin(), AgentSkills::bytes, s.skills[i].data.begin());
       b = b.subspan(AgentSkills::bytes);
+    }
+    for (int i = 0; i < kSeats; ++i) {
+      if (!(s.mask & Bit(i + 1))) continue;
+      std::copy_n(b.begin(), s.weapons[i].size(), s.weapons[i].begin());
+      b = b.subspan(s.weapons[i].size());
     }
     if (!s.HasSkills()) return {};
   }

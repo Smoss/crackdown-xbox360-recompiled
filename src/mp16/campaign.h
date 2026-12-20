@@ -8,6 +8,22 @@ namespace crackdown::mp16 {
 // TU6's writer caps the complete container at 0x19000 bytes.
 constexpr size_t kCampaignLimit = 0x19000;
 constexpr size_t kRecordHeader = 20;
+// TU6 type 17 writes the unlock byte of each 88-byte catalog entry,
+// then three big-endian equipment selections.
+struct Armory {
+  static constexpr size_t count = 24;
+  std::array<uint8_t, count + 12> data{};
+  WeaponUnlocks Unlocks() const {
+    WeaponUnlocks result{};
+    for (size_t i = 0; i < count; ++i)
+      if (data[i]) result[i/8] |= uint8_t(1u << (i%8));
+    return result;
+  }
+  static bool Valid(std::span<const uint8_t> bytes) {
+    return bytes.size() == count + 12 &&
+           std::all_of(bytes.begin(), bytes.begin() + count, [](auto b) { return b <= 1; });
+  }
+};
 
 // TU6's guest-save switch at 825B90F4 keeps these six world records
 // ahead of the personal records. No agent records are sent to peers.
@@ -67,6 +83,7 @@ struct CampaignWorld {
     if (save.size() > kCampaignLimit) return {};
     CampaignWorld world;
     bool personal = false;
+    bool weapons = false;
     for (size_t pos = 0; pos + kRecordHeader <= save.size();) {
       const auto p = save.data() + pos;
       const auto type = LoadBE32(p, 8), size = LoadBE32(p, 16);
@@ -79,6 +96,13 @@ struct CampaignWorld {
       }
       if (type == 10) {
         if (world.supplies.count || !world.supplies.Read({p + kRecordHeader, size})) return {};
+        uint32_t check = 0;
+        for (auto byte : save.subspan(pos - size, size)) check ^= byte;
+        if (check != LoadBE32(p, 12)) return {};
+      }
+      if (type == 17) {
+        if (weapons || !Armory::Valid({p + kRecordHeader, size})) return {};
+        weapons = true;
         uint32_t check = 0;
         for (auto byte : save.subspan(pos - size, size)) check ^= byte;
         if (check != LoadBE32(p, 12)) return {};
@@ -210,6 +234,36 @@ inline bool UpdateGuestSkills(Bytes& campaign, std::span<const uint8_t> pending)
   for (auto b : profile.data) check ^= b;
   if (!profile.Valid() || check != LoadBE32(record, 12)) return false;
   std::copy_n(record, kRecordHeader + AgentSkills::bytes, campaign.data() + *dst);
+  return true;
+}
+
+// TU6 registers the armory on the first native controller only. Add
+// the local catalog to the guest writer before its type 1 terminator.
+inline bool UpdateGuestWeapons(Bytes& pending, const Armory& armory) {
+  if (!SkillRecord(pending, false) || !Armory::Valid(armory.data)) return false;
+  size_t target = pending.size();
+  for (size_t pos = 0; pos < pending.size();) {
+    const auto p = pending.data() + pos;
+    const auto size = LoadBE32(p, 16);
+    if (LoadBE32(p, 8) == 17) {
+      if (target != pending.size() || size != armory.data.size()) return false;
+      target = pos;
+    }
+    pos += kRecordHeader + size;
+  }
+  if (target == pending.size()) {
+    if (target > kCampaignLimit - 2*kRecordHeader - armory.data.size()) return false;
+    pending.resize(target + kRecordHeader + armory.data.size());
+  }
+  auto p = pending.data() + target;
+  StoreBE32(p, 0, 0x4352414B);
+  StoreBE32(p, 4, 6);
+  StoreBE32(p, 8, 17);
+  uint32_t check = 0;
+  for (auto byte : armory.data) check ^= byte;
+  StoreBE32(p, 12, check);
+  StoreBE32(p, 16, uint32_t(armory.data.size()));
+  std::copy(armory.data.begin(), armory.data.end(), p + kRecordHeader);
   return true;
 }
 }  // namespace crackdown::mp16

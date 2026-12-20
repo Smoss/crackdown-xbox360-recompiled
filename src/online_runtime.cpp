@@ -268,6 +268,11 @@ bool Mp16GangTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+bool Mp16WeaponTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_WEAPON_TEST") == "1";
+  return enabled && Mp16SkillTest();
+}
+
 bool Mp16SkillTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SKILL_TEST") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();

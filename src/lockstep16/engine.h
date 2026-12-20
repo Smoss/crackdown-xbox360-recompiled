@@ -21,6 +21,9 @@ constexpr size_t kRespawnChoice = kActions;
 constexpr size_t kRoomSave = kActions + 1;
 using Pad = std::array<uint8_t, kActions + 2>;
 using Bytes = std::vector<uint8_t>;
+// One bit per TU6 Agency weapon. Menu selection IDs stay local.
+using WeaponUnlocks = std::array<uint8_t, 3>;
+constexpr size_t kProfileBytes = AgentSkills::bytes + sizeof(WeaponUnlocks);
 struct Start {
   uint32_t epoch = 0;
   uint32_t seed = 0;
@@ -30,6 +33,7 @@ struct Start {
   bool pvp = false;
   std::array<uint8_t, kSeats> presets{};
   std::array<AgentSkills, kSeats> skills{};
+  std::array<WeaponUnlocks, kSeats> weapons{};
   bool HasSkills() const { return skills[0] != AgentSkills{}; }
   bool Valid() const;
   Bytes Encode() const;
