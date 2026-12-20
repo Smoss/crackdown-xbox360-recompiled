@@ -24,6 +24,10 @@ def read(path, end, seats):
                 if seat in spawns or seat < 2 or seat > 16:
                     raise ValueError(f"{path}: unexpected character creation for seat {seat}")
                 spawns[seat] = tick
+            if handoff := re.search(r"join live seat=(\d+) tick=", line):
+                if slot != 1 or not start:
+                    raise ValueError(f"{path}: unexpected replay owner")
+                slot = int(handoff[1])
             if "clock slot=" in line:
                 fields = dict(re.findall(r"(\w+)=(\d+)", line))
                 frame = int(fields["frame"])
@@ -125,6 +129,51 @@ def check_departure(paths, runs, drop, earliest, stop=None, duration=10):
             raise ValueError(f"incomplete or divergent survivor checksums at {frame}")
     print(f"Slot {drop} released on frame {tick}, {len(survivors)} survivors matched through {frame}.")
     return frame
+
+
+def check_join(paths, runs, late, end):
+    """Match the live grant, physical spawn and new agent movement in every game."""
+    if late != len(paths) or late not in (4, 6):
+        raise ValueError("expected a four- or six-seat JoinTest")
+    mask = (1 << late) - 1
+    boundary = positions = owner = None
+    for path, (slot, _, _, spawns) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        tick = spawns.get(late, 0)
+        if tick < 150 or end < tick + 300 or "join failed" in log:
+            raise ValueError(f"{path}: missing admission or less than ten seconds of live play")
+        grants = re.findall(rf"join scheduled local={slot} seat={late} tick=(\d+)", log)
+        hashes = re.findall(rf"join boundary local={slot} tick={tick} mask={mask} hash=([0-9A-F]{{16}})", log)
+        if grants != [str(tick)] or len(hashes) != 1 or boundary not in (None, (tick, hashes[0])):
+            raise ValueError(f"{path}: inconsistent admission tick or hash")
+        boundary = tick, hashes[0]
+        if slot == late:
+            verified = (tick-1)//30*30
+            if (f"join replay seat={late} mask={mask//2}" not in log or
+                    f"join live seat={late} tick={tick} verified={verified} hash={hashes[0]}" not in log or
+                    not re.search(rf"local view slot={late} camera=(\w+) expected=\1\b", log)):
+                raise ValueError(f"{path}: incomplete replay or camera handoff")
+            # The local streaming origin has a constant offset from the
+            # character transform. Compare motion in the two coordinate systems.
+            owner = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
+                     re.findall(rf"stream owner={late} frame=(\d+) xyz=(\S+) visible=1", log)
+                     if tick <= int(t) <= end}
+            continue
+        points = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
+                  re.findall(rf"sector slot={late} frame=(\d+) flags=\w+ display=1 members={mask} xyz=(\S+)", log)
+                  if tick <= int(t) <= end}
+        if positions is not None and positions != points:
+            raise ValueError(f"{path}: late agent positions differ")
+        positions = points
+    if not owner or not positions or owner.keys() != positions.keys():
+        raise ValueError("missing owner or remote observations")
+    offsets = [tuple(a-b for a,b in zip(owner[t], positions[t])) for t in positions]
+    if any(math.dist(offsets[0], v) > .01 for v in offsets):
+        raise ValueError("owner motion differs from remote agents")
+    if len(positions) < 2 or math.dist(positions[min(positions)], positions[max(positions)]) < 1:
+        raise ValueError("no shared late agent movement")
+    print(f"Seat {late} joined at {boundary[0]} with hash {boundary[1]} and moved on every machine.")
+    return boundary[0]
 
 
 def check_departures(paths, runs, drops, end, duration):
@@ -984,6 +1033,7 @@ def main():
                         help="minimum time to verify after the final departure (at least 10 seconds)")
     parser.add_argument("--targeting", action="store_true", help="require a held player lock across PvP disable")
     parser.add_argument("--mixed-routes", action="store_true", help="require both relay and direct links at launch")
+    parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     args = parser.parse_args()
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
         parser.error("--docks-slot requires --streaming or --street-level")
@@ -1003,10 +1053,12 @@ def main():
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
         raise ValueError("expected one host and distinct guest slots")
     expected = {seat: 15 + i for i, seat in enumerate(sorted(slots - {1}))}
+    if args.late_seat:
+        expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end)
     for slot, _, _, spawns in runs:
         if spawns != expected:
             raise ValueError(f"slot {slot} created agents at {spawns}, expected {expected}")
-    starts = [t for _, t, _, _ in runs]
+    starts = [t for slot, t, _, _ in runs if slot != args.late_seat]
     if (max(starts) - min(starts)).total_seconds() > 10:
         raise ValueError("logs have different session start times")
     host = next(samples for slot, _, samples, _ in runs if slot == 1)

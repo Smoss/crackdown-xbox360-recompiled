@@ -68,6 +68,12 @@ class Lobby {
     locked_ = settings.Valid();
     return locked_;
   }
+  void Adopt(const Start& start, const OrbProfiles& profiles) {
+    settings = start;
+    orbs_ = profiles;
+    locked_ = true;
+    ready = loaded = confirmed_ = received_orbs_ = start.mask;
+  }
   bool locked() const { return locked_; }
   bool CanRun() const { return locked_ && settings.HasSkills() && confirmed_ == settings.mask; }
   const OrbProfiles& Orbs() const { return orbs_; }

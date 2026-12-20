@@ -6,7 +6,7 @@
 #include "mp16/players.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
-#include "mp16/replay.h"
+#include "mp16/join.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -466,6 +466,83 @@ void TestReplay() {
   }
 }
 
+void TestJoin() {
+  ReplayStart start{Start{733, 912, 7}, TestWorldRecords()};
+  for (int s = 1; s <= 3; ++s) start.settings.skills[s-1] = TestSkills(s);
+  start.settings.late_join = true;
+  CHECK(Start::Decode(start.settings.Encode()) == start.settings);
+  auto invalid = start.settings.Encode();
+  invalid[13] |= 4;
+  CHECK(!Start::Decode(invalid));
+  jip::History h(start);
+  jip::Receiver r;
+  std::vector<Bytes> pages;
+  h.Respond(jip::opening, [&](auto b) { pages.push_back(b); });
+  CHECK(!pages.empty());
+  for (auto it = pages.rbegin(); it != pages.rend(); ++it) {
+    CHECK(!r.Receive(734, *it));
+    CHECK(r.Receive(733, *it));
+  }
+  CHECK(r.start == start);
+  uint64_t hash = 0;
+  for (unsigned t = 0; t <= 30; ++t) {
+    Frame f{t, 7, false, 4, hash};
+    f.pads[0] = Sample(1,t);
+    WorldFrame w;
+    w.frame = t;
+    if (t == 30) {
+      w.counted = 5;
+      w.checksum = 57;
+    } else hash = f.NextHash();
+    h.Input(f);
+    h.World(w.Encode(733));
+  }
+  CHECK(h.valid);
+  h.Respond(0, [&](auto b) { if (b.front() == jip::snapshot) CHECK(r.Receive(733,b)); });
+  CHECK(r.inputs.empty() && r.samples.size() == jip::window);
+  h.Respond(0, [&](auto b) { CHECK(r.Receive(733,b)); });
+  CHECK(r.inputs.size() == jip::window && r.samples.size() == jip::window);
+  CHECK(r.cursor->Accept(r.inputs.at(0),r.samples.at(0)));
+  CHECK(!r.Receive(733,h.frames[0].input));
+  jip::Admission a{30,4,3,TestSkills(4),{}, {}};
+  a.orbs.Collect(799);
+  auto proof = jip::Proof(733,a,{30,5,57},hash);
+  CHECK(h.Verify(4,proof) == a && !h.Verify(3,proof));
+  proof.back() ^= 1;
+  CHECK(!h.Verify(4,proof));
+  CHECK(!h.Verify(4,jip::Proof(733,a,{30,5,58},hash)));
+  CHECK(!jip::Admission::Decode(734,a.Encode(733)));
+  auto stale = h;
+  stale.frames.resize(91);
+  CHECK(!stale.Verify(4,jip::Proof(733,a,{30,5,57},hash)));
+  auto malformed = a.Encode(733);
+  malformed[9] = 17;
+  CHECK(!jip::Admission::Decode(733,malformed));
+  LockstepEngine16 host(start.settings,1,0,29);
+  LockstepEngine16 peer(start.settings,2,0,29);
+  CHECK(!host.ScheduleJoin(1,30) && !host.ScheduleJoin(4,28));
+  CHECK(host.ScheduleJoin(4,30));
+  CHECK(peer.ScheduleJoin(4,30));
+  a.Apply(start.settings);
+  LockstepEngine16 joining(start.settings,4,0,30);
+  auto fast = start.settings;
+  fast.delay = 1;
+  LockstepEngine16 short_delay(fast,4,0,30);
+  CHECK(!short_delay.Poll(1,{},hash,[](int,const Bytes&) {}));
+  auto ignore = [](int,const Bytes&) {};
+  auto deliver = [&](int to, const Bytes& b) {
+    if (to == 2) CHECK(peer.Receive(1,b,1,ignore));
+    if (to == 4) CHECK(joining.Receive(1,b,1,ignore));
+  };
+  for (auto t : {29,30,31}) {
+    auto f = host.Poll(1,{},hash,deliver);
+    CHECK(f && f->mask == (t == 29 ? 7 : 15));
+    CHECK(peer.Poll(1,{},hash,ignore) == f);
+    if (t >= 30) CHECK(joining.Poll(1,{},hash,ignore) == f);
+    hash = f->NextHash();
+  }
+}
+
 void TestCampaignWorld() {
   auto world = TestWorldRecords();
   const auto empty = CampaignWorld{}.ForGuest({});
@@ -901,6 +978,7 @@ int main() {
   TestGuestSave();
   TestCampaignWorld();
   TestReplay();
+  TestJoin();
   TestSupplies();
   TestPoseFeed();
   HighestSlot();

@@ -34,6 +34,7 @@ struct Start {
   std::array<uint8_t, kSeats> presets{};
   std::array<AgentSkills, kSeats> skills{};
   std::array<WeaponUnlocks, kSeats> weapons{};
+  bool late_join = false;
   bool HasSkills() const { return skills[0] != AgentSkills{}; }
   bool Valid() const;
   Bytes Encode() const;
@@ -42,6 +43,7 @@ struct Start {
 };
 
 struct Frame {
+  static constexpr uint8_t kBundle = 0x11;
   uint32_t tick = 0;
   uint16_t mask = 0;
   bool pvp = false;
@@ -73,7 +75,8 @@ struct Drift {
 class LockstepEngine16 {
  public:
   using Send = std::function<void(int, const Bytes&)>;
-  LockstepEngine16(Start start, int slot, uint64_t now_ms);
+  LockstepEngine16(Start start, int slot, uint64_t now_ms, uint32_t first_tick = 0);
+  bool ScheduleJoin(int slot, uint32_t tick);
   bool Receive(int from, std::span<const uint8_t> bytes, uint64_t now_ms, const Send& send);
   std::optional<Frame> Poll(uint64_t now_ms, const Pad& local, uint64_t checksum, const Send& send);
   // Guest physics can trail input delivery. Compare the native sums by
@@ -96,6 +99,8 @@ class LockstepEngine16 {
   Start start_;
   int slot_;
   uint32_t tick_ = 0;
+  int joining_ = 0;
+  uint32_t join_tick_ = 0;
   std::array<uint64_t, kSeats> last_{};
   std::array<uint32_t, kSeats> evict_{};
   std::map<uint32_t, Input> inputs_;

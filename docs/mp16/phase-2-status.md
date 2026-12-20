@@ -742,6 +742,57 @@ movement, the spawn schedule and hash 6FF516526E524FF2 in 3.21 seconds.
 Use `--seconds 10 --drop 6 --replay <log>` with the six live logs.
 Only the live games ran the dropout portion.
 
-The file path tests replay from launch. It does not yet provide mid-game
-checkpoints, network catch-up or live slot admission. Rendering remains
-enabled. The ten-minute, six-agent live recording is still outstanding.
+The file path tests replay from launch. Rendering remains enabled.
+The ten-minute, six-agent live recording is still outstanding.
+
+### 2C — one late seat from launch history (experimental)
+
+In F8, host a room with one spare seat. With all seats except the final
+one occupied, select **Allow one late join** before starting. Leave this
+unchecked to keep the usual private lock at launch. Keep everyone on
+foot near the Agency pad with its center clear. The last player finds
+the room, chooses a preset and readies up. Stay in the room until the
+new agent appears. An unsuccessful replay requires leaving the room.
+
+The host keeps at most 9,000 input and world pairs in memory. The
+public room closes to new joins on admission, loss of an original
+player or expiration. Catch-up must finish before the five-minute
+limit. A new guest downloads a paged launch manifest, pulls windows
+of 16 ticks, replays as the host with saving disabled, and submits its
+own skills, weapons and orbs alongside a recent input hash and object
+checksum. The host checks both before scheduling a roster change 45
+ticks ahead. All games allocate the character on the same guest tick,
+with a spare costume reserved at load. The new owner switches camera,
+controller and world role without restarting the simulation.
+
+This is the replay portion of 2C. There is no rolling checkpoint,
+reconnection or second late join yet. A slow machine can fail to
+catch up. The checks cover tracked objects and inputs, not every AI
+or Havok internal. Spawning away from the landing pad, while driving
+or during combat is unverified. Test on a trusted network.
+
+For a repeatable loopback run start profiles a–c with
+`-AutoRoom -StreetLevel -JoinTest`, then start d with the same flags
+after the host has moved. For six, add `-AutoSeats 6` to every launch,
+start a–e and launch f after movement. Wait at least 15 seconds after
+the late agent spawns, close that instance and keep survivors running
+another 12 seconds. Pass the logs to `tools/mp16-check-parity.py` with
+`--late-seat 4 --drop 4 --seconds N` (use 6 for both seat arguments in
+the larger test). N counts from host launch, must include at least ten
+seconds after admission and must end before the departure.
+
+Six-seat diagnostic logs 678–683 matched through frame 4,140. Slot 6
+entered at 3,699 with input hash 75AA139BCE56B996, moved about 11.9 m
+and departed at 4,242. All five survivors matched through frame 4,560.
+Catch-up took about 78 seconds with six instances sharing this machine.
+This run preceded the interactive host option and automatic privacy
+change on admission.
+
+Four-seat logs 684–687 used the updated launch flag and room closure.
+The host moved before the last game started. All four recorded the
+same spawn at 2,463, hash 6BD61311BE028D06, and about 11.6 m of new
+agent movement. All 98 object comparisons through 2,940 matched.
+Slot 4 left at 3,116 and the three survivors matched through 3,420.
+The first pose datagram still described the replay host at handoff.
+The send now waits for the first live tick. This final guard has
+build coverage only.

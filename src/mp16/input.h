@@ -39,6 +39,9 @@ inline SupplyPoints AvailableSupplies() {
   const auto flags = supply_flags.load();
   return {flags & ((uint64_t{1} << 40) - 1), uint8_t(flags >> 40)};
 }
+namespace jip { struct Admission; }
+void StageAdmission(const jip::Admission& admission, bool owner);
+inline std::atomic<bool> catching_up{false};
 void SetInputSession(uint32_t epoch, int seat = 0);
 bool ReadLocalPad(Pad& pad);
 bool QueueInputFrame(const Frame& frame);

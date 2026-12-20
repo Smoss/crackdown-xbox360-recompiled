@@ -6,7 +6,7 @@
 
 namespace crackdown::mp16 {
 namespace {
-constexpr uint8_t kStart = 2, kInput = 0x10, kBundle = 0x11, kRequest = 0x12, kRepair = 0x13;
+constexpr uint8_t kStart = 2, kInput = 0x10, kRequest = 0x12, kRepair = 0x13;
 constexpr uint8_t kWorldCheck = 0x14;
 constexpr uint32_t kHistory = 256;
 constexpr uint64_t kTimeout = 6000;
@@ -72,7 +72,7 @@ Bytes Start::Encode() const {
   if (!Valid()) return {};
   Bytes b = Header(kStart, epoch, seed);
   Put(b, mask, 2);
-  b.insert(b.end(), {delay, bubbles, uint8_t(pvp)});
+  b.insert(b.end(), {delay, bubbles, uint8_t(pvp | (late_join << 1))});
   b.insert(b.end(), presets.begin(), presets.end());
   static_assert(15 + kSeats * (1 + kProfileBytes) <= 1400);
   if (HasSkills()) {
@@ -85,8 +85,9 @@ Bytes Start::Encode() const {
 }
 
 std::optional<Start> Start::Decode(std::span<const uint8_t> b) {
-  if (b.size() < 14 + kSeats || b[0] != kStart || b[13] > 1) return {};
-  Start s{uint32_t(Get(b, 1, 4)), uint32_t(Get(b, 5, 4)), uint16_t(Get(b, 9, 2)), b[11], b[12], b[13] != 0};
+  if (b.size() < 14 + kSeats || b[0] != kStart || b[13] > 3) return {};
+  Start s{uint32_t(Get(b, 1, 4)), uint32_t(Get(b, 5, 4)), uint16_t(Get(b, 9, 2)), b[11], b[12], (b[13] & 1) != 0};
+  s.late_join = (b[13] & 2) != 0;
   std::copy_n(b.begin() + 14, kSeats, s.presets.begin());
   b = b.subspan(14 + kSeats);
   if (!b.empty()) {
@@ -107,10 +108,19 @@ std::optional<Start> Start::Decode(std::span<const uint8_t> b) {
   return s;
 }
 
-LockstepEngine16::LockstepEngine16(Start start, int slot, uint64_t now) : start_(start), slot_(slot) {
+LockstepEngine16::LockstepEngine16(Start start, int slot, uint64_t now, uint32_t first_tick)
+    : start_(start), slot_(slot), tick_(first_tick) {
   if (!start.Valid() || !(start.mask & Bit(slot))) throw std::invalid_argument("Invalid MP16 roster");
   last_.fill(now);
-  for (uint32_t t = 0; t < start.delay; ++t) inputs_[t].present = start.mask;
+  for (uint32_t t = 0; t < start.delay; ++t) inputs_[tick_ + t].present = start.mask;
+}
+
+bool LockstepEngine16::ScheduleJoin(int slot, uint32_t tick) {
+  if (joining_) return joining_ == slot && join_tick_ == tick;
+  if (!Bit(slot) || (mask() & Bit(slot)) || evict_[slot-1] || tick < tick_ || tick-tick_ > 256) return false;
+  joining_ = slot;
+  join_tick_ = tick;
+  return true;
 }
 
 void LockstepEngine16::Disconnect(int slot) {
@@ -191,7 +201,8 @@ bool LockstepEngine16::Receive(int from, std::span<const uint8_t> b, uint64_t no
     }
     if (from != 1 || t < tick_ || t - tick_ > start_.delay) return false;
     auto f = Frame::Decode(start_.epoch, b);
-    if (!f || !(f->mask & Bit(slot_)) || (f->mask & ~mask())) return false;
+    const auto permitted = mask() | (t >= join_tick_ ? Bit(joining_) : 0);
+    if (!f || !(f->mask & Bit(slot_)) || (f->mask & ~permitted)) return false;
     frames_.try_emplace(t, *f);
   }
   last_[from - 1] = now;
@@ -200,6 +211,14 @@ bool LockstepEngine16::Receive(int from, std::span<const uint8_t> b, uint64_t no
 
 std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64_t checksum, const Send& send) {
   if (drift_ || host_lost_) return {};
+  if (joining_ && tick_ == join_tick_) {
+    start_.mask |= Bit(joining_);
+    last_[joining_-1] = now;
+    // The new controller cannot have submitted any pre-admission inputs.
+    // Prime only its delay window. Preserve every existing seat's pads.
+    for (unsigned i = 0; i < start_.delay; ++i) inputs_[tick_+i].present |= Bit(joining_);
+    joining_ = 0;
+  }
   auto& capture = inputs_[tick_ + start_.delay];
   if (!(capture.present & Bit(slot_))) {
     capture.pads[slot_ - 1] = pad;
@@ -238,7 +257,9 @@ std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64
       Bytes b = Header(kInput, start_.epoch, tick_);
       Put(b, checksum, 8);
       for (uint32_t i = 0; i < 3; ++i) {
-        const Pad previous = i <= tick_ ? inputs_.at(tick_ + start_.delay - i).pads[slot_ - 1] : Pad{};
+        // Late seats with one tick of delay have no pre-join sample.
+        const auto it = inputs_.find(tick_ + start_.delay - i);
+        const Pad previous = i <= tick_ && it != inputs_.end() ? it->second.pads[slot_ - 1] : Pad{};
         b.insert(b.end(), previous.begin(), previous.end());
       }
       send(1, b);

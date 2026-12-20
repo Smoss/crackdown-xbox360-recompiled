@@ -43,6 +43,7 @@ char Mp16AutoRoom();
 int Mp16AutoSeats();
 bool Mp16StreetTest();
 bool Mp16GangTest();
+bool Mp16JoinTest();
 bool Mp16BossTest();
 bool Mp16SupplyTest();
 bool Mp16LeaveTest();

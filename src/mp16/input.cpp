@@ -1,4 +1,5 @@
 #include "mp16/input.h"
+#include "mp16/join.h"
 #include "mp16/ai.h"
 #include "mp16/campaign.h"
 #include "mp16/combat.h"
@@ -263,6 +264,7 @@ std::optional<Spawn> planned;
 uint32_t prepared_controller = 0;
 std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
+bool reserve_costume = false;
 std::optional<AgentSkills> loaded_skills;
 WeaponUnlocks loaded_weapons{};
 OrbProfile loaded_orbs;
@@ -431,6 +433,7 @@ void PrepareCampaign(const CampaignWorld& campaign, int slot) {
 void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs) {
   std::lock_guard lock(mutex);
   planned.reset();
+  reserve_costume = settings.late_join;
   presets = settings.presets;
   launch_skills = settings.skills;
   if (orbs) {
@@ -455,10 +458,21 @@ void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs) {
   });
 }
 
+static std::optional<jip::Admission> staged_join;
+static bool joining_owner = false;
+void StageAdmission(const jip::Admission& admission, bool owner) {
+  std::lock_guard lock(mutex);
+  staged_join = admission;
+  joining_owner = owner;
+}
+
 void SetInputSession(uint32_t next, int seat) {
   if (epoch == next && next) return;
   std::lock_guard lock(mutex);
   if (!next) {
+    staged_join.reset();
+    catching_up = false;
+    replay_ready = 0;
     launching = false;
     prepared_controller = 0;
     campaign_controller = 0;
@@ -750,9 +764,32 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto& peer = peers[spot.slot - 1];
       if (!peer || !SameLaunchArea(origin, *peer)) ready = false;
     }
-    if (ready || Mp16ReplayTest()) {
+    if (ready || Mp16ReplayTest() || catching_up) {
       preview_slot.fetch_or(members);
       placed = true;
+    }
+  }
+  // Publish the new controller on the guest timeline, even when a
+  // render pump has queued several bundles past the agreed boundary.
+  {
+    std::lock_guard lock(mutex);
+    if (staged_join && applied == staged_join->tick && !pending.empty() &&
+        pending.front().tick == staged_join->tick) {
+      const auto& a = *staged_join;
+      const int i = a.slot - 1;
+      formation[i] = ring[i] = Spawn{a.slot, a.preset, 0, 0};
+      presets[i] = a.preset;
+      launch_skills[i] = a.skills;
+      {
+        std::lock_guard guard(pickup_mutex);
+        pickups.profiles[i] = a.orbs;
+      }
+      if (joining_owner) {
+        local_slot = seat = a.slot;
+        catching_up = false;
+      }
+      preview_slot.fetch_or(Bit(a.slot));
+      staged_join.reset();
     }
   }
   // Everyone creates seats 2..N in ascending order. On a client the
@@ -781,7 +818,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto network = guest::Load32(base, kTu6Network);
     const auto level = guest::Load32(base, kTu6Level);
     const auto streaming = guest::Load32(base, kTu6Streaming);
-    const auto player = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
+    const auto player = remotes[0].session == wanted ? remotes[0].controller :
+        guest::Load32(base, kLayoutTitleUpdate6.player_controller);
     const auto character = guest::Load32(base, player + 292) - 32;
     auto& remote = remotes[request - 1];
     const auto previous = guest::Load32(base, kTu6RemoteController);
@@ -1066,7 +1104,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       local_provider = pool.At(local_slot).address;
       // Let the host finish this physics sample before consuming its
       // matching input. Never stall indefinitely on a lost datagram.
-      if (pending.empty() || (current_slot != 1 && pending.size() < 4 &&
+      // A network pump may have queued the boundary after the spawn
+      // pass above. Retry it before advancing the guest clock.
+      if (pending.empty() || (staged_join && staged_join->tick == applied) || (current_slot != 1 && pending.size() < 4 &&
                               !world.Available(applied.load()))) {
         guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
       } else {
@@ -1242,7 +1282,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "orb approach slot={} frame={} object={:08X}", s, f.tick, object);
       }
     }
-    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !supply_test && !Mp16OrbTest() &&
+    if (fixed_step && placed && f.mask == 15 && Mp16StreamingTest() && !Mp16JoinTest() && !supply_test && !Mp16OrbTest() &&
         f.tick >= 300 && f.tick <= 1200 && move_agent) {
       const int docks = Mp16DocksSlot();
       for (int s = 2; s <= 4; ++s) {
@@ -1693,6 +1733,7 @@ void crackdown::hooks::Mp16CostumePool(PPCContext& ctx, uint8_t* base, GuestFunc
   {
     std::lock_guard lock(mp16::mutex);
     count = mp16::CostumeCount(mp16::formation);
+    if (mp16::reserve_costume && count < 8) ++count;
   }
   const auto stock = ctx.r4.u32;
   ctx.r4.u64 = std::max(stock, count);
@@ -2052,7 +2093,7 @@ void crackdown::hooks::Mp16FinishCampaign(PPCContext& ctx, uint8_t* base, GuestF
 }
 
 void crackdown::hooks::Mp16RequestSave(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!mp16::retired_campaign && !Mp16ReplayTest()) return original(ctx, base);
+  if (!mp16::retired_campaign && !Mp16ReplayTest() && !mp16::catching_up) return original(ctx, base);
   // The party has gone away but TU6 can keep the campaign loaded.
   // Its second controller no longer represents the departing agent.
   // Keep the title's no-write continuation for menu actions like Quit.
