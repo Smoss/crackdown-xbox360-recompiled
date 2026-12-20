@@ -269,6 +269,10 @@ struct GuestCalls {
   GuestFunction stash_tag_weapons = nullptr;
   GuestFunction clear_tag_weapons = nullptr;
   GuestFunction restore_tag_weapons = nullptr;
+  GuestFunction make_save_stream = nullptr;
+  GuestFunction destroy_save_stream = nullptr;
+  GuestFunction open_save_record = nullptr;
+  GuestFunction close_save_record = nullptr;
 };
 
 }  // namespace crackdown::hooks

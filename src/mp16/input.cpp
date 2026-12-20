@@ -450,6 +450,9 @@ std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
 }
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
+std::optional<Start> checkpoint_start;
+std::optional<jip::Checkpoint> pending_checkpoint;
+SupplyPoints last_supplies;
 Bytes starting_supplies;
 bool new_agent = false;
 uint32_t SupplyTable(uint8_t* base, unsigned& count) {
@@ -524,6 +527,8 @@ void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs) {
   std::lock_guard lock(mutex);
   planned.reset();
   reserve_costume = settings.late_join;
+  if (slot == 1 && orbs && !catching_up && (settings.late_join || Mp16ReplayTest() || Mp16RecordTicks()))
+    checkpoint_start = settings;
   presets = settings.presets;
   launch_skills = settings.skills;
   if (orbs) {
@@ -552,6 +557,10 @@ static std::optional<jip::Admission> staged_join;
 static bool joining_owner = false;
 void StageAdmission(const jip::Admission& admission, bool owner) {
   std::lock_guard lock(mutex);
+  // History closes on the first grant. A subsequent departure can
+  // recreate the launch mask without reopening the admission window.
+  checkpoint_start.reset();
+  pending_checkpoint.reset();
   staged_join = admission;
   joining_owner = owner;
 }
@@ -560,6 +569,9 @@ void SetInputSession(uint32_t next, int seat) {
   if (epoch == next && next) return;
   std::lock_guard lock(mutex);
   if (!next) {
+    checkpoint_start.reset();
+    pending_checkpoint.reset();
+    last_supplies = {};
     staged_join.reset();
     catching_up = false;
     SetReplayReady(0);
@@ -641,6 +653,116 @@ std::optional<Pose> SamplePose(uint8_t* base, uint32_t controller = 0) {
               guest::Plausible(guest::Load32(base, character + layout.character_vehicle));
   p.applied = applied.load();
   return p;
+}
+
+// TU6 825B8E28 walks the two world maps at +4 and +16 before
+// visiting personal records. Use the same registered interfaces and
+// record framing, with an isolated writer and no storage coordinator.
+static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, CampaignWorld& campaign) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  auto get = [&](uint32_t p) { return mem.Load32(p).value_or(0); };
+  const auto save_registry = get(kTu6SaveRegistry);
+  if (!guest::Plausible(save_registry)) return false;
+  const auto& calls = *SelectedGuest().calls;
+  const auto shadow = writer + 96;
+  static_assert(kTu6WorldWriters.size() == CampaignWorld::types.size());
+  for (size_t i = 0; i < campaign.types.size(); ++i) {
+    const auto type = campaign.types[i];
+    const auto head = get(save_registry + (type == 8 ? 16 : 4));
+    if (!guest::Plausible(head)) return false;
+    auto node = get(head + 4);
+    uint32_t object = 0;
+    for (int depth = 0; depth < 8 && node != head; ++depth) {
+      if (!guest::Plausible(node) || !mem.Readable(node, 20)) return false;
+      const auto key = get(node + 12);
+      if (key == type) {
+        object = get(node + 16);
+        break;
+      }
+      node = get(node + (type < key ? 0 : 8));
+    }
+    if (!guest::Plausible(object) || get(get(object) + 4) != kTu6WorldWriters[i]) return false;
+    auto* write = rex::ppc::ResolveFunction(kTu6WorldWriters[i]);
+    if (!write) return false;
+    // The two boss writers refresh cached flags on their receiver.
+    // Preserve the live objects even if a later record fails.
+    if (type == 15 || type == 19) {
+      const unsigned size = type == 15 ? 413 : 15;
+      if (!mem.Readable(object, size)) return false;
+      std::memcpy(base + shadow, base + object, size);
+      object = shadow;
+    }
+    Call(ctx, base, calls.open_save_record, writer, type);
+    Call(ctx, base, write, object, writer);
+    if (!guest::Load8(base, writer + 84) || !guest::Plausible(get(writer + 64)) ||
+        get(writer + 72) > CampaignWorld::max_bytes) return false;
+    Call(ctx, base, calls.close_save_record, writer);
+  }
+  const auto data = get(writer + 64);
+  if (get(writer + 72) != CampaignWorld::max_bytes || !mem.Readable(data, CampaignWorld::max_bytes)) return false;
+  campaign.records.assign(base + data, base + data + CampaignWorld::max_bytes);
+  return campaign.Valid();
+}
+
+static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
+  if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
+  if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
+  const auto supplies = AvailableSupplies();
+  jip::Checkpoint cp;
+  {
+    std::lock_guard lock(mutex);
+    if (!checkpoint_start || roster.session != epoch || checkpoint_start->mask != f.mask ||
+        (f.tick != 150 && f.tick % 900 && supplies == last_supplies)) return;
+    cp.resume.settings = *checkpoint_start;
+  }
+  cp.resume.settings.pvp = f.pvp;
+  cp.resume.settings.bubbles = f.bubbles;
+  cp.resume.campaign.supplies = supplies;
+  cp.tick = f.tick;
+  cp.hash = f.checksum;
+  for (int i = 0; i < kSeats; ++i) {
+    if (!(f.mask & Bit(i+1))) continue;
+    const auto controller = roster.controllers[i];
+    if (!controller) return;
+    auto pose = SamplePose(base, controller);
+    const auto skills = SkillsOf(controller);
+    if (!pose || !pose->health || pose->driving || !skills) return;
+    cp.agents[i] = *pose;
+    cp.resume.settings.skills[i] = AgentSkills::Read(base + skills);
+  }
+  {
+    std::lock_guard guard(pickup_mutex);
+    if (pickups.session != roster.session) return;
+    cp.resume.orbs = pickups.profiles;
+  }
+  auto* runtime = REX_RUNTIME();
+  if (!runtime) return;
+  auto& heap = runtime->GetGuestHeap();
+  // Construct the real script-aware stream. Type 8 calls OnSave and
+  // registers the stream as a Lua object, even in memory-only mode.
+  const auto& calls = *SelectedGuest().calls;
+  const auto writer = heap.SystemHeapAlloc(512);
+  if (!writer) return;
+  Call(ctx, base, calls.make_save_stream, writer, 6);
+  const bool ok = SerializeWorld(ctx, base, writer, cp.resume.campaign);
+  Call(ctx, base, calls.destroy_save_stream, writer);
+  heap.SystemHeapFree(writer);
+  const auto record = ok ? cp.Encode() : Bytes{};
+  auto restored = jip::Checkpoint::Decode(record);
+  const bool valid = restored && restored->Encode() == record;
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint capture tick={} mask={} bytes={} supplies={} valid={} hash={:016X}",
+      f.tick, f.mask, cp.resume.campaign.records.size(), supplies.mask, valid, cp.hash);
+  if (!valid) return;
+  std::lock_guard lock(mutex);
+  if (epoch != roster.session || !checkpoint_start) return;
+  last_supplies = supplies;
+  pending_checkpoint = std::move(*restored);
+}
+
+std::optional<jip::Checkpoint> jip::TakeCheckpoint(uint32_t session, uint32_t through) {
+  std::lock_guard lock(mutex);
+  if (session != epoch || !pending_checkpoint || pending_checkpoint->tick > through) return {};
+  return std::exchange(pending_checkpoint, {});
 }
 
 // Explicit local four-window stress test. Select three distinct supply
@@ -1727,6 +1849,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (current_slot == 1 && fixed_step) CaptureCheckpoint(ctx, base, f, roster);
+
       {
         std::lock_guard guard(races.mutex);
         if (races.session != wanted) {

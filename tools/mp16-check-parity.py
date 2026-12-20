@@ -234,6 +234,29 @@ def check_bubbles(paths, end, quota):
               *(round(size/1048576, 2) for size in row))
 
 
+def check_checkpoints(log, through, mask, live):
+    captures = re.findall(r"checkpoint capture tick=(\d+) mask=(\d+) bytes=(\d+) supplies=(\d+) valid=(\w+) hash=([0-9A-F]{16})", log)
+    expected = [150, *range(900, through + 1, 900)]
+    seen = []
+    for tick, roster, size, supplies, valid, _ in captures:
+        frame = int(tick)
+        if frame > through:
+            if live:
+                raise ValueError(f"checkpoint after admission at frame {frame}")
+            continue
+        if (int(roster) != mask or size != "682" or not int(supplies) or valid != "true" or
+                frame % 30 or (seen and seen[-1] >= frame)):
+            raise ValueError(f"incorrect campaign checkpoint at tick {frame}")
+        seen.append(frame)
+    if not set(expected).issubset(seen):
+        raise ValueError(f"missing scheduled campaign checkpoints, found {seen}, expected {expected}")
+    if live:
+        kept = [int(t) for t in re.findall(r"checkpoint tick=(\d+) retained=true", log) if int(t) <= through]
+        if kept != seen:
+            raise ValueError(f"host retained {kept}, expected {seen}")
+    print(f"Verified campaign checkpoint captures at {seen}.")
+
+
 def check_fast_output(log, tick):
     events = re.findall(r"replay output restored tick=(\d+) skipped_draws=(\d+) muted_frames=(\d+)", log)
     if len(events) != 1 or int(events[0][0]) != tick or min(map(int, events[0][1:])) <= 0:
@@ -1323,7 +1346,10 @@ def main():
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
+    parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
+    if args.checkpoints and not (args.replay or args.late_seat):
+        parser.error("--checkpoints requires --replay or --late-seat")
     if args.fast_output and not (args.replay or args.late_seat or args.reconnect_from):
         parser.error("--fast-output requires a replay or admission test")
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
@@ -1358,6 +1384,10 @@ def main():
         expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end)
     if returning:
         expected[returning] = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
+    if args.checkpoints and args.late_seat:
+        path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
+        check_checkpoints(path.read_text(encoding="utf8", errors="replace"),
+                          expected[args.late_seat]-1, (1 << (args.late_seat-1))-1, True)
     if args.fast_output and (returning or args.late_seat):
         seat = returning or args.late_seat
         for path, run in zip(args.logs, runs):
@@ -1390,6 +1420,8 @@ def main():
             if playback[frame] != host[frame]:
                 raise ValueError(f"replay differs from the recorded host at frame {frame}")
         log = args.replay.read_text(encoding="utf8", errors="replace")
+        if args.checkpoints:
+            check_checkpoints(log, end, sum(1 << (s-1) for s in slots), False)
         if args.fast_output:
             check_fast_output(log, end + 1)
         marker = f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} elapsed="

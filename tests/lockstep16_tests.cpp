@@ -637,6 +637,15 @@ void TestReplay() {
     start.settings.skills[s-1] = TestSkills(s);
     start.orbs[s-1].Collect(s*50-1);
   }
+  jip::Checkpoint full{900, 0x123456789ABCDEF0ull, start, {}};
+  for (int i = 0; i < kSeats; ++i) full.agents[i] = Pose{float(i), 4, -3, 99, false, 900, 1.25f};
+  const auto encoded = full.Encode();
+  const auto restored = jip::Checkpoint::Decode(encoded);
+  CHECK(restored && restored->resume == start && restored->Encode() == encoded);
+  CHECK(restored && restored->agents[15] && restored->agents[15]->x == 15);
+  auto short_checkpoint = encoded;
+  if (!short_checkpoint.empty()) short_checkpoint.pop_back();
+  CHECK(!jip::Checkpoint::Decode(short_checkpoint));
   auto header = start.Encode();
   std::stringstream file;
   CHECK(WriteRecord(file, header));
@@ -761,6 +770,37 @@ void TestJoin() {
     h.World(w.Encode(733));
   }
   CHECK(h.valid);
+  jip::Checkpoint cp{30, hash, start, {}};
+  cp.resume.campaign.supplies = {1, 8};
+  for (int i = 0; i < 3; ++i) cp.agents[i] = Pose{float(i), 1, 2, 100, false, 30};
+  CHECK(cp.Valid());
+  auto packet = cp.Encode();
+  const auto copy = jip::Checkpoint::Decode(packet);
+  CHECK(copy && copy->Encode() == packet);
+  if (!packet.empty()) {
+    packet.back() = 101;
+    CHECK(!jip::Checkpoint::Decode(packet));
+    packet.back() = 100;
+    crackdown::StoreBE32(packet.data(), packet.size()-17, 0x7fc00000);
+    CHECK(!jip::Checkpoint::Decode(packet));
+  }
+  auto bad_cp = cp;
+  bad_cp.hash ^= 1;
+  CHECK(!h.Retain(bad_cp));
+  bad_cp = cp;
+  bad_cp.resume.settings.epoch++;
+  CHECK(!h.Retain(bad_cp));
+  bad_cp = cp;
+  bad_cp.agents[1]->driving = true;
+  CHECK(!h.Retain(bad_cp));
+  bad_cp = cp;
+  bad_cp.agents[0]->applied--;
+  CHECK(!h.Retain(bad_cp));
+  bad_cp = cp;
+  bad_cp.resume.campaign.records.pop_back();
+  CHECK(!h.Retain(bad_cp));
+  CHECK(!h.checkpoint && h.Retain(cp));
+  CHECK(!h.Retain(cp) && h.checkpoint && h.checkpoint->hash == hash);
   h.Respond(0, [&](auto b) { if (b.front() == jip::snapshot) CHECK(r.Receive(733,b)); });
   CHECK(r.inputs.empty() && r.samples.size() == jip::window);
   h.Respond(0, [&](auto b) { CHECK(r.Receive(733,b)); });

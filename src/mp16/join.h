@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mp16/replay.h"
+#include "mp16/presence.h"
 #include <string>
 
 namespace crackdown::mp16 {
@@ -90,12 +91,85 @@ inline Bytes Proof(uint32_t epoch, Admission a, WorldCheck check, uint64_t hash)
   return b;
 }
 
+// Captured on the simulation thread immediately before applying tick.
+// A campaign save alone cannot reproduce in-flight Havok or crowd state.
+// Keep the launch manifest until a restore passes the same world checks.
+struct Checkpoint {
+  uint32_t tick = 0;
+  uint64_t hash = 0;
+  ReplayStart resume;
+  Poses agents;
+  bool Valid() const {
+    if (!tick || tick % 30 || !resume.settings.HasSkills() ||
+        resume.campaign.records.size() != CampaignWorld::max_bytes ||
+        !resume.campaign.supplies.count || resume.Encode().empty()) return false;
+    for (int i = 0; i < kSeats; ++i) {
+      const auto& p = agents[i];
+      if (bool(resume.settings.mask & Bit(i+1)) != bool(p)) return false;
+      if (p && (!p->Valid() || p->applied != tick || !p->health || p->driving)) return false;
+    }
+    return true;
+  }
+  // Big-endian values only. The manifest already identifies the
+  // occupied seats, so positions follow in ascending slot order.
+  Bytes Encode() const {
+    if (!Valid()) return {};
+    const auto manifest = resume.Encode();
+    Bytes b(18);
+    StoreBE32(b.data(), 0, 0x43503136);  // CP16
+    StoreBE32(b.data(), 4, tick);
+    StoreBE64(b.data(), 8, hash);
+    StoreBE16(b.data(), 16, uint16_t(manifest.size()));
+    b.insert(b.end(), manifest.begin(), manifest.end());
+    for (const auto& p : agents) {
+      if (!p) continue;
+      for (float value : {p->x, p->y, p->z, p->yaw}) {
+        const auto n = b.size();
+        b.resize(n + 4);
+        StoreBE32(b.data(), n, std::bit_cast<uint32_t>(value));
+      }
+      b.push_back(p->health);
+    }
+    if (b.size() > 4096) return {};
+    return b;
+  }
+  static std::optional<Checkpoint> Decode(std::span<const uint8_t> b) {
+    if (b.size() < 18 || b.size() > 4096 || LoadBE32(b.data(), 0) != 0x43503136) return {};
+    const auto size = LoadBE16(b.data(), 16);
+    if (size > b.size()-18) return {};
+    auto manifest = ReplayStart::Decode(b.subspan(18, size));
+    if (!manifest) return {};
+    Checkpoint result{LoadBE32(b.data(), 4), LoadBE64(b.data(), 8), std::move(*manifest), {}};
+    b = b.subspan(18 + size);
+    for (int i = 0; i < kSeats; ++i) {
+      if (!(result.resume.settings.mask & Bit(i+1))) continue;
+      if (b.size() < 17) return {};
+      auto value = [&](size_t offset) { return std::bit_cast<float>(LoadBE32(b.data(), offset)); };
+      result.agents[i] = Pose{value(0), value(4), value(8), b[16], false, result.tick, value(12)};
+      b = b.subspan(17);
+    }
+    if (!b.empty() || !result.Valid()) return {};
+    return result;
+  }
+};
+std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
+
 struct History {
   Bytes manifest;
   ReplayCursor cursor;
   std::deque<Frame> pending;
   struct Pair { Bytes input, world; };
   std::vector<Pair> frames;
+  std::optional<Checkpoint> checkpoint;
+  bool Retain(Checkpoint capture) {
+    if (!valid || capture.resume.settings.epoch != cursor.epoch || capture.tick >= frames.size() ||
+        (checkpoint && capture.tick <= checkpoint->tick) || !capture.Valid()) return false;
+    const auto& pair = frames[capture.tick];
+    if (LoadBE16(pair.input.data(), 9) != capture.resume.settings.mask ||
+        LoadBE64(pair.input.data(), 13) != capture.hash || !LoadBE32(pair.world.data(), 19)) return false;
+    checkpoint = std::move(capture);
+    return true;
+  }
   bool valid = true;
   explicit History(const ReplayStart& start) : manifest(start.Encode()), cursor(start.settings) {
     valid = !manifest.empty();

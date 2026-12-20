@@ -779,6 +779,50 @@ survivors removed the controller at 1,543 and matched through 1,860.
 These are short loopback tests with different history lengths.
 The ten-minute, six-agent live recording is still outstanding.
 
+#### In-memory campaign checkpoint capture
+
+The TU6 port 7940 path is a session restart request. The listener at
+8246F570 creates it and 8246FA38 reads a RestartGame token, eight
+bytes and a 32-byte name. The apparent 7940 references in 821B6D28
+are branches to 821B7940. This path did not provide a dynamic world
+serializer.
+
+Instead, the simulation thread walks the two shared record maps
+used by 825B8E28. It calls the registered TU6 writers for types 4,
+5, 6, 15, 19 and 8 with a separate memory stream. The two boss
+writers get copies of their receivers to keep their temporary
+bookkeeping private. The type 8 script callback needs the script
+interface installed by 825B7D88. Omitting it crashed logs 973–974.
+825B7E20 releases the buffer and script references. No checkpoint
+calls the disk save coordinator.
+
+Eligible hosts sample at tick 150, every 900 ticks and on changes to
+the supply mask at the next one-second boundary. All starting agents
+must still be present, alive and on foot outside a race or Rocket Tag.
+The capture includes the 682-byte shared prefix, supply mask, current
+skills and orb profiles, launch weapon unlocks, seat positions, yaw,
+health, tick and input hash. The host round-trips the bounded encoding
+and checks the roster and input hash against a recorded world sample
+before replacing the previous capture. Use `--checkpoints` with
+`--replay` or `--late-seat` on the standard on-foot diagnostic route.
+
+Log 976 reproduced the 654–657 recording through frame 1,800 with
+valid captures at 150, 900 and 1,800. The shared prefix does not
+include all dynamic traffic, combat, random state or physics objects.
+Restoring and proving the tail against a running host is still open.
+No live join discards the launch history based on this capture.
+
+Logs 977–980 retained both scheduled pre-admission captures and
+matched through tick 2,400. The fourth player joined at 1,657 and
+left at 2,629. The three remaining games matched through 2,940.
+Recreating the original three-player roster also triggered an
+unneeded capture at 2,700. Scheduling admission now disarms the
+capture and clears any pending sample. The checker rejects further
+captures after handoff. Logs 981–984 repeated the test with captures
+retained at 150 and 900. Seat 4 joined at 1,628, moved on all four
+machines and left at 2,371. All three survivors matched through
+2,700 without taking another checkpoint.
+
 ### 2C — one late seat from launch history (experimental)
 
 In F8, host a room with one spare seat. With all seats except the final

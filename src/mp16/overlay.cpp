@@ -395,6 +395,13 @@ struct Session {
             if (mask & engine->mask() & Bit(s)) send(s, packet);
         }
       }
+      if (history && !admission && !history->frames.empty()) {
+        if (auto capture = jip::TakeCheckpoint(lobby.settings.epoch, uint32_t(history->frames.size()-1))) {
+          const auto tick = capture->tick;
+          const auto retained = history->Retain(std::move(*capture));
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint tick={} retained={}", tick, retained);
+        }
+      }
       // Until the guest consumes the first live frame its local pose
       // still describes the host character used during catch-up.
       const bool switching = admission && admission->slot == slot && AppliedTicks() <= admission->tick;

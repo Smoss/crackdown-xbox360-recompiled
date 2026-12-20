@@ -420,6 +420,9 @@ fn,MP16 unlock supply point,,823D16A0,,7D8802A6,,108,TU6 shared supply point ban
 fn,MP16 load host world,,823C97D0,,7D8802A6,,968,TU6 campaign controller creation and two member reader passes
 fn,MP16 read prior guest campaign,,825B7438,,7D8802A6,,220,TU6 reader during guest save
 fn,MP16 preserve guest campaign,,825B7F90,,7D8802A6,,180,TU6 begin record before end marker
+call,MP16 make_save_stream,,825B7D88,,7D8802A6,,152,TU6 memory save writer constructor installs the script interface
+call,MP16 destroy_save_stream,,825B7E20,,7D8802A6,,364,TU6 release buffer and script references without deleting the receiver
+call,MP16 close_save_record,,825B8048,,80C30050,,152,TU6 finalize record length and XOR after the registered save writer
 call,MP16 write_campaign_bytes,,825B8130,,7D8802A6,,252,TU6 bounded byte writer
 fn,MP16 save agent skills,,825679B8,,7D8802A6,,84,TU6 skill chunk writer from controller+2724
 call,MP16 set_streaming,,82145E88,,7D8802A6,,440,TU6 controller lifecycle

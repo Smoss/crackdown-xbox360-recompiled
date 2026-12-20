@@ -162,6 +162,9 @@ inline constexpr uint32_t kTu6Orbs = 0x82E7B3D4;
 inline constexpr uint32_t kTu6ProfileManager = 0x82E79AD8;
 inline constexpr uint32_t kTu6WeaponProfileType = 0x83090ACC;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
+inline constexpr uint32_t kTu6SaveRegistry = kTu6EventManager;
+inline constexpr std::array<uint32_t, 6> kTu6WorldWriters{
+    0x826CC6C8, 0x82414DC0, 0x825D1AD8, 0x826E66D0, 0x82688468, 0x822176B8};
 inline constexpr uint32_t kTu6Armory = 0x835FB7EC;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6DistrictOwnerReturn = 0x82577144;
