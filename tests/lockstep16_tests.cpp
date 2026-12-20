@@ -30,6 +30,19 @@ void TestAgentDistances() {
   CHECK(DistrictSeat(15, 62) == 4);
   CHECK(DistrictSeat(15, 93) == 2);
   CHECK(DistrictSeat(Bit(1) | Bit(16), 310) == 16);
+  CombatRoster roster;
+  for (int i = 0; i < kSeats; ++i) roster.controllers[i] = 100 + i;
+  roster.leaders = Bit(1) | Bit(3) | Bit(16);
+  for (uint32_t i = 0; i < kSeats; ++i)
+    CHECK(IndexedController(roster, i, false, 31) == 100 + i);
+  CHECK(IndexedController(roster, kSeats, false, 0) == 0);
+  CHECK(IndexedController(roster, UINT32_MAX, false, 0) == 0);
+  CHECK(IndexedController(roster, 0, true, 31) == 100);
+  CHECK(IndexedController(roster, 1, true, 0) == 102);
+  CHECK(IndexedController(roster, 1, true, 31) == 115);
+  roster.controllers[1] = 0;
+  CHECK(IndexedController(roster, 1, false, 31) == 0);
+  CHECK(IndexedController(roster, 1, true, 31) == 115);
   AgentDistances scene;
   CHECK(scene.Nearest({}).slot == 0);
   scene.agents[0] = {-300, 0, 0, 100};

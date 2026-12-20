@@ -188,3 +188,43 @@ including all 12 directed paths, 12 vehicle arrivals, the water
 entry at 685–697, four linked NPC hits, explosive damage and the
 respawn at frame 781. The nearest-controller probes excluded slot 2
 at 720, 750 and 780 and included it again at 810.
+
+## 2A · Controller lookup and live population
+
+The TU6 controller getter at 82215298 now resolves zero-based indices
+from the MP16 roster during fixed steps with external agents. Only the
+district caller returning to 82577144 interprets index 1 as the rotating
+remote region. The other callers use stable player indices. The
+`--indexed` check compares all 16 indices, two out-of-range lookups and
+the district owner on every peer every 30 frames.
+
+The street test walks the same controller list as 8236BD5C and counts
+living non-player characters within 120 m with reciprocal body links.
+`--population` checks every sample from frame 330 through 660, before
+the control agent dies. A complete list traversal and matching positive
+counts are required on all four peers. This measures proximity only.
+
+Logs 401–404 passed 60 seconds of checksums, all 12 physical paths,
+indexed lookups, 12 vehicle arrivals, water entry and respawn at 781.
+All games counted 11 to 17 nearby NPCs in the sample window. A temporary
+probe of the lock and candidate fields still read zero at 690, between
+linked NPC hits at 682, 688 and 692. Those fields were removed from the
+probe. This run used the earlier log label `city targets`.
+
+Logs 405–408 passed the same checksum, path and lookup checks with
+slot 3 at the docks. All four games agreed on 9 to 11 nearby NPCs
+and eight vehicle arrivals. Slot 3 took no damage.
+
+Logs 409–412 passed the same checks for slot 4 with 9 to 11 nearby
+NPCs and seven vehicle arrivals. Slot 4 also took no damage. Neither
+run establishes hostile target selection.
+
+### Gang retaliation audit
+
+At 82554A98 the controller in r25 supplies its bank at +8044 to
+8240D520. Both calls to 82215298 in that function check the selected
+controller byte at +7504. The caller still has the actual controller
+before the bank lookup. The bank also indexes two floats at gang
+offsets 84 and 88, immediately followed by active flags at 92 and 93.
+8240D800 updates those banks and 82410F20 posts event 130. Passing
+a higher player index directly would overwrite the flags.

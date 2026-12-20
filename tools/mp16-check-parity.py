@@ -458,6 +458,55 @@ def check_regions(paths, end, street, docks):
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
 
 
+def check_population(paths, docks):
+    # Compare the period after streaming starts and before the control
+    # agent dies. A nearby pedestrian may have no interest in the agent.
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        samples = []
+        for row in re.findall(
+                r"city population frame=(\d+) slot=(\d+) complete=(\w+) nearby=(\d+)", log):
+            frame, slot, nearby = map(int, (row[0], row[1], row[3]))
+            if 330 <= frame <= 660:
+                if slot != docks or row[2] != "true" or not 0 < nearby <= 512:
+                    raise ValueError(f"{path}: invalid docks population at {frame}: {row}")
+                samples.append((frame, nearby))
+        if [s[0] for s in samples] != list(range(330, 661, 30)):
+            raise ValueError(f"{path}: incomplete docks population samples")
+        if reference is not None and samples != reference:
+            raise ValueError(f"{path}: docks population differs across games")
+        reference = samples
+    counts = [n for _, n in reference]
+    print(f"All games matched {min(counts)} to {max(counts)} nearby NPCs around slot {docks}.")
+
+
+def check_indexed(paths, end):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        samples = []
+        for row in re.findall(
+                r"indexed probe frame=(\d+) occupied=(\d+) matched=(\d+) bounded=(\w+) "
+                r"owner=(\d+) leaders=(\d+) tick=(\d+)", log):
+            frame, occupied, matched, owner, leaders, tick = map(int, (*row[:3], *row[4:]))
+            if not 30 <= frame <= end:
+                continue
+            if occupied != 15 or matched != 65535 or row[3] != "true":
+                raise ValueError(f"{path}: indexed controller lookup failed at {frame}: {row}")
+            regions = [s for s in (2, 3, 4) if leaders & (1 << (s - 1))]
+            expected = regions[(tick // 31) % len(regions)] if regions else 2
+            if owner != expected or not 0 < leaders <= 15 or abs(frame - tick) > 1:
+                raise ValueError(f"{path}: unexpected district owner at {frame}: {row}")
+            samples.append((frame, owner, leaders, tick))
+        if [s[0] for s in samples] != list(range(30, end + 1, 30)):
+            raise ValueError(f"{path}: incomplete indexed controller probes")
+        if reference is not None and samples != reference:
+            raise ValueError(f"{path}: indexed controller timelines differ")
+        reference = samples
+    print("All games resolved occupied and empty controller slots and matched district owners.")
+
+
 def check_ai(paths, end, street, docks):
     reference = None
     down = 15 ^ (1 << (docks - 1))
@@ -512,6 +561,8 @@ def main():
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
     parser.add_argument("--water-entry", action="store_true", help="check the docks vehicle across sea level")
     parser.add_argument("--ai-probes", action="store_true", help="verify bound AI queries on the four-agent route")
+    parser.add_argument("--indexed", action="store_true", help="verify all controller indices and district owners")
+    parser.add_argument("--population", action="store_true", help="compare live NPC counts at the docks")
     parser.add_argument("--regions", action="store_true", help="compare live city distance checks and region selection")
     parser.add_argument("--districts", action="store_true", help="verify all three district passes on the split route")
     parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
@@ -571,6 +622,14 @@ def main():
         check_water_entry(args.logs)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
+    if args.population:
+        if not (args.street_level or args.streaming):
+            parser.error("population checks require --street-level or --streaming")
+        check_population(args.logs, args.docks_slot)
+    if args.indexed:
+        if not (args.street_level or args.streaming):
+            parser.error("indexed checks require --street-level or --streaming")
+        check_indexed(args.logs, end)
     if args.ai_probes:
         if not (args.street_level or args.streaming):
             parser.error("AI probes require --street-level or --streaming")

@@ -76,6 +76,39 @@ uint32_t Call(PPCContext& ctx, uint8_t* base, hooks::GuestFunction fn,
   return call.r3.u32;
 }
 
+// Sample the same list as the city loop, independently of the synthetic
+// nearest-player and recycling queries. Proximity alone is not a target.
+void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t frame) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto manager = mem.Load32(kTu6CityCharacters).value_or(0);
+  if (!guest::Plausible(manager)) return;
+  const auto head = manager + 276;
+  auto node = mem.Load32(head + 4).value_or(0);
+  const auto slot = Mp16DocksSlot();
+  const auto agent = roster.characters[slot - 1];
+  if (!agent || !mem.Readable(agent, 332)) return;
+  unsigned nearby = 0, visited = 0;
+  while (node != head && guest::Plausible(node) && visited < 512 && mem.Readable(node, 16)) {
+    ++visited;
+    const auto controller = guest::Load32(base, node + 12);
+    node = guest::Load32(base, node + 4);
+    if (!guest::Plausible(controller) || roster.Slot(controller)) continue;
+    const auto link = mem.Load32(controller + 292).value_or(0);
+    if (!guest::Plausible(link)) continue;
+    const auto body = link - 32;
+    if (!mem.Readable(body, 3188) || guest::Load32(base, body + 3184) != controller ||
+        !(guest::LoadFloat(base, body + 400) > 0)) continue;
+    float distance = 0;
+    for (uint32_t offset : {320u, 324u, 328u}) {
+      const float d = guest::LoadFloat(base, body + offset) - guest::LoadFloat(base, agent + offset);
+      distance += d * d;
+    }
+    if (distance < 120.f * 120.f) ++nearby;
+  }
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "city population frame={} slot={} complete={} nearby={}",
+      frame, slot, node == head, nearby);
+}
+
 // Two test controllers with independent inline character positions. The
 // fixture never enters TU6's lists and cannot despawn an actual pedestrian.
 constexpr uint32_t kProbeBytes = 64 + 2 * 3200;
@@ -83,7 +116,24 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
              uint32_t list, uint32_t frame) {
   const auto& calls = *SelectedGuest().calls;
   if (!calls.nearest_agent || !calls.crowd_candidate || !roster.HasExternalTracker()) return;
+  if (Mp16StreetTest()) ObserveCityPopulation(base, roster, frame);
   probing_ai = true;
+  if (calls.indexed_agent) {
+    uint16_t occupied = 0, indexed = 0;
+    auto lookup = ctx;
+    lookup.lr = 0;
+    for (int i = 0; i < kSeats; ++i) {
+      const auto actual = Call(lookup, base, calls.indexed_agent, i);
+      if (roster.controllers[i]) occupied |= Bit(i + 1);
+      if (actual == roster.controllers[i]) indexed |= Bit(i + 1);
+    }
+    const bool bounded = !Call(lookup, base, calls.indexed_agent, kSeats) &&
+                         !Call(lookup, base, calls.indexed_agent, UINT32_MAX);
+    lookup.lr = kTu6DistrictOwnerReturn;
+    const int owner = roster.Slot(Call(lookup, base, calls.indexed_agent, 1));
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "indexed probe frame={} occupied={} matched={} bounded={} owner={} leaders={} tick={}",
+        frame, occupied, indexed, bounded, owner, roster.leaders, AppliedTicks());
+  }
   uint16_t alive = 0, matched = 0;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   for (int i = 0; i < kSeats; ++i) {

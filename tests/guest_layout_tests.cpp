@@ -182,9 +182,11 @@ void TestRecordMatchesTheLayout() {
       {"mp16_fade_radius", crackdown::kTu6FadeRadius},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
+      {"mp16_district_owner_return", crackdown::kTu6DistrictOwnerReturn},
+      {"mp16_city_characters", crackdown::kTu6CityCharacters},
       {"mp16_remote", crackdown::kTu6RemoteController}};
   for (const Row& row : LoadMap()) {
-    if (row.kind == "data" && tu6_data.contains(row.name)) {
+    if ((row.kind == "data" || row.kind == "return") && tu6_data.contains(row.name)) {
       CHECK(row.tu0.empty() && Hex(row.tu6) == tu6_data.at(row.name));
       tu6_data.erase(row.name);
       continue;

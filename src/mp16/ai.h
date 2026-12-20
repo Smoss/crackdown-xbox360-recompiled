@@ -36,6 +36,18 @@ inline int DistrictSeat(uint16_t leaders, uint32_t tick) {
   return std::countr_zero(leaders) + 1;
 }
 
+// The controller lookup takes a zero-based player index. Only the district
+// rules caller uses the second bank to represent the current remote region.
+inline uint32_t IndexedController(const CombatRoster& roster, uint32_t index,
+                                  bool district, uint32_t tick) {
+  if (index >= kSeats) return 0;
+  if (district && index == 1) {
+    const int seat = DistrictSeat(roster.leaders, tick);
+    if (seat) index = seat - 1;
+  }
+  return roster.controllers[index];
+}
+
 // TU6 8221EF28 broadcasts a byte to occupied controllers before updating
 // the vehicles themselves. On-foot controllers keep their existing byte.
 template<class Load, class Store>
