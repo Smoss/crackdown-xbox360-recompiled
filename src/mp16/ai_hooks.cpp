@@ -1,16 +1,83 @@
 #include "mp16/ai.h"
 #include "mp16/combat.h"
+#include "mp16/gangs.h"
 #include "mp16/input.h"
 #include "guest_checked_memory.h"
 #include "guest_hooks.h"
+#include "guest_image.h"
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "online_runtime.h"
+#include "online_log.h"
 #include <rex/ppc/recompiled_code.h>
 
 namespace crackdown::hooks {
 namespace {
 using namespace mp16;
+
+std::recursive_mutex gang_mutex;
+GangTable gang_table;
+std::atomic<uint32_t> gang_session{0};
+thread_local bool changing_gang = false;
+thread_local uint32_t district_actor = 0;
+
+// Once the remote bank represents multiple agents, keep the table until
+// session teardown. Otherwise the last extra player's rating would become
+// slot 2's rating when the roster shrinks back to the embedded trackers.
+bool UsesGangTable(const CombatRoster& roster) {
+  return roster.session && (roster.HasExternalTracker() || gang_session == roster.session);
+}
+
+bool SyncGangs(uint8_t* base, const CombatRoster& roster) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto manager = mem.Load32(kTu6GangManager).value_or(0);
+  if (!guest::Plausible(manager) || !mem.Readable(manager, 192)) return false;
+  const auto bytes = guest::Load32(base, manager + 128) - (manager + 144);
+  std::array<uint32_t, GangTable::capacity> list{};
+  if (!bytes || bytes % 4 || bytes > sizeof(list)) return false;
+  for (size_t i = 0; i < bytes / 4; ++i) {
+    list[i] = guest::Load32(base, manager + 144 + 4 * i);
+    if (!guest::Plausible(list[i]) || !mem.Writable(list[i], 12210)) return false;
+  }
+  gang_table.Sync(roster, base, list, bytes / 4);
+  gang_session = roster.session;
+  return true;
+}
+
+// Opt-in loopback diagnostic after the ordinary 60-second route. Invoke
+// the bound TU6 event instead of assigning a rating or an active flag.
+void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster) {
+  const auto tick = AppliedTicks();
+  const auto report = SelectedGuest().calls->gang_event;
+  if (!report || gang_table.count < 7 || tick < 1830 || tick > 2100 || tick % 30) return;
+  for (int seat = 2; seat <= 4; ++seat) {
+    const auto controller = roster.controllers[seat - 1];
+    if (!controller || !guest::CheckedMemory::ForGuestThread().Readable(controller, 8048)) return;
+    const auto bank = guest::Load32(base, controller + 8044);
+    if (bank != 1) return;
+    const int gang = seat + 2;
+    auto& g = gang_table.gangs[gang];
+    const auto limit = guest::Load32(base, g.address + 56);
+    if (!limit || limit > 100) continue;
+    if (tick == 1830) {
+      for (unsigned n = 0; n < limit; ++n) {
+        auto call = ctx;
+        call.lr = kTu6EnforcerEventReturn;
+        call.r25.u64 = controller;
+        call.r4.u64 = gang;
+        call.r5.u64 = 0;
+        call.r6.u64 = bank;
+        call.r7.u64 = 0;
+        report(call, base);
+      }
+    }
+    const auto& a = g.agents[seat - 1];
+    static LogBudget budgets[3];
+    WriteOnlineLog(budgets[seat - 2], "[MP16]",
+        std::format("gang probe frame={} gang={} seat={} limit={} rating={} elapsed={} active={} owner={}",
+            tick, gang, seat, limit, a.rating, a.elapsed, a.active, g.Remote() + 1), OnlineLogKind::kDetail);
+  }
+}
 
 Pose Point(uint8_t* base, uint32_t p) {
   return {guest::LoadFloat(base, p), guest::LoadFloat(base, p+4), guest::LoadFloat(base, p+8)};
@@ -75,14 +142,136 @@ void Mp16CityVehicleState(PPCContext& ctx, uint8_t* base, GuestFunction original
 void Mp16GangEvent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   mp16::GangEvent event(ctx.lr, ctx.r5.u32, ctx.r6.u32, ctx.r25.u32);
+  if (changing_gang || ctx.lr != kTu6EnforcerEventReturn || ctx.r5.u32 != 0)
+    return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  const int seat = roster.Slot(ctx.r25.u32);
+  if (!UsesGangTable(roster) || !seat || roster.controllers[seat - 1] != ctx.r25.u32 ||
+      ctx.r6.u32 != unsigned(seat != 1)) return original(ctx, base);
+  std::lock_guard lock(gang_mutex);
+  if (!SyncGangs(base, roster)) return original(ctx, base);
+  std::array<uint8_t, GangTable::capacity> flags{};
+  for (size_t i = 0; i < gang_table.count; ++i) {
+    auto& g = gang_table.gangs[i];
+    flags[i] = base[g.address + 92 + ctx.r6.u32];
+    g.Begin(base + g.address, seat - 1);
+  }
+  changing_gang = true;
   original(ctx, base);
+  changing_gang = false;
+  for (size_t i = 0; i < gang_table.count; ++i) {
+    auto& g = gang_table.gangs[i];
+    g.End(base + g.address, seat - 1, flags[i]);
+  }
+}
+
+void Mp16GangRating(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step || changing_gang || ctx.r5.u32 > 1) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!UsesGangTable(roster)) return original(ctx, base);
+  std::lock_guard lock(gang_mutex);
+  if (!SyncGangs(base, roster)) return original(ctx, base);
+  const auto address = ctx.r3.u32;
+  const int bank = ctx.r5.u32;
+  const int seat = ctx.lr == kTu6GangResetReturn ? roster.Slot(ctx.r30.u32) : 0;
+  original(ctx, base);
+  for (size_t i = 0; i < gang_table.count; ++i) {
+    auto& g = gang_table.gangs[i];
+    if (g.address != address) continue;
+    const float value = guest::LoadFloat(base, address + 84 + bank * 4);
+    // One controller being reset must not erase other agents' ratings.
+    // Campaign-wide gang changes still apply to everyone in that bank.
+    for (int s = 0; s < kSeats; ++s) {
+      if (!roster.controllers[s] || (s != 0) != bool(bank) || (seat && seat != s + 1)) continue;
+      g.agents[s].rating = value;
+      if (value == 0) g.agents[s] = {};
+    }
+    g.Publish(base + address);
+    break;
+  }
+}
+
+void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!UsesGangTable(roster)) return original(ctx, base);
+  const auto transition = SelectedGuest().calls->gang_transition;
+  const auto timer = ctx.r3.u32;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  std::lock_guard lock(gang_mutex);
+  if (!transition || !guest::Plausible(timer) || !mem.Writable(timer, 16) ||
+      !SyncGangs(base, roster)) return original(ctx, base);
+  const auto now = guest::Load32(base, kTu6GangClock);
+  const int32_t elapsed = int32_t(now - guest::Load32(base, timer + 12));
+  guest::Store32(base, timer + 12, now);
+  if (Mp16GangTest() && elapsed > 0) ProbeGangEvents(ctx, base, roster);
+  if (Mp16StreamingTest() && AppliedTicks() % 30 == 0 && elapsed > 0)
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "gang decay frame={} gangs={} elapsed={}",
+        AppliedTicks(), gang_table.count, elapsed);
+  gang_table.Advance(base, elapsed > 0 ? elapsed : 0,
+      [&](uint32_t gang, int bank, bool active, int owner) {
+        auto call = ctx;
+        call.r3.u64 = gang;
+        call.r4.u64 = bank;
+        call.r5.u64 = active;
+        transition(call, base);
+        if (Mp16StreamingTest())
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "gang change frame={} gang={} bank={} owner={} active={}",
+              AppliedTicks(), guest::Load32(base, gang + 104), bank, owner, active);
+      });
+  const auto scene = Positions(mem, base, roster);
+  const int remote = DistrictSeat(roster.leaders, AppliedTicks());
+  std::array<int, kSeats> regions{};
+  for (int i = 0; i < kSeats; ++i)
+    if (scene.agents[i].health) regions[i] = scene.Nearest(scene.agents[i], scene.leaders).slot;
+  for (size_t i = 0; i < gang_table.count; ++i) {
+    auto& g = gang_table.gangs[i];
+    g.Route(base + g.address, regions, remote);
+    if (Mp16GangTest() && elapsed > 0 && AppliedTicks() % 30 == 0 && (g.owners[0] || g.owners[1])) {
+      static LogBudget budgets[GangTable::capacity];
+      WriteOnlineLog(budgets[i], "[MP16]",
+          std::format("gang district frame={} gang={} home={} remote={} tracker={}",
+              AppliedTicks(), i, g.owners[0], g.owners[1], remote), OnlineLogKind::kDetail);
+    }
+  }
+}
+
+void Mp16DistrictSkill(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step || ctx.r4.u32 > 1) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!UsesGangTable(roster)) return original(ctx, base);
+  const auto previous = district_actor;
+  district_actor = 0;
+  {
+    std::lock_guard lock(gang_mutex);
+    if (gang_table.session == roster.session) {
+      for (size_t i = 0; i < gang_table.count; ++i) {
+        const auto& g = gang_table.gangs[i];
+        if (ctx.r3.u32 != g.address) continue;
+        const int seat = g.owners[ctx.r4.u32];
+        if (!seat || !roster.controllers[seat - 1] ||
+            roster.controllers[seat - 1] != gang_table.controllers[seat - 1]) {
+          ctx.r3.u64 = 0;
+          district_actor = previous;
+          return;
+        }
+        district_actor = roster.controllers[seat - 1];
+        break;
+      }
+    }
+  }
+  original(ctx, base);
+  district_actor = previous;
 }
 
 void Mp16IndexedAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();
-  if (!roster.HasExternalTracker()) return original(ctx, base);
-  const auto actor = mp16::GangEvent::Controller(roster, ctx.lr, ctx.r3.u32);
+  if (!roster.HasExternalTracker() &&
+      (!UsesGangTable(roster) || !(district_actor || ctx.lr == kTu6EnforcerActorReturn ||
+                                  ctx.lr == kTu6EnforcerAllyReturn))) return original(ctx, base);
+  const auto actor = ctx.lr == kTu6DistrictOwnerReturn ? district_actor :
+      mp16::GangEvent::Controller(roster, ctx.lr, ctx.r3.u32);
   const auto controller = actor ? actor : mp16::IndexedController(roster, ctx.r3.u32,
       ctx.lr == kTu6DistrictOwnerReturn, mp16::AppliedTicks());
   ctx.r3.u64 = controller;
@@ -188,6 +377,11 @@ void SupplyRegion(unsigned site, PPCVRegister& point, PPCVRegister& a, PPCVRegis
 // Sample once per applied frame. The guest loops can visit hundreds of
 // objects, including on worker threads without direct guest memory access.
 void PublishRegions(uint8_t* base, const CombatRoster& roster) {
+  if (!base) {
+    std::lock_guard lock(hooks::gang_mutex);
+    hooks::gang_table = {};
+    hooks::gang_session = 0;
+  }
   AgentDistances snapshot;
   if (base && roster.leaders && roster.HasExternalTracker())
     snapshot = hooks::Positions(guest::CheckedMemory::ForGuestThread(), base, roster);

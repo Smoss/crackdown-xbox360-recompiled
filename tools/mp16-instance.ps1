@@ -13,6 +13,7 @@ param(
     [switch]$RelayOnly,
     [switch]$StreamingTest,
     [switch]$StreetLevel,
+    [switch]$GangTest,
     [ValidateRange(2,4)][int]$DocksSlot = 2,
     [switch]$TunnelTest,
     [switch]$DriverTest,
@@ -21,6 +22,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($DocksSlot -ne 2 -and -not $StreetLevel) { throw 'DocksSlot requires StreetLevel.' }
+if ($GangTest -and (-not $StreetLevel -or -not $AutoRoom)) { throw 'GangTest requires StreetLevel and AutoRoom.' }
 if (($DriverTest -and ($StreetLevel -or $TunnelTest)) -or ($StreetLevel -and $TunnelTest)) {
     throw 'Choose only one scripted route.'
 }
@@ -103,6 +105,7 @@ $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest 
 $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
+$start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
 $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
 $start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"

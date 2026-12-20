@@ -344,6 +344,13 @@ fn,MP16 nearest agent,,82567A18,,7D8802A6,,292,TU6 nearest controller by squared
 fn,MP16 indexed agent,,82215298,,2B030001,,76,TU6 zero-based controller lookup via network members
 return,mp16_district_owner_return,,82577144,,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number
 fn,MP16 gang event,,8240D520,,7D8802A6,,736,TU6 enforcer event bank in r6
+fn,MP16 gang decay,,8240D800,,7D8802A6,,580,TU6 gang rating and timer update
+fn,MP16 district skill,,82577108,,7D8802A6,,404,TU6 average skill of agent under gang alert
+fn,MP16 gang rating,,824110E0,,81430038,,100,TU6 clamp and store rating for bank r5
+call,MP16 gang transition,,82410F20,,7D8802A6,,440,TU6 enforcer event 130
+data,mp16_gang_manager,,82E79C54,,,,,TU6 pointer vector at gang manager+128
+data,mp16_gang_clock,,83095FAC,,,,,TU6 millisecond clock sampled in 8240D800
+return,mp16_gang_reset_return,,82554658,,3929FFFF,,,TU6 controller r30 clears its gang ratings
 return,mp16_enforcer_event_return,,82554A9C,,7F23CB78,,,TU6 controller r25 reports event type zero
 return,mp16_enforcer_actor_return,,8240D5AC,,2B030000,,,TU6 enforcer initial controller check
 return,mp16_enforcer_ally_return,,8240D64C,,2B030000,,,TU6 enforcer second controller check

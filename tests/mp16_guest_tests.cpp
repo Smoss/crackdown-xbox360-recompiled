@@ -8,6 +8,7 @@
 #include "guest/guest_world.h"
 #include "mp16/players.h"
 #include "mp16/ai.h"
+#include "mp16/gangs.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -115,6 +116,116 @@ static void TestGangEvent(uint8_t* base) {
   StoreBE32(base + kGangs, 0, 0);
 }
 
+REX_EXTERN(gang_transition) {
+  // Keep the guest's local flag write, excluding event allocation and HUD.
+  CHECK(ctx.r4.u32 == 0);
+  base[ctx.r3.u32 + 92] = ctx.r5.u8;
+}
+
+static void TestGangDecay(uint8_t* base) {
+  constexpr uint32_t manager = kHeap + 0x780000, timer = manager + 512;
+  constexpr uint32_t address = manager + 4096;
+  auto* gang = base + address;
+  StoreBE32(base + kGangs, 0, manager);
+  StoreBE32(base + manager, 128, manager + 148);
+  StoreBE32(base + manager, 144, address);
+  StoreBE32(base + 0x82072330, 0, std::bit_cast<uint32_t>(30.f));
+  StoreBE32(gang, 56, 2);
+  StoreBE32(gang, 64, 1);
+  StoreBE32(gang, 68, 1);
+  StoreBE32(gang, 72, 2);
+  for (float initial : {1.f, 2.f}) {
+    GangThreat agent{initial};
+    StoreBE32(gang, 84, std::bit_cast<uint32_t>(initial));
+    StoreBE32(gang, 60, 0);
+    StoreBE32(base + timer, 12, 0);
+    for (uint32_t pass = 0; pass < 360; ++pass) {
+      const auto now = (pass / 2 + 1) * 1000 / 30;
+      const auto delta = now - LoadBE32(base + timer, 12);
+      StoreBE32(base + kTu6GangClock, 0, now);
+      gang[80] = pass >= 10 && pass < 20;
+      auto ctx = Registers(timer);
+      gang_decay(ctx, base);
+      agent.Advance(gang, delta);
+      CHECK(LoadBE32(gang, 60) == agent.elapsed);
+      CHECK(LoadBE32(gang, 84) == std::bit_cast<uint32_t>(agent.rating));
+      CHECK(bool(gang[92]) == agent.active);
+    }
+    CHECK(!agent.active && agent.rating == 0);
+  }
+
+  // Three agents provoke the same gang. Reaching the threshold and
+  // restarting the delay on one agent must not affect either neighbor.
+  CombatRoster roster;
+  roster.session = 42;
+  for (int i = 0; i < kSeats; ++i) roster.controllers[i] = 100 + i;
+  GangTable table;
+  const std::array<uint32_t, GangTable::capacity> list{address};
+  StoreBE32(gang, 60, 0);
+  table.Sync(roster, base, list, 1);
+  auto& g = table.gangs[0];
+  auto provoke = [&](int seat) {
+    const uint8_t old = gang[93];
+    g.Begin(gang, seat - 1);
+    auto ctx = Registers(address, 0, 1);
+    ctx.f1.f64 = std::bit_cast<float>(LoadBE32(gang, 88)) + 1.f;
+    set_rating(ctx, base);
+    StoreBE32(gang, 60, 0);
+    g.End(gang, seat - 1, old);
+  };
+  unsigned transitions = 0;
+  auto advance = [&](uint32_t delta) {
+    table.Advance(base, delta, [&](uint32_t p, int bank, bool active, int owner) {
+      CHECK(p == address && bank == 1);
+      CHECK(active == (transitions == 0));
+      CHECK(owner == (active ? 16 : 0));
+      ++transitions;
+    });
+  };
+  provoke(2);
+  advance(1000);
+  provoke(16);
+  provoke(16);
+  advance(1);
+  CHECK(g.agents[1].rating < 1 && g.agents[15].rating == 2);
+  CHECK(g.Remote() == 15 && transitions == 1);
+  provoke(3);
+  provoke(3);
+  advance(0);
+  CHECK(g.Remote() == 2 && transitions == 1);
+  std::array<int, kSeats> regions{};
+  regions[2] = 3;
+  regions[15] = 4;
+  gang[12209] = 0xa0;
+  g.Route(gang, regions, 2);
+  CHECK(gang[12209] == 0xa0);
+  g.Route(gang, regions, 4);
+  CHECK(gang[12209] == 0xa2 && g.owners[1] == 16);
+  regions[2] = 1;
+  g.Route(gang, regions, 4);
+  CHECK(gang[12209] == 0xa3 && g.owners[0] == 3 && g.owners[1] == 16);
+  regions[15] = 1;
+  g.Route(gang, regions, 0);
+  CHECK(gang[12209] == 0xa1 && g.owners[0] == 3 && !g.owners[1]);
+  roster.controllers[2] = 0;
+  table.Sync(roster, base, list, 1);
+  advance(0);
+  CHECK(g.Remote() == 15 && transitions == 1);
+  for (int step = 0; step < 180; ++step) advance(34);
+  CHECK(g.Remote() == 0 && transitions == 2 && gang[93] == 0);
+  CHECK(LoadBE32(gang, 88) == 0 && LoadBE32(gang, 84) == 0);
+  provoke(2);
+  provoke(16);
+  provoke(16);
+  CHECK(LoadBE32(gang, 88) == std::bit_cast<uint32_t>(2.f));
+  for (int s = 2; s < kSeats; ++s) roster.controllers[s] = 0;
+  table.Sync(roster, base, list, 1);
+  advance(0);
+  CHECK(g.Remote() == 1 && LoadBE32(gang, 88) == std::bit_cast<uint32_t>(1.f));
+  CHECK(!gang[93] && transitions == 2);
+  StoreBE32(base + kGangs, 0, 0);
+}
+
 static void TestGrid(uint8_t* base) {
   constexpr uint32_t grid = kHeap + 0x600000, manager = grid + 0x11000;
   StoreBE32(base + kStreamingManager, 0, manager);
@@ -183,6 +294,7 @@ int main() {
   if (!base) return 1;
   TestGrid(base);
   TestGangEvent(base);
+  TestGangDecay(base);
   StoreBE32(base + kActionCount, 0, 80);
   // Compare the external tracker curve with the actual TU6 routine.
   // The synthetic guest heap doesn't include the image constants.

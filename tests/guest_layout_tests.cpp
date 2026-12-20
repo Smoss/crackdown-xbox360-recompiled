@@ -186,6 +186,9 @@ void TestRecordMatchesTheLayout() {
       {"mp16_enforcer_event_return", crackdown::kTu6EnforcerEventReturn},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn},
+      {"mp16_gang_manager", crackdown::kTu6GangManager},
+      {"mp16_gang_clock", crackdown::kTu6GangClock},
+      {"mp16_gang_reset_return", crackdown::kTu6GangResetReturn},
       {"mp16_city_characters", crackdown::kTu6CityCharacters},
       {"mp16_remote", crackdown::kTu6RemoteController}};
   for (const Row& row : LoadMap()) {

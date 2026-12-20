@@ -250,3 +250,64 @@ the gang hook enabled. All four games matched through 1800, including
 all 12 directed paths, 11 to 17 NPCs, 12 vehicle arrivals, four NPC
 hits, water entry, explosive damage and respawn at 781. This route
 does not establish that a player triggered a gang event.
+
+### Per-agent gang ratings
+
+TU6 8240D800 iterates the gang vector twice, once per bank. Each bank
+uses the same gang+60 elapsed time, and the second consumes zero
+additional milliseconds. The enforcer manager calls the entire routine
+twice per update. Each call past the delay subtracts one thirtieth of
+the reciprocal of the configured idle or active duration.
+
+MP16 keeps each agent's rating, elapsed time and active state separately.
+The original event routine sees the initiating controller's values and
+still decides which gangs to update. The campaign bank retains slot 1.
+The remote bank displays the highest active remote rating, with ties
+going to the lowest slot. The original event 130 handles bank changes.
+
+The guest test compares 360 passes at each of two initial ratings
+against 8240D800, including the frozen flag and zero-delta updates.
+It uses a stub for the event and HUD callback. A separate sequence
+activates the same gang for slots 16 and 3 while slot 2 cools down,
+then disconnects slot 3. The other player's alert must continue.
+
+Logs 417–420 passed the slot 2 control through frame 1800 and all 12
+directed paths. The `--gang-timers` check compared the update interval
+and gang count (nine) at every 30th frame on all four clients.
+
+The spawn checks in 82578E38 and 82577B00 read the two low bits at
+gang+12209. MP16 maps each alert to the nearest living region leader,
+then enables only the bits for the regions currently being processed.
+If several agents in one region are active, the highest rating wins,
+with the lowest seat winning ties. The skill query at 82577108 uses
+the corresponding agent's controller, even when the leader differs.
+
+For the optional loopback regression, add `-GangTest` to each
+`-StreetLevel -AutoRoom` launch above. Wait until frame 2130, use
+`--seconds 70` and add `--gang-events`. At 1830 the diagnostic
+reports type-zero events through the bound TU6 routine for seats
+2, 3 and 4 against gangs 4, 5 and 6 respectively. This exercises the
+rating changes and game event path. It does not prove that a naturally
+spawned squad attacks the intended agent.
+
+Logs 421–424 recorded three simultaneous activations at 1830.
+The shared log budget dropped some reports at 2100. The complete
+interval check failed. Each gang now has its own diagnostic budget.
+
+Logs 425–428 passed the complete 70-second test. All four games
+agreed on the three activations at 1830, ratings of 30, timers and
+district owners through 2100. All three alerts used the shared home
+region after regrouping. This run did not exercise live dispatch
+while agents were in different regions.
+
+Once a session has external controllers, the gang table stays active
+until session teardown. Otherwise the aggregate remote rating could
+be assigned to slot 2 when the final external player leaves.
+
+Logs 429–432 repeated the 70-second check and all 12 directed paths.
+The three survivors released slot 4 at 2306, cleared its gang alert
+at 2307 and matched through 2610. The two survivors released slot 3
+at 2724, cleared its alert at 2725 and matched through 3030. Slot 2
+kept its alert. To repeat, close slot 4 after tick 2130, wait at least
+12 seconds of simulation, close slot 3, then wait another 12 seconds.
+Append `--drop 4 --drop 3` to the 70-second gang check.

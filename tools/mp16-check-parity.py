@@ -458,6 +458,74 @@ def check_regions(paths, end, street, docks):
         ("pedestrian", "character", "vehicle", "entity", "center", "owner"), totals)))
 
 
+def check_gangs(paths, end, events):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        ticks = [tuple(map(int, row)) for row in re.findall(
+            r"gang decay frame=(\d+) gangs=(\d+) elapsed=(\d+)", log)
+            if 30 <= int(row[0]) <= end]
+        if [t[0] for t in ticks] != list(range(30, end + 1, 30)) or any(
+                count != 9 or delta not in (33, 34) for _, count, delta in ticks):
+            raise ValueError(f"{path}: missing or invalid gang timer samples")
+        probes, changes = [], []
+        if events:
+            for row in re.findall(
+                    r"gang probe frame=(\d+) gang=(\d+) seat=(\d+) limit=(\d+) rating=([.\d]+) "
+                    r"elapsed=(\d+) active=(\w+) owner=(\d+)", log):
+                frame, gang, seat, limit = map(int, row[:4])
+                rating, elapsed, active, owner = float(row[4]), int(row[5]), row[6], int(row[7])
+                if (owner != seat or gang != seat + 2 or not 0 < rating <= limit or
+                        (frame == 1830 and (rating != limit or elapsed or active != "false")) or
+                        (frame > 1830 and (active != "true" or elapsed <= 0))):
+                    raise ValueError(f"{path}: wrong gang rating or owner: {row}")
+                probes.append((frame, seat, limit, rating, elapsed))
+            expected = [(f, s) for f in range(1830, 2101, 30) for s in (2, 3, 4)]
+            if [(p[0], p[1]) for p in probes] != expected:
+                raise ValueError(f"{path}: incomplete gang probes")
+            for frame, seat, _, _, elapsed in probes:
+                if not (frame - 1830) * 33 <= elapsed <= (frame - 1830) * 34:
+                    raise ValueError(f"{path}: slot {seat} gang clock drift at {frame}")
+            districts = [tuple(map(int, row)) for row in re.findall(
+                r"gang district frame=(\d+) gang=([456]) home=(\d+) remote=(\d+) tracker=(\d+)", log)
+                if 1830 <= int(row[0]) <= 2100]
+            if districts != [(f, s + 2, s, 0, 0) for f, s in expected]:
+                raise ValueError(f"{path}: wrong dispatch owners after regrouping")
+            changes = re.findall(
+                r"gang change frame=1830 gang=(\d+) bank=1 owner=(\d+) active=true", log)
+            if sorted(changes) != [("4", "2"), ("5", "3"), ("6", "4")]:
+                raise ValueError(f"{path}: missing gang activations: {changes}")
+        if reference is not None and reference != (ticks, probes, changes):
+            raise ValueError(f"{path}: gang timers or transitions disagree")
+        reference = (ticks, probes, changes)
+    print("Matched nine gang timers across all four games.")
+    if events:
+        print("Matched three scripted gang activations, timers and district owners through frame 2100.")
+
+
+def check_gang_departures(paths, runs, drops):
+    survivors = {run[0]: path for path, run in zip(paths, runs)}
+    for seat in drops:
+        del survivors[seat]
+        reference = None
+        for path in survivors.values():
+            log = path.read_text(encoding="utf8", errors="replace")
+            departure = int(re.search(rf"departure slot={seat} frame=(\d+)", log)[1])
+            releases = re.findall(
+                rf"gang change frame=(\d+) gang={seat + 2} bank=1 owner=0 active=false", log)
+            if len(releases) != 1 or not departure <= int(releases[0]) <= departure + 1:
+                raise ValueError(f"{path}: gang alert for slot {seat} not cleared at departure {departure}")
+            sample = (departure // 30 + 1) * 30
+            owners = [tuple(map(int, row)) for row in re.findall(
+                rf"gang district frame={sample} gang=([456]) home=(\d+) remote=(\d+) tracker=(\d+)", log)]
+            if sorted(owners) != [(s + 2, s, 0, 0) for s in sorted(survivors) if s != 1]:
+                raise ValueError(f"{path}: wrong surviving gang alerts at frame {sample}: {owners}")
+            if reference is not None and reference != releases:
+                raise ValueError(f"{path}: peers cleared slot {seat} alert on different frames")
+            reference = releases
+        print(f"Matched removal of slot {seat} gang alert and preserved the surviving owners.")
+
+
 def check_population(paths, docks):
     # Compare the period after streaming starts and before the control
     # agent dies. A nearby pedestrian may have no interest in the agent.
@@ -563,6 +631,8 @@ def main():
     parser.add_argument("--ai-probes", action="store_true", help="verify bound AI queries on the four-agent route")
     parser.add_argument("--indexed", action="store_true", help="verify all controller indices and district owners")
     parser.add_argument("--population", action="store_true", help="compare live NPC counts at the docks")
+    parser.add_argument("--gang-timers", action="store_true", help="verify live TU6 gang update timing")
+    parser.add_argument("--gang-events", action="store_true", help="verify scripted GangTest events and timing")
     parser.add_argument("--regions", action="store_true", help="compare live city distance checks and region selection")
     parser.add_argument("--districts", action="store_true", help="verify all three district passes on the split route")
     parser.add_argument("--drop", type=int, action="append", help="guest slot closed after the interval, repeat in order")
@@ -622,6 +692,10 @@ def main():
         check_water_entry(args.logs)
     if args.npc_hits:
         check_npc_hits(args.logs, args.docks_slot)
+    if args.gang_timers or args.gang_events:
+        if not (args.street_level or args.streaming) or (args.gang_events and end < 2100):
+            parser.error("gang checks require the four-agent split and at least 70 seconds for --gang-events")
+        check_gangs(args.logs, end, args.gang_events)
     if args.population:
         if not (args.street_level or args.streaming):
             parser.error("population checks require --street-level or --streaming")
@@ -644,6 +718,8 @@ def main():
         check_regions(args.logs, end, args.street_level, args.docks_slot)
     if args.drop is not None:
         check_departures(args.logs, runs, args.drop, end, args.survivor_seconds)
+        if args.gang_events:
+            check_gang_departures(args.logs, runs, args.drop)
     if args.stage_a:
         a, b = [stage_a(path, end) for path in args.logs]
         if a[0] != b[0] or not a[2].intersection(b[2]):

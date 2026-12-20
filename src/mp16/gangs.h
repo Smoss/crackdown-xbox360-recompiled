@@ -1,0 +1,145 @@
+#pragma once
+
+#include "be_bytes.h"
+#include "mp16/combat.h"
+#include <algorithm>
+#include <bit>
+#include <limits>
+
+namespace crackdown::mp16 {
+
+struct GangThreat {
+  float rating = 0;
+  uint32_t elapsed = 0;
+  bool active = false;
+
+  // TU6 runs decay twice per game update. Its delay is in milliseconds,
+  // but the decrement is per invocation, including the zero-delta pass.
+  void Advance(const uint8_t* gang, uint32_t delta) {
+    const float limit = float(LoadBE32(gang, 56));
+    if (limit > 0 && rating >= limit) active = true;
+    if (gang[80]) return;
+    elapsed += std::min(delta, std::numeric_limits<uint32_t>::max() - elapsed);
+    if (elapsed <= 1000ull * LoadBE32(gang, 68)) return;
+    if (rating <= 0) {
+      active = false;
+      return;
+    }
+    const float seconds = float(LoadBE32(gang, active ? 72 : 64));
+    rating = seconds > 0 ? std::clamp(rating - 1.f / (seconds * 30.f), 0.f, limit) : 0.f;
+  }
+};
+
+// The guest still consumes one campaign and one remote rating. Each gang
+// can have a different remote owner. Keep the smaller seat on exact ties.
+struct GangRatings {
+  uint32_t address = 0;
+  std::array<GangThreat, kSeats> agents{};
+  std::array<int, 2> owners{};
+
+  // The two dispatch bits are read against the two current district
+  // trackers. A player grouped under another leader keeps their own
+  // rating and contributes only to that leader's district.
+  void Route(uint8_t* gang, const std::array<int, kSeats>& regions, int remote) {
+    owners = {};
+    for (int s = 0; s < kSeats; ++s) {
+      if (!agents[s].active || !regions[s]) continue;
+      const int bank = regions[s] != 1;
+      if (bank && regions[s] != remote) continue;
+      int& owner = owners[bank];
+      if (!owner || agents[s].rating > agents[owner - 1].rating) owner = s + 1;
+    }
+    gang[12209] = uint8_t((gang[12209] & ~3u) | unsigned(owners[0] != 0) |
+                          (unsigned(owners[1] != 0) << 1));
+  }
+
+  int Remote() const {
+    int best = 0;
+    for (int i = 1; i < kSeats; ++i) {
+      const auto& a = agents[i];
+      if (!a.active && !(a.rating > 0)) continue;
+      if (!best || (a.active != agents[best].active ? a.active : a.rating > agents[best].rating))
+        best = i;
+    }
+    return best;
+  }
+
+  void Publish(uint8_t* gang) const {
+    const int owner = Remote();
+    StoreBE32(gang, 60, agents[0].elapsed);
+    StoreBE32(gang, 84, std::bit_cast<uint32_t>(agents[0].rating));
+    StoreBE32(gang, 88, owner ? std::bit_cast<uint32_t>(agents[owner].rating) : 0);
+  }
+
+  // Only the synchronous guest event sees an individual rating. TU6
+  // decides which gangs gain threat and which eligibility tests apply.
+  void Begin(uint8_t* gang, int index) const {
+    const int bank = index != 0;
+    StoreBE32(gang, 60, agents[index].elapsed);
+    StoreBE32(gang, 84 + 4 * bank, std::bit_cast<uint32_t>(agents[index].rating));
+    gang[92 + bank] = agents[index].active;
+  }
+  void End(uint8_t* gang, int index, uint8_t saved_flag) {
+    const int bank = index != 0;
+    agents[index].elapsed = LoadBE32(gang, 60);
+    agents[index].rating = std::bit_cast<float>(LoadBE32(gang, 84 + 4 * bank));
+    gang[92 + bank] = saved_flag;
+    Publish(gang);
+  }
+};
+
+// TU6's pointer vector starts at +144. The next vector starts at +192.
+struct GangTable {
+  static constexpr size_t capacity = 12;
+  uint32_t session = 0;
+  std::array<uint32_t, kSeats> controllers{};
+  std::array<GangRatings, capacity> gangs{};
+  size_t count = 0;
+
+  void Sync(const CombatRoster& roster, uint8_t* base, const std::array<uint32_t, capacity>& list,
+            size_t size) {
+    if (session != roster.session) {
+      *this = {};
+      session = roster.session;
+    }
+    for (size_t i = 0; i < size; ++i) {
+      auto& g = gangs[i];
+      const auto p = base + list[i];
+      if (i >= count || g.address != list[i]) {
+        g = {};
+        g.address = list[i];
+        for (int bank = 0; bank < 2; ++bank) {
+          if (roster.controllers[bank])
+            g.agents[bank] = {std::bit_cast<float>(LoadBE32(p, 84 + bank * 4)),
+                              LoadBE32(p, 60), p[92 + bank] != 0};
+        }
+      } else {
+        for (int s = 0; s < kSeats; ++s)
+          if (controllers[s] != roster.controllers[s]) g.agents[s] = {};
+      }
+    }
+    count = size;
+    controllers = roster.controllers;
+  }
+
+  template<class Notify>
+  void Advance(uint8_t* base, uint32_t delta, Notify notify) {
+    for (size_t i = 0; i < count; ++i) {
+      auto& g = gangs[i];
+      auto p = base + g.address;
+      for (int s = 0; s < kSeats; ++s)
+        if (controllers[s]) g.agents[s].Advance(p, delta);
+      g.Publish(p);
+      const int remote = g.Remote();
+      for (int bank = 0; bank < 2; ++bank) {
+        const int owner = bank ? remote : 0;
+        const bool active = (!bank || remote) && g.agents[owner].active;
+        if (active != bool(p[92 + bank])) notify(g.address, bank, active, active ? owner + 1 : 0);
+        // TU6 posts the event but writes this flag only for the local
+        // controller. Both banks must agree before any subsequent AI pass.
+        p[92 + bank] = active;
+      }
+    }
+  }
+};
+}  // namespace crackdown::mp16

@@ -73,6 +73,9 @@ void Mp16StreamPriority(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16NearestAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16IndexedAgent(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16GangEvent(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16GangDecay(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16DistrictSkill(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16GangRating(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CrowdCandidate(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CityVehicleFlag(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16CityVehicleState(PPCContext&, uint8_t*, GuestFunction original);
@@ -234,6 +237,8 @@ struct GuestCalls {
   GuestFunction nearest_agent = nullptr;
   GuestFunction crowd_candidate = nullptr;
   GuestFunction indexed_agent = nullptr;
+  GuestFunction gang_transition = nullptr;
+  GuestFunction gang_event = nullptr;
 };
 
 }  // namespace crackdown::hooks
