@@ -156,7 +156,7 @@ struct TagEquipment {
 // nearest-player and recycling queries. Proximity alone is not a target.
 void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t frame) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto manager = mem.Load32(kTu6CityCharacters).value_or(0);
+  const auto manager = mem.Load32(Layout().city_characters).value_or(0);
   if (!guest::Plausible(manager)) return;
   const auto head = manager + 276;
   auto node = mem.Load32(head + 4).value_or(0);
@@ -172,7 +172,8 @@ void ObserveCityPopulation(uint8_t* base, const CombatRoster& roster, uint32_t f
     const auto link = mem.Load32(controller + 292).value_or(0);
     if (!guest::Plausible(link)) continue;
     const auto body = link - 32;
-    if (!mem.Readable(body, 3188) || guest::Load32(base, body + 3184) != controller ||
+    if (!mem.Readable(body, Layout().character_owner + 4) ||
+        guest::Load32(base, body + Layout().character_owner) != controller + Layout().owner_bias ||
         !(guest::LoadFloat(base, body + 400) > 0)) continue;
     float distance = 0;
     for (uint32_t offset : {320u, 324u, 328u}) {
@@ -2743,7 +2744,7 @@ void crackdown::hooks::Mp16RaceGate(PPCContext& ctx, uint8_t* base, GuestFunctio
 }
 
 namespace {
-// Navigation and deferred crowd work share the TU6 index's result
+// Navigation and deferred crowd work share the spatial index's result
 // array. The native filter reads the IDs after the query returns, so
 // own a private descriptor and result array for the entire filter.
 struct CrowdQuery {
@@ -2767,22 +2768,15 @@ void crackdown::hooks::Mp16CrowdNodes(PPCContext& ctx, uint8_t* base, GuestFunct
 void crackdown::hooks::Mp16SpatialQuery(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   auto* query = CrowdQuery::active;
   if (!query || query->storage) return original(ctx, base);
-  const auto index = ctx.r3.u32;
-  const auto count = guest::Load32(base, index + 8);
-  constexpr uint32_t header = 24;
-  if (count && count <= (UINT32_MAX - header) / 4) {
-    query->storage = REX_RUNTIME()->GetGuestHeap().SystemHeapAlloc(header + count * 4);
-    if (query->storage) {
-      std::memcpy(base + query->storage, base + index, header);
-      guest::Store32(base, query->storage + 20, query->storage + header);
-      ctx.r3.u64 = query->storage;
-    }
-  }
+  query->storage = mp16::PrivateCrowdIndex(base, ctx.r3.u32, [](uint32_t bytes) {
+    return REX_RUNTIME()->GetGuestHeap().SystemHeapAlloc(bytes);
+  });
+  if (query->storage) ctx.r3.u64 = query->storage;
   original(ctx, base);
 }
 
-// TU6 copies the second word of its stack descriptor to grid+1568 and
-// allocates that many 8-byte region links. More than one neighbourhood
+// Both builds copy the second word of the stack descriptor to grid+1568 and
+// allocate that many 8-byte region links. More than one neighbourhood
 // can stay resident while the party moves between checkpoints.
 void crackdown::hooks::Mp16CrowdGrid(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   const auto config = ctx.r5.u32;

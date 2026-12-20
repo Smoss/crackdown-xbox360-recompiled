@@ -645,3 +645,10 @@ address = 0x82513944
 name = "crackdown_mp16_district_location_index"
 registers = ["r11"]
 after_instruction = true
+
+# Resolve the selected tracker before testing the owner's facing direction.
+[[midasm_hook]]
+address = 0x821ABA68
+name = "crackdown_mp16_nearest_tracker_owner"
+registers = ["r28", "r31"]
+jump_address_on_true = 0x821AB9F8

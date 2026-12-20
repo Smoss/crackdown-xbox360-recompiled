@@ -259,6 +259,7 @@ static void TestGangDecay(uint8_t* base) {
 }
 
 void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
+  if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
   if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (CameraVirtual(ctx, target)) return;
@@ -299,6 +300,7 @@ int main() {
   CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
+  CheckTrackerOwner(base, kLayoutTitleUpdate6);
   CheckCrowd(base, kLayoutTitleUpdate6);
   TestSkillSerialization(base);
   TestGangEvent(base);

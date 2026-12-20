@@ -1,5 +1,7 @@
 #pragma once
 
+#include "be_bytes.h"
+#include <cstring>
 #include "mp16/presence.h"
 #include "mp16/combat.h"
 #include "guest_layout.h"
@@ -7,6 +9,20 @@
 #include <bit>
 
 namespace crackdown::mp16 {
+// Each crowd filter needs the result IDs until it has finished reading
+// them. Preserve the three shared index arrays and replace only the output.
+template <class Allocate>
+uint32_t PrivateCrowdIndex(uint8_t* base, uint32_t index, Allocate allocate) {
+  constexpr uint32_t header = 24;
+  const auto count = LoadBE32(base + index, 8);
+  if (!count || count > (UINT32_MAX - header) / 4) return 0;
+  const uint32_t storage = allocate(header + count * 4);
+  if (!storage) return 0;
+  std::memcpy(base + storage, base + index, header);
+  StoreBE32(base + storage, 20, storage + header);
+  return storage;
+}
+
 // Streaming diagnostics count only calls made by the game.
 struct AiObservations {
   std::atomic<uint16_t> targets{0};
@@ -55,6 +71,14 @@ class GangEvent {
 // The tracker itself keeps its original ID for streaming membership.
 constexpr uint32_t DistrictBank(uint32_t id) {
   return id >= 2 && id < kSeats ? 1 : id;
+}
+
+template<class Read>
+uint32_t TrackerOwner(const CombatRoster& roster, uint32_t tracker, const GuestLayout& layout, Read read) {
+  if (!tracker) return 0;
+  for (auto c : roster.controllers)
+    if (c && read(c + layout.controller_tracker) == tracker) return c;
+  return 0;
 }
 
 // Keep the host in bank zero. Rotate the second bank on applied ticks

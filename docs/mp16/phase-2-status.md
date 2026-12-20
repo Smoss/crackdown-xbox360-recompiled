@@ -1540,3 +1540,27 @@ reported the same regions, 161286 character queries, 175991 vehicle
 queries and 20416 entity queries. The pedestrian, center and owner
 sites did not fire. Natural target selection above seat 2 remains
 unverified. These live results cover TU6 only.
+
+### 2E spatial queries and tracker ownership
+
+Base now allocates the same expanded crowd link capacity as TU6 and
+guards an empty free list. The allocator differs, so the verifier
+checks the capacity source, link stride and head operations in each
+image. Native grid insertion updates the per-cell list at +56 on
+base and +28 on TU6. The guest tests verify those lists and counts
+after a successful cell lookup. Both builds ran native bounds and
+query routines over 1,024 points. A second three-point query left
+the first result and the original scratch buffer intact.
+
+The nearest-tracker hook uses the controller that owns the selected
+tracker. In both builds, native facing tests visited all 16 controller
+slots and took the no-target exit after each detachment. The guest
+test extractor now carries conditional hook declarations. Population
+sampling accounts for the base character's controller +32 link.
+Release, 589 image checks and all 12 focused tests passed.
+
+One TU6 room with six live guests (logs 1042 to 1047, host included)
+matched through 38 seconds of split and regroup. All 30 observer paths
+passed. No visibility clamps were recorded. With six active trackers
+the combined virtual and physical peak was 537.71 MiB. The five
+survivors released seat 4 at frame 1375 and agreed through frame 1680.

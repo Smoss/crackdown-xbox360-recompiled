@@ -81,3 +81,86 @@ static void TestGrid(uint8_t* base) {
   for (unsigned offset : {61972u, 61976u})
     CHECK(LoadBE32(base + grid, offset) == std::bit_cast<uint32_t>(1.f));
 }
+
+// Feed the native facing test a tracker outside the two stock members.
+// If it detaches, the hook must take the guest's no-target exit before
+// either the controller transform or the tracker owner is dereferenced.
+static crackdown::mp16::CombatRoster facing_roster;
+static uint8_t* facing_base;
+static const crackdown::GuestLayout* facing_layout;
+static uint32_t facing_subject, facing_owner;
+static unsigned facing_calls;
+bool crackdown_mp16_nearest_tracker_owner(PPCRegister& tracker, PPCRegister& controller) {
+  using namespace crackdown;
+  const auto owner = mp16::TrackerOwner(facing_roster, tracker.u32, *facing_layout,
+      [](uint32_t addr) { return LoadBE32(facing_base + addr, 0); });
+  if (!owner) return true;
+  controller.u64 = owner;
+  return false;
+}
+static bool FacingVirtual(PPCContext& ctx, uint32_t target) {
+  if (target == 0x82200034) {
+    const auto actor = ctx.r4.u32 - 32;
+    if (actor != facing_subject) {
+      CHECK(actor == facing_owner);
+      ++facing_calls;
+    }
+    ctx.r3.u64 = actor + 128;
+    return true;
+  }
+  if (target == 0x82200038) {
+    CHECK(ctx.r3.u32 == facing_subject);
+    ctx.r3.u64 = facing_subject + 256;
+    return true;
+  }
+  if (target == 0x8220003C) {
+    CHECK(ctx.r3.u32 == facing_owner);
+    ctx.f1.f64 = 0;
+    return true;
+  }
+  return false;
+}
+static void CheckTrackerOwner(uint8_t* base, const crackdown::GuestLayout& layout) {
+  using namespace crackdown;
+  using namespace guest_test;
+  constexpr auto manager = kHeap + 0xD20000, ai = manager + 1024, vt = ai + 512;
+  constexpr auto network = ai + 1024, member = network + 2048, tracker = member + 1024;
+  auto word = [&](uint32_t addr, uint32_t value) { StoreBE32(base + addr, 0, value); };
+  facing_base = base;
+  facing_layout = &layout;
+  facing_subject = manager + 8192;
+  word(layout.streaming, manager);
+  word(layout.network, network);
+  word(network + 1048, member);
+  word(member + layout.member_controller, facing_subject);
+  word(manager + 608, tracker);
+  base[manager + 616] = 1;
+  word(kFacingLimit, 0x7f7fffff);
+  word(ai + 128, facing_subject + 32);
+  word(facing_subject, vt);
+  word(facing_subject + 32, vt);
+  word(vt + 12, 0x82200034);
+  word(vt + 336, 0x82200038);
+  word(vt + 192, 0x8220003C);
+  word(tracker + 96, std::bit_cast<uint32_t>(10.f));
+  for (int i = 0; i < mp16::kSeats; ++i) {
+    facing_owner = manager + 16384 + i * 8192;
+    word(facing_owner, vt);
+    word(facing_owner + 32, vt);
+    word(facing_owner + 128, std::bit_cast<uint32_t>(10.f));
+    word(facing_owner + layout.controller_tracker, tracker);
+    word(tracker + 36, facing_owner + 32);
+    facing_roster.controllers[i] = facing_owner;
+    facing_calls = 0;
+    auto ctx = Registers(ai);
+    face_tracker(ctx, base);
+    CHECK(facing_calls == 1);
+    word(facing_owner + layout.controller_tracker, 0);
+    ctx = Registers(ai);
+    face_tracker(ctx, base);
+    CHECK(!ctx.r3.u32 && facing_calls == 1);
+  }
+  word(layout.network, 0);
+  word(layout.streaming, 0);
+  facing_base = nullptr;
+}

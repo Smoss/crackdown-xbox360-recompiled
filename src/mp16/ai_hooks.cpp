@@ -508,12 +508,11 @@ bool crackdown_mp16_nearest_tracker_owner(PPCRegister& tracker, PPCRegister& con
   const auto roster = mp16::combat.load();
   if (!roster.session) return false;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  for (auto c : roster.controllers) {
-    if (!c || mem.Load32(c + crackdown::Layout().controller_tracker).value_or(0) != tracker.u32) continue;
-    controller.u64 = c;
-    return false;
-  }
-  return true;
+  const auto owner = mp16::TrackerOwner(roster, tracker.u32, Layout(),
+      [&](uint32_t address) { return mem.Load32(address).value_or(0); });
+  if (!owner) return true;
+  controller.u64 = owner;
+  return false;
 }
 
 void crackdown_mp16_district_prepare(PPCRegister& value) {

@@ -214,6 +214,9 @@ def check_world(image, column, records):
 
     motion = [int(records['mp16_motion_' + k][column], 16) for k in ('transform', 'linear', 'angular')]
     checks = {
+        'city_characters': global_ref('city loop', 7, 624 if column == 'tu0' else 627),
+        'character_owner': word('character owner', 4) & 65535,
+        'owner_bias': 32 if word('character owner', 7) == 0x396BFFE0 else 0,
         'district_manager': global_ref('district spawn', 7, 12),
         'water_manager': global_ref('water height', 5, 10),
         'sync_enabled': global_ref('recompute sync checksum', 7, 8),
@@ -223,6 +226,17 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'crowd filter query': calls('crowd nodes', 19, 'spatial query'),
+        'crowd descriptor': all(word('spatial query', i) == op for i, op in
+                                [(7, 0x817D0008), (75, 0x817D0014), (82, 0x817D0014)]),
+        'crowd link capacity': all(word('crowd grid', i) == op for i, op in
+                                   [(9, 0x7CBD2B78), (27, 0x815D0004), (35, 0x915F0620)]),
+        'crowd link head': word('crowd grid', 259 if column == 'tu0' else 218) == 0x93DF0574,
+        'crowd link stride': word('crowd grid', 274 if column == 'tu0' else 231) == 0x396B0008,
+        'crowd link pop': word('grid insert', 11) == 0x815F0574 and word('grid insert', 14) == 0x911F0574,
+        'city list head': word('city loop', 625 if column == 'tu0' else 628) == 0x3B8B0114,
+        'owner conversion': word('character owner', 7) in (0x396BFFE0, 0x556B003E),
+        'owner lookup': calls('agent respawn', 20, 'character owner'),
         'district lookups': all(calls('district spawn', i, 'district_at') for i in (22, 34)),
         'district maps': all(word('district spawn', i) & 65535 == 260 for i in (17, 24)),
         'motion vtable': struct.pack('>III', *motion) in image.data,

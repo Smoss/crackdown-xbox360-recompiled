@@ -12,6 +12,14 @@ run rotate_a sub_824A95C0
 run rotate_b sub_824A9548
 host shared_listener sub_825976F0
 value kEventManager 0x82E7B46C
+run spatial_query sub_82AADA80
+run spatial_axis sub_82AAD860
+run spatial_bound sub_82AAD5A0
+run spatial_equal sub_82AAD278
+value kCellHead 0x1C
+value kCellCount 0x26
+run grid_insert sub_8236A368
+host grid_cell sub_823695B8
 run publish_crowd sub_82379BA0
 value kCrowdCount 0x82F8DC48
 value kNetwork 0x82E79C44
@@ -44,6 +52,8 @@ run tracker_fade sub_82147058
 value kFadeScale 0x82C3972C
 value kFadeRadius 0x82C3B438
 run tracker_contains sub_82140258
+run face_tracker sub_821C17E8
+value kFacingLimit 0x82071CEC
 run district_pass sub_8257B9B0
 host district_visit sub_82147BC0
 run advance_grid sub_82148090

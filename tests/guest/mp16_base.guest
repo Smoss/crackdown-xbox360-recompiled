@@ -12,6 +12,8 @@ run apply_pad sub_82412638
 run action_step sub_8240B5B8
 run guest_memset sub_82ABDE40
 host fixed_delta sub_8254C568
+run face_tracker sub_821AB8A0
+value kFacingLimit 0x82071A84
 run district_pass sub_82514A78
 host district_visit sub_82136E88
 run advance_grid sub_82137358
@@ -82,6 +84,14 @@ run find_event sub_82551C78
 run erase_event sub_82551D30
 run rotate_a sub_82457410
 run rotate_b sub_823854C8
+run spatial_query sub_82A24880
+run spatial_axis sub_82A24660
+run spatial_bound sub_82A243A0
+run spatial_equal sub_82A24078
+value kCellHead 0x38
+value kCellCount 0x34
+run grid_insert sub_82335168
+host grid_cell sub_82334398
 run publish_crowd sub_823444F8
 value kCrowdCount 0x82F5D268
 value kNetwork 0x82DE27E4

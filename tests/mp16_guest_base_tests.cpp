@@ -95,6 +95,7 @@ REX_EXTERN(refresh_streaming) { CHECK(ctx.r3.u32 == manager); }
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
+  if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
   if (WorldVirtual(ctx, base, target, kLayoutBase)) return;
   if (target == kGridRadius || target == kGridHeight) {
@@ -198,6 +199,7 @@ int main() {
   CheckWorld(base, kLayoutBase);
   CheckActions(base, kLayoutBase);
   TestGrid(base);
+  CheckTrackerOwner(base, kLayoutBase);
   CheckCrowd(base, kLayoutBase);
   CheckLocalViews(base, kLayoutBase);
   TestGangBanks(base);
@@ -366,7 +368,7 @@ int main() {
   word(owner_vt + 120, kDisplayNotify);
   CHECK(call(display_agent, actor, 1) == 1);
   CHECK((base[actor + 187] & 2) && !notified_controller);
-  word(actor + 5148, owner + 32);
+  word(actor + kLayoutBase.character_owner, owner + kLayoutBase.owner_bias);
   CHECK(call(display_agent, actor, 1) == 1);
   CHECK(notified_controller == owner && notified_value == 1);
 

@@ -103,6 +103,9 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
   a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
   a["mp16_district_manager"] = [](const GuestLayout& l) { return l.district_manager; };
+  a["mp16_city_characters"] = [](const GuestLayout& l) { return l.city_characters; };
+  a["mp16_character_owner"] = [](const GuestLayout& l) { return l.character_owner; };
+  a["mp16_owner_bias"] = [](const GuestLayout& l) { return l.owner_bias; };
   a["mp16_crowd_views"] = [](const GuestLayout& l) { return l.crowd_views; };
   a["mp16_crowd_eligible"] = [](const GuestLayout& l) { return l.crowd_eligible; };
   a["mp16_water_manager"] = [](const GuestLayout& l) { return l.water_manager; };
@@ -233,8 +236,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_armory", crackdown::kTu6Armory},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
-      {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn},
-      {"mp16_city_characters", crackdown::kTu6CityCharacters}};
+      {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};
   for (const Row& row : LoadMap()) {
     if ((row.kind == "data" || row.kind == "return") && tu6_data.contains(row.name)) {
       CHECK(row.tu0.empty() && Hex(row.tu6) == tu6_data.at(row.name));
