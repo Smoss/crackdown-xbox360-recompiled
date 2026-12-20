@@ -86,7 +86,7 @@ struct Recorder {
 // and measures input delivery independently of the guest simulation.
 struct Session {
   std::string match;
-  int slot = 0;
+  int slot = 0, room_slots = 0;
   Lobby lobby{0};
   Recorder recorder;
   RocketTag rocket_tag;
@@ -136,7 +136,7 @@ struct Session {
   void LoadCampaign(const Start& settings, const CampaignWorld& campaign, double now) {
     if (!launch_time) {
       launch_time = now;
-      ConfigureSpawn(settings, catching_up ? 1 : slot);
+      ConfigureSpawn(settings, catching_up ? 1 : slot, nullptr, room_slots);
       PrepareCampaign(campaign, slot);
       launching = true;
     }
@@ -189,7 +189,7 @@ struct Session {
       profile.slot = slot;
       profile.skills = *skills;
       profile.preset = lobby.settings.presets[slot-1];
-      ConfigureSpawn(start.settings, 1, &start.orbs);
+      ConfigureSpawn(start.settings, 1, &start.orbs, room_slots);
       SetInputSession(cursor.epoch, 1);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "join replay seat={} mask={}", slot, start.settings.mask);
     }
@@ -227,9 +227,23 @@ struct Session {
     while (cursor.tick < applied+8 && (!admission || cursor.tick < admission->tick)) {
       const auto t = cursor.tick;
       if (!receiver.inputs.contains(t) || !receiver.samples.contains(t)) break;
+      // A prior grant travels separately so even a full input bundle
+      // stays below the datagram limit. Re-pull this tick on packet loss.
+      const auto event = receiver.joins.find(t);
+      if ((receiver.inputs.at(t).mask & ~cursor.mask) && event == receiver.joins.end()) break;
+      const auto* prior = event == receiver.joins.end() ? nullptr : &event->second;
       auto f = receiver.inputs.extract(t);
       auto w = receiver.samples.extract(t);
-      if (!cursor.Accept(f.mapped(), w.mapped())) return FailJoin("history");
+      if ((prior && (prior->slot >= slot || cursor.mask != start.settings.mask)) ||
+          !jip::AcceptHistory(cursor, f.mapped(), w.mapped(), prior)) return FailJoin("history");
+      if (prior) {
+        prior->Apply(start.settings);
+        start.orbs[prior->slot-1] = prior->orbs;
+        StageAdmission(*prior, false);
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "replay admission local={} seat={} tick={} mask={} hash={:016X}",
+            slot, prior->slot, t, f.mapped().mask, f.mapped().checksum);
+        receiver.joins.erase(event);
+      }
       if (t && t%30 == 0) receiver.hashes[t] = f.mapped().checksum;
       {
         std::lock_guard guard(world.mutex);
@@ -246,12 +260,13 @@ struct Session {
   }
 
   void Pump(const online::Party& party, double now) {
+    room_slots = party.slots;
     uint16_t mask = 0;
     for (const auto& m : party.members) mask |= Bit(m.slot);
     const bool changed = lobby.settings.mask != mask;
     lobby.Roster(mask);
     if (!receiver.start && !lobby.locked() && (changed || lobby.ready != ready_before || lobby.settings.presets != presets_before)) {
-      ConfigureSpawn(lobby.settings, slot);
+      ConfigureSpawn(lobby.settings, slot, nullptr, room_slots);
       ready_before = lobby.ready;
       presets_before = lobby.settings.presets;
     }
@@ -266,31 +281,37 @@ struct Session {
       const auto can_pull = [&](int seat) {
         if (!history || !engine || (admission && admission->slot != seat)) return false;
         const auto* member = party.member(seat);
-        // The replay cursor stops at the admission boundary. Keep
-        // serving its last window until the new peer is live.
-        return member && launch_roster.Allows(party.slots, history->cursor.mask, seat, member->player);
+        // Continue serving the grant recipient's last replay window
+        // while the host is already recording the expanded room.
+        if (!admission && (closed || (launch_roster.initial != full &&
+            lobby.settings.mask != history->cursor.mask))) return false;
+        const auto active = admission ? uint16_t(lobby.settings.mask & ~Bit(seat)) : history->cursor.mask;
+        return member && launch_roster.Allows(party.slots, active, seat, member->player);
       };
       int from;
       netplay::LobbyDatagram d;
       for (int n = 0; n < 128 && mux.TakePort(kPort, from, d); ++n) {
         if (d.from_port != kPort || d.data.empty()) continue;
         const auto kind = d.data.front();
-        if (kind >= jip::pull && kind <= jip::grant) {
+        if (kind >= jip::pull && kind <= jip::prior_join) {
           if (can_pull(from)) {
             if (kind == jip::pull && d.data.size() == 9 && LoadBE32(d.data.data(),1) == tag) {
-              history->Respond(LoadBE32(d.data.data(),5), [&](const Bytes& b) { send(from,b); });
+              history->Respond(LoadBE32(d.data.data(),5), [&](const Bytes& b) { send(from,b); },
+                               admission ? admission->tick : jip::max_ticks);
             } else if (kind == jip::proof && !admission && history->cursor.mask == engine->mask() &&
                        engine->tick()+45 < jip::max_ticks && !shutdown.active) {
               if (auto a = history->Verify(from, std::move(d.data))) {
                 a->tick = engine->tick()+45;
                 Schedule(*a);
+                if (admission && launch_roster.initial != full) history->RecordJoin(*a);
               }
             }
           } else if (from == 1 && kind == jip::grant && !admission) {
             if (auto a = jip::Admission::Decode(tag, d.data); a && (mask & Bit(a->slot))) {
               if (engine && lobby.settings.late_join &&
                   jip::LaunchRoster::Eligible(party.slots, lobby.settings.mask, a->slot) &&
-                  engine->mask() == (full & ~Bit(a->slot))) Schedule(*a);
+                  engine->mask() == (lobby.settings.mask & ~Bit(a->slot)) &&
+                  (lobby.settings.mask == full || engine->mask() == Bit(a->slot)-1)) Schedule(*a);
               else if (!engine && receiver.cursor && slot == a->slot && a->tick >= receiver.cursor->tick &&
                        a->tick < jip::max_ticks && a->tick - receiver.cursor->tick <= 256)
                 admission = *a;
@@ -352,7 +373,7 @@ struct Session {
       }
       if (!lobby.CanRun()) return;
       if (!engine) {
-        ConfigureSpawn(lobby.settings, slot, &lobby.Orbs());
+        ConfigureSpawn(lobby.settings, slot, &lobby.Orbs(), room_slots);
         SetInputSession(lobby.settings.epoch, slot);
         engine.emplace(lobby.settings, slot, ms);
         if (slot == 1) {
@@ -391,7 +412,7 @@ struct Session {
                          !Mp16TagTest() || tick >= 1800, standings);
         for (const auto& packet : updates) {
           recorder.World(packet);
-          if (history && (!admission || history->frames.size() < admission->tick)) history->World(packet);
+          if (history && (!admission || !closed || history->frames.size() < admission->tick)) history->World(packet);
           for (int s = 2; s <= kSeats; ++s)
             if (mask & engine->mask() & Bit(s)) send(s, packet);
         }
@@ -473,7 +494,7 @@ struct Session {
           if (f->tick == 1552) menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 650);
         }
         recorder.Input(*f);
-        if (history && (!admission || f->tick < admission->tick)) history->Input(*f);
+        if (history && (!admission || !closed || f->tick < admission->tick)) history->Input(*f);
         if (Mp16JoinTest() && ((slot == 1 && f->tick == 90) ||
             (admission && slot == admission->slot && f->tick == admission->tick + 160)))
           menu_pad.Move(MenuPad::Forward, 1500);
@@ -499,15 +520,19 @@ struct Session {
       }
     });
     // Directory updates also take the transport lock.
-    if (history && !closed && (admission || !history->valid ||
-                               std::popcount(engine->mask()) + 1 < party.slots ||
-                               engine->tick()+45 >= jip::max_ticks)) {
+    const auto full = jip::LaunchRoster::Full(party.slots);
+    const bool reconnect = launch_roster.initial == full;
+    if (history && !closed && (!history->valid || engine->tick()+45 >= jip::max_ticks ||
+        (admission && lobby.settings.mask == full) ||
+        (reconnect ? std::popcount(engine->mask()) + 1 < party.slots :
+                     !admission && engine->mask() != lobby.settings.mask))) {
       online::SessionOptions locked;
       locked.privacy = online::kPrivacyPrivate;
       Online().HostPlayerMatch({}, party.slots, locked);
       closed = true;
     }
-    if (closed && (!admission || engine->tick() > admission->tick+180)) history.reset();
+    if (admission && engine && engine->tick() > admission->tick+180) admission.reset();
+    if (closed && !admission) history.reset();
     if (engine) {
       feed.Expire(mask & engine->mask(), now);
       std::lock_guard guard(presence.mutex);
@@ -715,8 +740,7 @@ void Launch(Session& state, int slots) {
   if (!campaign) return;
   // Full rooms may reserve their first vacancy for its original player.
   state.lobby.settings.late_join = (state.lobby.settings.late_join || Mp16JoinTest()) &&
-      (state.lobby.settings.mask == Bit(slots)-1 ||
-       state.lobby.settings.mask == jip::LaunchRoster::Full(slots));
+      jip::LaunchRoster::CanLaunch(slots, state.lobby.settings.mask);
   if (Mp16BubbleTest()) state.lobby.settings.bubbles = 6;
   if (state.lobby.Launch(tag, tag ^ 0x167ac45u, std::move(*campaign))) {
     if (state.lobby.settings.late_join) return;
@@ -730,7 +754,8 @@ void Launch(Session& state, int slots) {
 // ready exchange and campaign launch as the interactive panel.
 void AutoRoom(Session& state, const std::optional<online::Party>& party, char label) {
   const int seats = Mp16AutoSeats();
-  const auto full = (1u << (seats - int(Mp16JoinTest() && !Mp16ReconnectTest()))) - 1;
+  const int vacancies = Mp16MultiJoinTest() ? 2 : int(Mp16JoinTest() && !Mp16ReconnectTest());
+  const auto full = (1u << (seats - vacancies)) - 1;
   static bool finished = false;
   static double next = 0;
   if (finished || !Online().SignedIn()) return;
@@ -850,8 +875,8 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     lobby.Select(uint8_t(preset - 1), ready);
     if (state.slot == 1) {
       const bool full = settings.mask == jip::LaunchRoster::Full(party->slots);
-      if (party->slots >= 3 && (full || settings.mask == Bit(party->slots)-1)) {
-        ImGui::Checkbox(full ? "Allow one reconnect (experimental)" : "Allow one late join (experimental)",
+      if (jip::LaunchRoster::CanLaunch(party->slots, settings.mask)) {
+        ImGui::Checkbox(full ? "Allow one reconnect (experimental)" : "Allow late joins (experimental)",
                         &settings.late_join);
         if (settings.late_join) {
           ImGui::TextWrapped("Room stays public. Stay on foot near the Agency landing pad. Replay expires five minutes after launch.");

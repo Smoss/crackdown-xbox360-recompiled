@@ -260,9 +260,12 @@ struct WorldChannel {
   std::map<uint32_t, WorldFrame> incoming;
   std::atomic<int> test{0};
   std::atomic<uint32_t> verified{0}, mismatch{0}, leaders{0};
+  uint32_t waiting_frame = 0;
+  double wait_until = 0;
   void Reset(uint32_t session) {
     std::lock_guard lock(mutex);
     epoch = session;
+    waiting_frame = 0;
     outgoing.clear();
     checks.clear();
     incoming.clear();
@@ -275,9 +278,19 @@ struct WorldChannel {
     std::lock_guard lock(mutex);
     if (session == epoch) incoming.try_emplace(packet->frame, std::move(*packet));
   }
-  bool Available(uint32_t frame) {
+  bool CanAdvance(uint32_t frame, size_t queued, double now) {
     std::lock_guard lock(mutex);
-    return !incoming.empty() && incoming.rbegin()->first >= frame;
+    if (incoming.contains(frame)) return true;
+    // An input backlog can arrive one pump before the matching host
+    // physics sample. A late sample cannot verify an already-run tick.
+    if (frame && frame % 30 == 0) {
+      if (waiting_frame != frame) {
+        waiting_frame = frame;
+        wait_until = now + .1;
+      }
+      if (now < wait_until) return false;
+    }
+    return queued >= 4 || (!incoming.empty() && incoming.rbegin()->first > frame);
   }
   std::optional<WorldFrame> Take(uint32_t frame) {
     std::lock_guard lock(mutex);

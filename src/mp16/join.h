@@ -8,7 +8,7 @@ namespace crackdown::mp16 {
 // Pull by the first unconsumed tick. The response can be reordered or
 // partially lost without stalling any current player's input stream.
 namespace jip {
-constexpr uint8_t pull = 32, page = 33, bundle = 34, snapshot = 35, proof = 36, grant = 37;
+constexpr uint8_t pull = 32, page = 33, bundle = 34, snapshot = 35, proof = 36, grant = 37, prior_join = 38;
 constexpr unsigned window = 16, page_bytes = 1200, max_ticks = 9000;
 constexpr uint32_t opening = UINT32_MAX;
 
@@ -20,7 +20,7 @@ inline Bytes Header(uint8_t kind, uint32_t epoch, uint32_t tick) {
   return data;
 }
 
-// An empty last seat is open to a newcomer. In a full launch the
+// Fill trailing empty seats in order. In a full launch the
 // directory must identify the same player in the same vacated seat.
 // Do not infer ownership from a name or a requested slot number.
 struct LaunchRoster {
@@ -30,13 +30,18 @@ struct LaunchRoster {
   static uint16_t Full(int slots) {
     return Bit(slots) ? uint16_t(2u * Bit(slots) - 1) : 0;
   }
+  static bool CanLaunch(int slots, uint16_t launch) {
+    return slots >= 3 && slots <= kSeats && launch >= 3 && launch <= Full(slots) &&
+           !(launch & (launch + 1));
+  }
   static bool Eligible(int slots, uint16_t launch, int seat) {
     if (seat <= 1 || seat > slots || !Bit(slots)) return false;
-    return launch == Full(slots) || (seat == slots && launch == Bit(slots)-1);
+    return CanLaunch(slots, launch) && (launch == Full(slots) || !(launch & Bit(seat)));
   }
   bool Allows(int slots, uint16_t active, int seat, const std::string& player) const {
-    if (!Eligible(slots, initial, seat) || active != (initial & ~Bit(seat))) return false;
-    return !(initial & Bit(seat)) || (!player.empty() && players[seat-1] == player);
+    if (!Eligible(slots, initial, seat)) return false;
+    if (initial != Full(slots)) return active == Bit(seat) - 1;
+    return active == (initial & ~Bit(seat)) && !player.empty() && players[seat-1] == player;
   }
 };
 
@@ -164,6 +169,19 @@ inline constexpr unsigned setup_ticks = 150;
 bool StageRestore(const Checkpoint& checkpoint);
 std::optional<Checkpoint> TakeCheckpoint(uint32_t epoch, uint32_t through);
 
+// Ordinary replays may only lose seats. A live catch-up can grow by
+// exactly one seat when the matching admission is present on that tick.
+inline bool AcceptHistory(ReplayCursor& cursor, const Frame& f, const WorldFrame& w, const Admission* join) {
+  if (!join) return cursor.Accept(f, w);
+  if (!cursor.tick || join->tick != cursor.tick || !Bit(join->slot) ||
+      cursor.mask != Bit(join->slot)-1 || f.mask != (cursor.mask | Bit(join->slot))) return false;
+  auto expanded = cursor;
+  expanded.mask = f.mask;
+  if (!expanded.Accept(f, w)) return false;
+  cursor = expanded;
+  return true;
+}
+
 struct History {
   Bytes manifest;
   CampaignFormat format;
@@ -171,6 +189,11 @@ struct History {
   std::deque<Frame> pending;
   struct Pair { Bytes input, world; };
   std::vector<Pair> frames;
+  std::map<uint32_t, Admission> joins;
+  void RecordJoin(const Admission& a) {
+    if (!valid || a.tick < cursor.tick || a.tick >= max_ticks ||
+        !Bit(a.slot) || cursor.mask != Bit(a.slot)-1 || !joins.emplace(a.tick, a).second) valid = false;
+  }
   std::optional<Checkpoint> checkpoint;
   bool Retain(Checkpoint capture) {
     if (!valid || capture.resume.format != format || capture.resume.settings.epoch != cursor.epoch || capture.tick >= frames.size() ||
@@ -192,7 +215,9 @@ struct History {
   void World(const Bytes& b) {
     if (!valid) return;
     const auto w = WorldFrame::Decode(1, cursor.epoch, b);
-    if (pending.empty() || !w || frames.size() >= max_ticks || !cursor.Accept(pending.front(), *w)) {
+    const auto event = joins.find(cursor.tick);
+    if (pending.empty() || !w || frames.size() >= max_ticks ||
+        !AcceptHistory(cursor, pending.front(), *w, event == joins.end() ? nullptr : &event->second)) {
       valid = false;
       return;
     }
@@ -202,7 +227,7 @@ struct History {
     pending.pop_front();
   }
   template<class Send>
-  void Respond(uint32_t first, const Send& send) const {
+  void Respond(uint32_t first, const Send& send, uint32_t until = max_ticks) const {
     if (!valid) return;
     if (first == opening) {
       for (size_t offset = 0; offset < manifest.size(); offset += page_bytes) {
@@ -215,7 +240,12 @@ struct History {
       }
       return;
     }
-    for (size_t i = first; i < frames.size() && i-first < window; ++i) {
+    for (size_t i = first; i < frames.size() && i < until && i-first < window; ++i) {
+      if (auto it = joins.find(uint32_t(i)); it != joins.end()) {
+        auto event = it->second.Encode(cursor.epoch);
+        event.front() = prior_join;
+        send(event);
+      }
       send(frames[i].input);
       send(frames[i].world);
     }
@@ -245,6 +275,7 @@ struct Receiver {
   unsigned pages = 0;
   std::optional<ReplayStart> start;
   std::optional<ReplayCursor> cursor;
+  std::map<uint32_t, Admission> joins;
   std::map<uint32_t, Frame> inputs;
   std::map<uint32_t, WorldFrame> samples;
   std::map<uint32_t, uint64_t> hashes;
@@ -269,6 +300,13 @@ struct Receiver {
       return true;
     }
     if (!cursor || epoch != cursor->epoch) return false;
+    if (b[0] == prior_join) {
+      b[0] = grant;
+      const auto a = Admission::Decode(epoch, b);
+      if (!a || a->tick-cursor->tick >= window || a->tick >= max_ticks) return false;
+      auto [it, inserted] = joins.try_emplace(a->tick, *a);
+      return inserted || it->second == *a;
+    }
     if (b[0] == bundle) {
       b[0] = Frame::kBundle;
       auto f = Frame::Decode(epoch, b);

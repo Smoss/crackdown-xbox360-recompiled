@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | One late join or reconnect by replaying from launch in a short session | Repeated admissions and bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, race standings at controlled gates and driving | A road race driven between all gates and native Keys to the City menu actions |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -886,30 +886,35 @@ With that queue limit, log 1000 matched all 56 samples and log
 Recreating traffic after the agents have split up remains open.
 Live admission still uses launch history.
 
-### 2C — one late seat from launch history (experimental)
+### 2C — successive late seats from launch history (experimental)
 
-In F8, host a room with one spare seat. With all seats except the final
-one occupied, select **Allow one late join** before starting. Leave this
+In F8, host a room with at least two players in consecutive seats
+starting at 1. Leave one or more seats open at the end of the roster.
+Select **Allow late joins** before starting. Leave this
 unchecked to keep the usual private lock at launch. Keep everyone on
-foot near the Agency pad with its center clear. The last player finds
+foot near the Agency pad with its center clear. Each newcomer in turn finds
 the room, chooses a preset and readies up. Stay in the room until the
 new agent appears. An unsuccessful replay requires leaving the room.
 
 The host keeps at most 9,000 input and world pairs in memory. The
-public room closes to new joins on admission, loss of an original
-player or expiration. Catch-up must finish before the five-minute
+public room closes to new joins when full, on departure of an active
+player or on expiration. Catch-up must finish before the five-minute
 limit. A new guest downloads a paged launch manifest, pulls windows
 of 16 ticks, replays as the host with saving disabled, and submits its
 own skills, weapons and orbs alongside a recent input hash and object
 checksum. The host checks both before scheduling a roster change 45
 ticks ahead. All games allocate the character on the same guest tick,
-with a spare costume reserved at load. The new owner switches camera,
-controller and world role without restarting the simulation.
+with space reserved at load for each vacant seat up to eight models.
+The new owner switches camera, controller and world role without
+restarting the simulation. Later arrivals replay each earlier roster
+change at its original tick, including the new agent's preset, skills,
+weapons and orbs. Missing roster packets trigger a retry before the
+replay can advance across that tick.
 
 This is the replay portion of 2C. Full rooms can now opt into a
-single reconnect instead (see below). Rolling checkpoints and a
-second admission remain open. A slow machine can fail to
-catch up. The checks cover tracked objects and inputs, not every AI
+single reconnect instead (see below). Rolling checkpoint restore
+remains open. A slow machine can fail to catch up.
+The checks cover tracked objects and inputs, not every AI
 or Havok internal. Spawning away from the landing pad, while driving
 or during combat is unverified. Test on a trusted network.
 
@@ -1992,3 +1997,34 @@ the five survivors matched through 1560. Check with `--seconds 38
 --perception --bubbles --drop 4` and the agent checker with
 `--presets`. This verifies six memberships, not six simultaneous
 firefights.
+
+### 2C · Replaying an earlier arrival
+
+Use `tools/mp16-instance.ps1 -AutoRoom -StreetLevel -MultiJoinTest` with
+the loopback worker. Launch a and b first, then c after the host starts
+moving, then d once c is live. This creates one four-seat room. The
+last guest must reproduce the first arrival before requesting its own
+admission. The earlier grant travels separately from the input bundle
+to keep the datagram size bounded. It carries the original tick and
+profile. A conflicting duplicate cannot overwrite the stored grant.
+
+TU6 logs 1226–1229 matched through 130 seconds but showed only three
+costume slots for four presets. Logs 1230–1233 reserved four slots and
+all four local models loaded. Slot 2 lacked a comparison at frame 3360.
+Its vehicle log showed the host sample applied one tick late. At a
+comparison tick a guest now waits up to 100 ms for the exact packet
+before allowing the normal backlog or newer-packet fallback. The
+verifier still rejects any missing comparison.
+
+After the timing change, TU6 logs 1234–1237 matched all 129 one-second
+samples through frame 3870, including frame 3360. Seat 3 joined at
+1673 and seat 4 reproduced that admission with hash CC85C06F7DDB2CCB
+before joining at 3344 with hash 85AACF02E1F676B7. Each new player
+moved on every machine. All four games reserved four costume slots
+and reported both local meshes ready and opaque after the final join.
+All three survivors released seat 4 at 4079 and matched through 4380.
+
+```powershell
+$logs = 1234..1237 | ForEach-Object { "build/mp16-evidence/1234/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 129 --late-seat 4 --successive --fast-output --drop 4 @logs
+```

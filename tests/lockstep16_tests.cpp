@@ -443,10 +443,18 @@ void TestWorld() {
   channel.Reset(17);
   channel.Receive(1,17,packet,80);
   channel.Receive(1,17,packet,81);
-  CHECK(channel.Available(90) && !channel.Available(91));
+  CHECK(channel.CanAdvance(90, 1, 0) && !channel.CanAdvance(91, 1, 0));
+  CHECK(channel.CanAdvance(91, 4, 0));
   CHECK(!channel.Take(89));
   CHECK(channel.Take(90) == frame && !channel.Take(91));
-  CHECK(!channel.Available(90));
+  CHECK(!channel.CanAdvance(90, 4, 1));
+  CHECK(!channel.CanAdvance(90, 4, 1.05));
+  CHECK(channel.CanAdvance(90, 4, 1.11));
+  channel.Reset(17);
+  CHECK(!channel.CanAdvance(90, 4, 2));
+  channel.Receive(1,17,packet,90);
+  CHECK(channel.CanAdvance(90, 4, 2.01));
+  CHECK(channel.Take(90) == frame);
   channel.Receive(1,17,packet,90);
   CHECK(!channel.Take(103));
   while (!packet.empty()) {
@@ -840,6 +848,64 @@ void TestReconnect() {
     hash = f->NextHash();
   }
   CHECK(!host.drift() && !returning.drift());
+}
+
+void TestSequentialJoins() {
+  jip::LaunchRoster roster;
+  roster.initial = 3;
+  CHECK(roster.Allows(4, 3, 3, "third") && roster.Allows(4, 7, 4, "fourth"));
+  CHECK(!roster.Allows(4, 3, 4, "fourth") && !roster.Allows(4, 1, 2, "other"));
+  CHECK(!jip::LaunchRoster::CanLaunch(4, 5));
+  CHECK(!jip::LaunchRoster::CanLaunch(4, 1));
+  CHECK(jip::LaunchRoster::CanLaunch(16, 0x7fff));
+  ReplayStart start{Start{733, 912, 3}, TestWorldRecords()};
+  start.settings.late_join = true;
+  start.settings.skills[0] = TestSkills(1);
+  start.settings.skills[1] = TestSkills(2);
+  jip::History h(start);
+  jip::Receiver r;
+  h.Respond(jip::opening, [&](auto b) { CHECK(r.Receive(733, b)); });
+  CHECK(r.start == start);
+  jip::Admission third{12, 3, 2, TestSkills(3), {1,2,3}, {}};
+  third.orbs.bits[1] = 42;
+  h.RecordJoin(third);
+  for (unsigned t = 0; t < 16; ++t) {
+    Frame f{t, uint16_t(t < 12 ? 3 : 7), false, 4, h.cursor.hash};
+    f.pads[0] = Sample(1,t);
+    WorldFrame w;
+    w.frame = t;
+    h.Input(f);
+    h.World(w.Encode(733));
+  }
+  CHECK(h.valid && h.cursor.mask == 7);
+  h.Respond(0, [&](auto b) { CHECK(b.front() != jip::prior_join); CHECK(r.Receive(733,b)); }, 12);
+  CHECK(r.inputs.size() == 12);
+  for (unsigned t = 0; t < 12; ++t)
+    CHECK(r.cursor->Accept(r.inputs.at(t), r.samples.at(t)));
+  Bytes event;
+  h.Respond(12, [&](auto b) {
+    if (b.front() == jip::prior_join) event = b;
+    else CHECK(r.Receive(733,b));
+  });
+  auto accept = [&](const jip::Admission* a) {
+    return jip::AcceptHistory(*r.cursor, r.inputs.at(12), r.samples.at(12), a);
+  };
+  CHECK(!event.empty() && !accept(nullptr));
+  auto bad = third;
+  bad.slot = 4;
+  CHECK(!accept(&bad));
+  bad = third;
+  ++bad.tick;
+  CHECK(!accept(&bad) && r.cursor->tick == 12 && r.cursor->mask == 3);
+  CHECK(!r.Receive(734,event) && r.Receive(733,event) && r.Receive(733,event));
+  CHECK(r.joins.at(12) == third);
+  auto conflict = event;
+  conflict[10] = 1;
+  CHECK(!r.Receive(733,conflict) && r.joins.at(12) == third);
+  CHECK(accept(&r.joins.at(12)) && !r.Receive(733,event));
+  for (unsigned t = 13; t < 16; ++t)
+    CHECK(r.cursor->Accept(r.inputs.at(t), r.samples.at(t)));
+  CHECK(r.cursor->hash == h.cursor.hash && r.cursor->mask == 7);
 }
 
 void TestJoin() {
@@ -1441,6 +1507,7 @@ int main() {
   TestGuestSave();
   TestCampaignWorld();
   TestReplay();
+  TestSequentialJoins();
   TestJoin();
   TestReconnect();
   TestSupplies();

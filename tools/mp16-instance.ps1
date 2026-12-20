@@ -33,6 +33,7 @@ param(
     [switch]$TrafficTest,
     [switch]$BubbleTest,
     [switch]$JoinTest,
+    [switch]$MultiJoinTest,
     [switch]$ReconnectTest,
     [switch]$BossTest,
     [switch]$SupplyTest,
@@ -50,6 +51,10 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($MultiJoinTest) {
+    if ($ReconnectTest) { throw 'MultiJoinTest and ReconnectTest use different launch rosters.' }
+    $JoinTest = [switch]$true
+}
 if ($ReconnectTest) {
     if ($JoinTest -or -not $Run -or $FromRun -or $TagTest -or $RaceTest) {
         throw 'ReconnectTest needs a dedicated -Run name and no other join or race test.'
@@ -266,7 +271,7 @@ $start.Environment['CRACKDOWN_MP16_ENCOUNTER'] = [string][int]$EncounterTest.IsP
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } else { [string][int]$JoinTest.IsPresent }
+$start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent

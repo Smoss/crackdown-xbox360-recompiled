@@ -366,7 +366,7 @@ std::optional<Spawn> planned;
 uint32_t prepared_controller = 0;
 std::array<uint8_t, kSeats> presets{};
 std::array<Spawn, kSeats> formation{};
-bool reserve_costume = false;
+unsigned reserved_costumes = 0;
 std::optional<AgentSkills> loaded_skills;
 WeaponUnlocks loaded_weapons{};
 OrbProfile loaded_orbs;
@@ -537,10 +537,12 @@ void PrepareCampaign(const CampaignWorld& campaign, int slot) {
   CRACKDOWN_ONLINE_EVENT("[MP16]", "host campaign slot={} bytes={}", slot, campaign.records.size());
 }
 
-void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs) {
+void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs, int room_slots) {
   std::lock_guard lock(mutex);
   planned.reset();
-  reserve_costume = settings.late_join;
+  // Each future player can choose a distinct preset. A full room may
+  // reconnect once with a different preset. Keep the eight-model cap.
+  reserved_costumes = settings.late_join ? std::max(1, room_slots - std::popcount(settings.mask)) : 0;
   if (slot == 1 && orbs && !catching_up && (settings.late_join || Mp16ReplayTest() || Mp16RecordTicks()))
     checkpoint_start = settings;
   presets = settings.presets;
@@ -571,8 +573,7 @@ static std::optional<jip::Admission> staged_join;
 static bool joining_owner = false;
 void StageAdmission(const jip::Admission& admission, bool owner) {
   std::lock_guard lock(mutex);
-  // History closes on the first grant. A subsequent departure can
-  // recreate the launch mask without reopening the admission window.
+  // A launch checkpoint cannot describe a roster changed by admission.
   checkpoint_start.reset();
   pending_checkpoint.reset();
   staged_join = admission;
@@ -1354,8 +1355,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       // matching input. Never stall indefinitely on a lost datagram.
       // A network pump may have queued the boundary after the spawn
       // pass above. Retry it before advancing the guest clock.
-      if (pending.empty() || (staged_join && staged_join->tick == applied) || (current_slot != 1 && pending.size() < 4 &&
-                              !world.Available(applied.load()))) {
+      if (pending.empty() || (staged_join && staged_join->tick == applied) || (current_slot != 1 &&
+          !world.CanAdvance(applied.load(), pending.size(), OnlineNowSeconds()))) {
         guest::Store8(base, timing + lockstep::kSuspendedOffset, 1);
       } else {
         batch.push_back(std::move(pending.front()));
@@ -2200,8 +2201,7 @@ void crackdown::hooks::Mp16CostumePool(PPCContext& ctx, uint8_t* base, GuestFunc
   uint32_t count = 0;
   {
     std::lock_guard lock(mp16::mutex);
-    count = mp16::CostumeCount(mp16::formation);
-    if (mp16::reserve_costume && count < 8) ++count;
+    count = std::min(8u, mp16::CostumeCount(mp16::formation) + mp16::reserved_costumes);
   }
   const auto stock = ctx.r4.u32;
   ctx.r4.u64 = std::max(stock, count);

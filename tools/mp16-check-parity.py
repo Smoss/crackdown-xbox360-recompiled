@@ -266,11 +266,12 @@ def check_fast_output(log, tick):
     print(f"Replay skipped {events[0][1]} draws and muted {events[0][2]} mixer frames through tick {tick}.")
 
 
-def check_join(paths, runs, late, end, returning=False):
+def check_join(paths, runs, late, end, returning=False, successive=False):
     """Match the live grant, physical spawn and new agent movement in every game."""
-    if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and late != len(paths)):
+    if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and not successive and late != len(paths)):
         raise ValueError("expected a four- or six-seat join or reconnect test")
-    mask = (1 << len(paths)) - 1
+    mask = (1 << (late if successive else len(paths))) - 1
+    launch = (1 << (len(paths)-2)) - 1 if successive else mask if returning else mask//2
     boundary = positions = owner = None
     for path, (slot, _, _, spawns) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
@@ -279,7 +280,17 @@ def check_join(paths, runs, late, end, returning=False):
             raise ValueError(f"{path}: missing admission or less than ten seconds of live play")
         grants = re.findall(rf"join scheduled local={slot} seat={late} tick=(\d+)", log)
         hashes = re.findall(rf"join boundary local={slot} tick={tick} mask={mask} hash=([0-9A-F]{{16}})", log)
-        if grants != [str(tick)] or len(hashes) != 1 or boundary not in (None, (tick, hashes[0])):
+        if successive and late == len(paths):
+            pools = re.findall(r"costume pool stock=\d+ presets=\d+ slots=(\d+)", log)
+            skins = re.findall(rf"skin seat={slot} tick=(\d+) ready=true mesh=([0-9A-F]+)/([0-9A-F]+) alpha=255/255", log)
+            if not pools or int(pools[-1]) < late:
+                raise ValueError(f"{path}: too few costume slots for successive arrivals")
+            if not any(tick + 150 <= int(t) <= end and int(a, 16) and int(b, 16) for t,a,b in skins):
+                raise ValueError(f"{path}: local model missing after the final arrival")
+        replayed = successive and slot > late
+        if replayed:
+            hashes = re.findall(rf"replay admission local={slot} seat={late} tick={tick} mask={mask} hash=([0-9A-F]{{16}})", log)
+        if grants != ([] if replayed else [str(tick)]) or len(hashes) != 1 or boundary not in (None, (tick, hashes[0])):
             raise ValueError(f"{path}: inconsistent admission tick or hash")
         boundary = tick, hashes[0]
         points = {int(t): tuple(map(float, xyz.split(","))) for t, xyz in
@@ -287,7 +298,7 @@ def check_join(paths, runs, late, end, returning=False):
                   if tick <= int(t) <= end}
         if slot == late:
             verified = (tick-1)//30*30
-            if (f"join replay seat={late} mask={mask if returning else mask//2}" not in log or
+            if (f"join replay seat={late} mask={launch}" not in log or
                     f"join live seat={late} tick={tick} verified={verified} hash={hashes[0]}" not in log or
                     not re.search(rf"local view slot={late} camera=(\w+) expected=\1\b", log)):
                 raise ValueError(f"{path}: incomplete replay or camera handoff")
@@ -302,7 +313,8 @@ def check_join(paths, runs, late, end, returning=False):
             continue
         observations = [(int(t), float(error)) for t,error in
                         re.findall(rf"slot={late} applied=(\d+) error=([0-9.]+)m", log) if int(t) <= end and (not returning or int(t) >= tick)]
-        if not observations or not tick <= observations[0][0] <= tick + 30 or any(error > .01 for _, error in observations):
+        if not replayed and (not observations or not tick <= observations[0][0] <= tick + 30 or
+                             any(error > .01 for _, error in observations)):
             raise ValueError(f"{path}: missing or incorrect frame-matched positions {observations}")
         if positions is not None and positions != points:
             raise ValueError(f"{path}: late agent positions differ")
@@ -1425,6 +1437,7 @@ def main():
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
+    parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
     parser.add_argument("--resume-from", type=Path, help="export log for a checkpoint replay")
@@ -1432,6 +1445,8 @@ def main():
     args = parser.parse_args()
     if args.resume_from and (not args.replay or args.checkpoints):
         parser.error("--resume-from requires --replay without --checkpoints")
+    if args.successive and (args.late_seat != len(args.logs) or args.checkpoints):
+        parser.error("--successive requires --late-seat matching the room size and no checkpoint test")
     if args.checkpoints and not (args.replay or args.late_seat):
         parser.error("--checkpoints requires --replay or --late-seat")
     if args.fast_output and not (args.replay or args.late_seat or args.reconnect_from):
@@ -1473,8 +1488,14 @@ def main():
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
         raise ValueError("expected one host and distinct guest slots")
     expected = {seat: 15 + i for i, seat in enumerate(sorted(slots - {1}))}
+    late_seats = set()
     if args.late_seat:
-        expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end)
+        late_seats.add(args.late_seat)
+        expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end, successive=args.successive)
+        if args.successive:
+            first = args.late_seat - 1
+            late_seats.add(first)
+            expected[first] = check_join(args.logs, runs, first, expected[args.late_seat]-1, successive=True)
     if returning:
         expected[returning] = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
     if args.checkpoints and args.late_seat:
@@ -1485,14 +1506,14 @@ def main():
         seat = returning or args.late_seat
         for path, run in zip(args.logs, runs):
             log = path.read_text(encoding="utf8", errors="replace")
-            if run[0] == seat:
-                check_fast_output(log, expected[seat])
+            if run[0] == seat or run[0] in late_seats:
+                check_fast_output(log, expected[run[0]])
             elif "replay output restored" in log:
                 raise ValueError(f"{path}: live peer unexpectedly entered replay")
     for slot, _, _, spawns in runs:
         if spawns != expected:
             raise ValueError(f"slot {slot} created agents at {spawns}, expected {expected}")
-    starts = [t for slot, t, _, _ in runs if slot != (returning or args.late_seat)]
+    starts = [t for slot, t, _, _ in runs if slot != returning and slot not in late_seats]
     if (max(starts) - min(starts)).total_seconds() > 10:
         raise ValueError("logs have different session start times")
     host = next(samples for slot, _, samples, _ in runs if slot == 1)
