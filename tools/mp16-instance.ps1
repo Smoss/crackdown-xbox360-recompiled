@@ -143,12 +143,20 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $patch).Hash -ne 'A0D4FE06D6A4A
 }
 $service = "ws://127.0.0.1:$Port/"
 if ($Worker) {
+    # Keep production and retired endpoints in sync with the client.
+    $serviceHeader = Get-Content -Raw -LiteralPath (Join-Path $root 'src\online\online_service.h')
+    $retiredHeader = Get-Content -Raw -LiteralPath (Join-Path $root 'src\service_endpoints.h')
+    $production = [regex]::Match($serviceHeader, 'kDefaultServiceUrl\[\]\s*=\s*"wss://([^/]+)/"')
+    $retired = [regex]::Matches($retiredHeader, 'host\s*==\s*"([^"]+)"')
+    if (-not $production.Success -or $retired.Count -lt 2) {
+        throw 'Cannot verify the client service exclusions for this MP16 Worker.'
+    }
+    $excludedHosts = @($production.Groups[1].Value) + @($retired | ForEach-Object { $_.Groups[1].Value })
     if ($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest) { throw 'The scripted streaming test requires loopback.' }
     if ($PSBoundParameters.ContainsKey('Port') -or -not $Worker.IsAbsoluteUri -or
         $Worker.Scheme -ne 'wss' -or $Worker.UserInfo -or $Worker.PathAndQuery -ne '/' -or
         $Worker.Fragment -or $Worker.HostNameType -notin 'Dns','IPv4' -or
-        $Worker.Host.TrimEnd('.') -in 'crackdown.saulobenigno.workers.dev',
-          'crackdown-lobby.saulobenigno.workers.dev','crackdown-bug-reports.saulobenigno.workers.dev') {
+        $Worker.Host.TrimEnd('.') -in $excludedHosts) {
         throw 'Specify a dedicated wss://host[:port]/ MP16 Worker without -Port or credentials.'
     }
     $service = $Worker.AbsoluteUri
