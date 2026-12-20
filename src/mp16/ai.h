@@ -13,12 +13,14 @@ struct AiObservations {
   std::array<std::atomic<unsigned>, 6> regions{};
   std::atomic<uint16_t> selected{0};
   std::array<std::atomic<uint16_t>, 3> districts{};
+  std::atomic<uint16_t> crowd_sources{0};
   void Clear() {
     targets = 0;
     queries = recycled = 0;
     for (auto& count : regions) count = 0;
     selected = 0;
     for (auto& mask : districts) mask = 0;
+    crowd_sources = 0;
   }
 };
 inline AiObservations observations;

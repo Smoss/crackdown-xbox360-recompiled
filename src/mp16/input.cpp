@@ -1080,9 +1080,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             observations.regions[2].exchange(0), observations.regions[3].exchange(0),
             observations.regions[4].exchange(0), observations.regions[5].exchange(0),
             observations.selected.exchange(0));
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "district frame={} prepare={} traffic={} population={}",
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "district frame={} prepare={} traffic={} population={} crowd={}",
             f.tick, observations.districts[0].exchange(0), observations.districts[1].exchange(0),
-            observations.districts[2].exchange(0));
+            observations.districts[2].exchange(0), observations.crowd_sources.exchange(0));
       }
     }
     // TU6 only cycles the two embedded trackers. Advance one external

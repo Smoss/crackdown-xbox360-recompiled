@@ -97,6 +97,8 @@ site,crackdown_mp16_district_density_index,,82578FD8,,81520014,,,TU6 r10 holds t
 site,crackdown_mp16_district_population_index,,8257A56C,,81550014,,,TU6 r10 holds tracker index for paired spawn banks
 site,crackdown_mp16_district_traffic_index,,82579540,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
 site,crackdown_mp16_district_location_index,,8257A894,,817F0014,,,TU6 r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_crowd_member,,82379BE8,,8169041C,,,TU6 second member test before publishing crowd positions
+site,crackdown_mp16_crowd_controller,,82379D1C,,83ABB3E0,,,TU6 controller supplying second crowd position
 site,crackdown_crowd_anim_step,823308DC,82365AA4,C00AD7CC,C00A8154,,,lfs f0 of 1/30 (value verified)
 site,crackdown_crowd_move_step,8233871C,8236D92C,EC000372,EC000372,,,fmuls f0,f0,f13 of the crowd move (speed * step; same instruction in both builds)
 site,crackdown_crowd_smoothing_step,82338850,8236DAA8,11A06A8C,11A06A8C,,,vspltw v13,v13,0 of the 0.05 velocity smoothing factor (same instruction in both builds)

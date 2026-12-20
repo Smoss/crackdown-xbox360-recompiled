@@ -123,3 +123,20 @@ the docks. No damage or respawn occurred. All three runs passed the
 logs recorded 11 vehicle IDs within 200 metres of the docks destination
 in the slot 2 run and none for slots 3 or 4. District coverage is
 verified, but local vehicle population and combat remain open.
+
+TU6 82379BA0 checks the original network member list before loading
+the second controller for the crowd manager. During a split, MP16
+supplies the member and controller of the rotating region through
+registers. The network roster and camera globals stay unchanged.
+The district check also compares these controller masks on builds
+that log them. Use `--docks-vehicles` to require a nonempty set of
+matching vehicle IDs and first observation ticks within 200 metres
+of the street destination. This check passes on logs 339–342 and
+rejects the empty vehicle set on 335–338.
+
+Logs 347–350 repeated the slot 3 route with the crowd change. All
+four clients selected slot 3 during the first split, covered slots
+2–4 during the full split and cleared the remote source on regroup.
+Checksums and all 12 agent paths passed through frame 1800. The city
+query totals were identical to 335–338. The docks vehicle and combat
+checks still failed.

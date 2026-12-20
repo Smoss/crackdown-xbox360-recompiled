@@ -181,6 +181,40 @@ void PublishRegions(uint8_t* base, const CombatRoster& roster) {
 }
 }  // namespace crackdown::mp16
 
+namespace {
+// 82379BA0 checks network membership first and then reloads the remote
+// controller from a global. No guest calls occur between these loads.
+thread_local uint32_t crowd_controller;
+thread_local int crowd_seat;
+}
+
+void crackdown_mp16_crowd_member(PPCRegister& member) {
+  using namespace crackdown;
+  crowd_controller = 0;
+  if (!mp16::fixed_step || member.u32) return;
+  const auto roster = mp16::combat.load();
+  const int seat = mp16::DistrictSeat(roster.leaders, mp16::AppliedTicks());
+  if (!seat || !roster.HasExternalTracker()) return;
+  const auto controller = roster.controllers[seat - 1];
+  if (!guest::Plausible(controller)) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto entry = mem.Load32(controller + 5264).value_or(0);
+  const auto tracker = mem.Load32(controller + 5280).value_or(0);
+  if (!guest::Plausible(entry) || mem.Load32(entry + 484) != controller ||
+      !guest::Plausible(tracker) || !mem.Readable(tracker, 160)) return;
+  member.u64 = entry;
+  crowd_controller = controller;
+  crowd_seat = seat;
+}
+
+void crackdown_mp16_crowd_controller(PPCRegister& controller) {
+  using namespace crackdown;
+  if (!crowd_controller) return;
+  controller.u64 = crowd_controller;
+  crowd_controller = 0;
+  if (Mp16StreamingTest()) mp16::observations.crowd_sources.fetch_or(mp16::Bit(crowd_seat));
+}
+
 void crackdown_mp16_district_prepare(PPCRegister& value) {
   crackdown::mp16::DistrictTracker(0, value);
 }

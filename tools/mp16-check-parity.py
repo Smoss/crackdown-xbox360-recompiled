@@ -235,6 +235,23 @@ def check_driver(paths, end):
     print("All games wrecked slot 3's car at 900 and respawned the driver at 990.")
 
 
+def check_docks_vehicles(paths):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        arrivals = {}
+        for tick, car, x, z in re.findall(
+                r"tick=(\d+) host=(\d+) xyz=([^,]+),[^,]+,(\S+) speed=", log):
+            if 300 <= int(tick) < 1200 and math.hypot(float(x) - 2733, float(z) + 201) < 200:
+                arrivals.setdefault(int(car), int(tick))
+        if not arrivals:
+            raise ValueError(f"{path}: no vehicles within 200 metres of the docks")
+        if reference is not None and arrivals != reference:
+            raise ValueError(f"{path}: vehicle IDs or arrival ticks differ at the docks")
+        reference = arrivals
+    print(f"All games matched {len(reference)} vehicle arrivals at the docks.")
+
+
 def check_npc_hits(paths, docks):
     reference = None
     for path in paths:
@@ -356,6 +373,7 @@ def check_streaming(paths, end, street=False, tunnel=False, docks=2):
 
 def check_districts(paths, end, docks):
     reference = None
+    crowd_reference = None
     for path in paths:
         log = path.read_text(encoding="utf8", errors="replace")
         rows = [tuple(map(int, row)) for row in re.findall(
@@ -367,6 +385,24 @@ def check_districts(paths, end, docks):
         split = [0, 0, 0]
         leaders = dict((int(t), int(mask)) for t, mask in re.findall(
             r"stream check frame=(\d+) leaders=(\d+)", log))
+        crowd = [(int(t), int(mask)) for t, mask in re.findall(
+            r"district frame=(\d+) .*? crowd=(\d+)", log) if 30 <= int(t) <= end]
+        if crowd_reference is not None and crowd != crowd_reference:
+            raise ValueError(f"{path}: different crowd controller selections")
+        crowd_reference = crowd
+        if crowd:
+            if [t for t, _ in crowd] != [row[0] for row in rows]:
+                raise ValueError(f"{path}: incomplete crowd controller samples")
+            coverage = 0
+            for tick, mask in crowd:
+                if 360 <= tick <= 540 and mask != 1 << (docks - 1):
+                    raise ValueError(f"{path}: wrong crowd controller at {tick}")
+                if 960 <= tick <= 1170:
+                    coverage |= mask
+                if tick >= 1350 and mask:
+                    raise ValueError(f"{path}: crowd controller still active after regroup")
+            if coverage != (leaders[1050] & ~1):
+                raise ValueError(f"{path}: crowd mask {coverage} missed a split region")
         for i, row in enumerate(rows):
             frame, prepare, traffic, population = row
             if reference is not None and reference[i] != row:
@@ -389,6 +425,8 @@ def check_districts(paths, end, docks):
             raise ValueError(f"{path}: district coverage {split} differs from active leaders at 1050")
         reference = rows
     print("All district passes visited all four players during the split.")
+    if crowd_reference:
+        print("All games published the same remote regions to the crowd manager.")
 
 
 def check_regions(paths, end, street, docks):
@@ -468,6 +506,7 @@ def main():
     route.add_argument("--street-level", action="store_true", help="require docks combat and synchronized return")
     parser.add_argument("--docks-slot", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--npc-hits", action="store_true", help="require damage from linked non-player controllers")
+    parser.add_argument("--docks-vehicles", action="store_true", help="compare vehicle arrivals near the docks")
     route.add_argument("--driver", action="store_true", help="require a seated death and synchronized recovery")
     route.add_argument("--tunnel", action="store_true", help="check the Door 1 road samples and return")
     route.add_argument("--streaming", action="store_true", help="require all four live tracker transitions")
@@ -518,6 +557,10 @@ def main():
         if slots != {1, 2, 3, 4} or end < 1200:
             parser.error("driver test requires slots 1 to 4 and at least 40 seconds")
         check_driver(args.logs, end)
+    if args.docks_vehicles:
+        if not (args.streaming or args.street_level) or end < 1350 or slots != {1, 2, 3, 4}:
+            parser.error("docks vehicles require the four-player split for at least 45 seconds")
+        check_docks_vehicles(args.logs)
     if args.streaming or args.street_level or args.tunnel:
         if slots != {1, 2, 3, 4} or end < 1350:
             parser.error("streaming requires slots 1 to 4 and at least 45 seconds")
