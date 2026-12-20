@@ -773,6 +773,20 @@ static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
          guest::Load32(base, body + 4560 + 20) == body;
 }
 
+// The table has a vacant slot before action 12. Its owner is the
+// embedded action controller, not the character itself.
+static uint32_t Action12(uint8_t* base, uint32_t body, bool write) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto p = guest::Load32(base, body + 3280);
+  if (!guest::Plausible(p) || !(write ? mem.Writable(p, 176) : mem.Readable(p, 176)) ||
+      guest::Load32(base, p) != kTu6Action12Vtable ||
+      guest::Load32(base, p + 16) != body + 3200 ||
+      (guest::Load32(base, p + 24) >> 16) != 12) return 0;
+  return p;
+}
+
+constexpr std::array<uint32_t, 4> kActionSamples{48, 128, 144, 160};
+
 static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32_t body) {
   if (!AnimationOwner(base, body, false)) return {};
   jip::AgentAnimation result;
@@ -781,6 +795,15 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
       for (int j = 0; j < 3; ++j)
         pose.columns[i][j] = guest::LoadFloat(base, address + 16*i + 4*j);
   };
+  if (const auto p = Action12(base, body, false)) {
+    jip::ActionPose action;
+    read(action.transform, p + 64);
+    for (size_t i = 0; i < action.samples.size(); ++i)
+      for (int j = 0; j < 3; ++j)
+        action.samples[i][j] = guest::LoadFloat(base, p + kActionSamples[i] + 4*j);
+    action.height = guest::LoadFloat(base, body + 3604);
+    if (action.Valid()) result.action = action;
+  }
   read(result.upper, body + 1184);
   read(result.root, body + 4464);
   uint32_t address = body + 4704;
@@ -806,6 +829,15 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
       for (int j = 0; j < 3; ++j)
         guest::StoreFloat(base, address + 16*i + 4*j, pose.columns[i][j]);
   };
+  if (saved.action) {
+    const auto p = Action12(base, body, true);
+    if (!p) return false;
+    write(saved.action->transform, p + 64);
+    for (size_t i = 0; i < saved.action->samples.size(); ++i)
+      for (int j = 0; j < 3; ++j)
+        guest::StoreFloat(base, p + kActionSamples[i] + 4*j, saved.action->samples[i][j]);
+    guest::StoreFloat(base, body + 3604, saved.action->height);
+  }
   write(saved.upper, body + 1184);
   write(saved.root, body + 4464);
   uint32_t address = body + 4704;

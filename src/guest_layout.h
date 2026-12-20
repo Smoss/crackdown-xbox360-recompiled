@@ -336,6 +336,7 @@ inline constexpr uint32_t kTu6ProfileManager = 0x82E79AD8;
 inline constexpr uint32_t kTu6WeaponProfileType = 0x83090ACC;
 inline constexpr uint32_t kTu6KeysSkillTable = 0x82E7B44C;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
+inline constexpr uint32_t kTu6Action12Vtable = 0x8208D230;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;

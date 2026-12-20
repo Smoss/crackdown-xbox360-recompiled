@@ -1026,6 +1026,25 @@ void TestReplay() {
         CHECK(!jip::AgentAnimation::Decode(bytes, seat, 1500, full.hash));
       }
     }
+    auto& action = saved.action.emplace();
+    action.transform = pose;
+    action.samples[2] = {2550, 71, -3259};
+    action.height = 70.47888f;
+    auto extended = saved.Encode(3, 1500, full.hash);
+    CHECK(extended.size() == jip::AgentAnimation::extended_bytes);
+    CHECK(jip::AgentAnimation::Decode(extended, 3, 1500, full.hash) == saved);
+    if (extended.size() == jip::AgentAnimation::extended_bytes) {
+      auto bad = extended;
+      bad[3] = '1';
+      CHECK(!jip::AgentAnimation::Decode(bad, 3, 1500, full.hash));
+      crackdown::StoreBE32(extended.data(), extended.size() - 4, 0x7fc00000);
+      CHECK(!jip::AgentAnimation::Decode(extended, 3, 1500, full.hash));
+      extended.resize(jip::AgentAnimation::bytes);
+      CHECK(!jip::AgentAnimation::Decode(extended, 3, 1500, full.hash));
+    }
+    action.samples[0][1] = -32768.f;
+    CHECK(saved.Encode(3, 1500, full.hash).empty());
+    saved.action.reset();
     active.current = std::numeric_limits<float>::quiet_NaN();
     CHECK(saved.Encode(1, 1500, full.hash).empty());
     active.current = .0333f;

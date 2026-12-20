@@ -31,22 +31,37 @@ struct AnimationLayer {
   bool CanResume(uint32_t local) const { return clip != UINT32_MAX && clip == local; }
 };
 
+// Action 12 keeps the previous district's pose and sample points.
+// Only the three spatial components of each padded vector are portable.
+struct ActionPose {
+  AnimationPose transform;
+  std::array<Point, 4> samples{};
+  float height = 0;
+  bool operator==(const ActionPose&) const = default;
+  bool Valid() const {
+    return transform.Valid() && std::abs(height) < 32768.f &&
+           std::all_of(samples.begin(), samples.end(), [](const Point& p) { return Bounded(p); });
+  }
+};
+
 // One bounded record per occupied seat, separate from the CP17 header.
 // No clip pointers, allocator state or guest object identities cross runs.
 struct AgentAnimation {
   AnimationPose upper, root;
   std::array<AnimationLayer, 6> layers{};
+  std::optional<ActionPose> action;
   static constexpr size_t bytes = 17 + 2*48 + 6*72;
+  static constexpr size_t extended_bytes = bytes + 48 + 4*12 + 4;
   bool operator==(const AgentAnimation&) const = default;
 
   bool Valid() const {
-    return upper.Valid() && root.Valid() &&
+    return (!action || action->Valid()) && upper.Valid() && root.Valid() &&
            std::all_of(layers.begin(), layers.end(), [](const auto& layer) { return layer.Valid(); });
   }
   Bytes Encode(int seat, uint32_t tick, uint64_t hash) const {
     if (!Bit(seat) || !tick || !Valid()) return {};
-    Bytes data(bytes);
-    StoreBE32(data.data(), 0, 0x414e4931);  // ANI1
+    Bytes data(action ? extended_bytes : bytes);
+    StoreBE32(data.data(), 0, action ? 0x414e4932 : 0x414e4931);  // ANI2 / ANI1
     StoreBE32(data.data(), 4, tick);
     StoreBE64(data.data(), 8, hash);
     data[16] = uint8_t(seat);
@@ -68,12 +83,20 @@ struct AgentAnimation {
       put(uint32_t(layer.events >> 32));
       put(uint32_t(layer.events));
     }
+    if (action) {
+      pose(action->transform);
+      for (const auto& sample : action->samples)
+        for (float v : sample) put(std::bit_cast<uint32_t>(v));
+      put(std::bit_cast<uint32_t>(action->height));
+    }
     return data;
   }
   static std::optional<AgentAnimation> Decode(std::span<const uint8_t> data, int seat,
                                                uint32_t tick, uint64_t hash) {
-    if (data.size() != bytes || !Bit(seat) || !tick || data[16] != seat ||
-        LoadBE32(data.data(), 0) != 0x414e4931 || LoadBE32(data.data(), 4) != tick ||
+    const bool extended = data.size() == extended_bytes;
+    if ((!extended && data.size() != bytes) || !Bit(seat) || !tick || data[16] != seat ||
+        LoadBE32(data.data(), 0) != (extended ? 0x414e4932u : 0x414e4931u) ||
+        LoadBE32(data.data(), 4) != tick ||
         LoadBE64(data.data(), 8) != hash) return {};
     size_t offset = 17;
     auto get = [&]() {
@@ -97,6 +120,13 @@ struct AgentAnimation {
       layer.rate = number();
       layer.events = uint64_t(get()) << 32;
       layer.events |= get();
+    }
+    if (extended) {
+      auto& action = result.action.emplace();
+      pose(action.transform);
+      for (auto& sample : action.samples)
+        for (float& v : sample) v = number();
+      action.height = number();
     }
     if (!result.Valid()) return {};
     return result;

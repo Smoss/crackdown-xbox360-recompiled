@@ -2650,3 +2650,34 @@ remain, while all nine cars match. All 13 selected tests passed.
 Live admission still replays from launch. The next target is the
 agent+3200 state, particularly the indirect calls in 82303F68 and
 the contribution of 8230D068.
+
+### 2C · TU6 action pose after a district change
+
+Logs 1464 and 1465 split each agent's contribution at the indirect
+calls in 82303F68. Logs 1468 and 1469 located the largest difference
+for seats 3 and 4 in action 12 (character+3280). Its transform and
+four sample points still described the previous district. The float
+at character+3604 also retained the old height. The temporary probes
+were removed before building the release used below.
+
+ANI2 adds 100 bytes to ANI1 for those values. Validate the local
+action's vtable, owner and ID before accessing it. Leave the fourth
+word of each vector alone because some contain guest addresses.
+ANI1 remains readable. Only the offline TU6 checkpoint test writes
+these records.
+
+Log 1470 reproduced the four-seat run from logs 1423 through 1426
+for all 70 samples. Log 1471 restored all nine parked cars but
+failed at tick 1500. The raw differences in the four agent checksum
+contributions were +24.87, −1685.40, −5.40 and +6.22. For seats 3
+and 4 these were previously −3126.67 and −8156.60. Seat 2 lost
+a cancellation between action 12 and the inventory. Its inventory
+at character+3616 contributes −1812 after the docks respawn.
+Investigate the native equipment lifecycle before attempting to
+restore it. The guest's linked list and equipment pointers cannot
+be copied across instances.
+
+Logs 1472 and 1473 exported and restored tick 150. All 943 object
+checks and 66 world samples matched through 2100 with input hash
+`6162DFD075FC9DB2`. All 13 selected tests passed. Live joins
+continue to replay from launch.
