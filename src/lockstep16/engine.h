@@ -133,6 +133,8 @@ class LockstepEngine16 {
   uint32_t join_tick_ = 0;
   std::array<uint64_t, kSeats> last_{};
   std::array<uint32_t, kSeats> evict_{};
+  // Delayed traffic from a previous occupant cannot drive a reused seat.
+  std::array<uint32_t, kSeats> admitted_{};
   std::map<uint32_t, Input> inputs_;
   std::map<uint32_t, Frame> frames_;
   std::optional<Drift> drift_, world_drift_;

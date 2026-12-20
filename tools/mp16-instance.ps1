@@ -26,6 +26,7 @@ param(
     [switch]$TrafficTest,
     [switch]$BubbleTest,
     [switch]$JoinTest,
+    [switch]$ReconnectTest,
     [switch]$BossTest,
     [switch]$SupplyTest,
     [switch]$LeaveTest,
@@ -42,6 +43,12 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($ReconnectTest) {
+    if ($JoinTest -or -not $Run -or $FromRun -or $TagTest -or $RaceTest) {
+        throw 'ReconnectTest needs a dedicated -Run name and no other join or race test.'
+    }
+    $JoinTest = [switch]$true
+}
 if ($FastReplay -and -not $ReplayRun) { throw 'FastReplay requires ReplayRun.' }
 if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {
     throw 'FromRun requires a new loopback AutoRoom without skill overrides.'
@@ -113,8 +120,8 @@ $profiles = Join-Path $profiles "runs\$Run"
 $folder = Join-Path $profiles "$label\user_data"
 # A reused run may contain a mixture of played and unplayed seats. Never
 # resume one of those saves into an otherwise fresh lockstep world.
-if ((Test-Path -LiteralPath (Join-Path $folder '4D5307DC\profile')) -or
-    (Test-Path -Path (Join-Path $folder '*\4D5307DC\00000001'))) {
+if (-not $ReconnectTest -and ((Test-Path -LiteralPath (Join-Path $folder '4D5307DC\profile')) -or
+    (Test-Path -Path (Join-Path $folder '*\4D5307DC\00000001')))) {
     $attempt = [guid]::NewGuid().ToString('N')
     Write-Host "Preserving existing campaign for Roam-$label. Starting a fresh MP16 sandbox."
     $folder = Join-Path $profiles "$label\attempts\$attempt\user_data"
@@ -214,7 +221,7 @@ $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresen
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = [string][int]$JoinTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } else { [string][int]$JoinTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent

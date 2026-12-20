@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 
 
-def read(path, end, seats):
+def read(path, end, seats, returning=None):
+    replaced = False
     samples = {}
     slot = start = None
     spawns = {}
@@ -21,7 +22,9 @@ def read(path, end, seats):
                 continue
             if entry := re.search(r"preview registered slot=(\d+) tracker=\w+ frame=(\d+)", line):
                 seat, tick = map(int, entry.groups())
-                if seat in spawns or seat < 2 or seat > 16:
+                if seat in spawns and seat == returning and not replaced and spawns[seat] == 13 + seat:
+                    replaced = True
+                elif seat in spawns or seat < 2 or seat > 16:
                     raise ValueError(f"{path}: unexpected character creation for seat {seat}")
                 spawns[seat] = tick
             if handoff := re.search(r"join live seat=(\d+) tick=", line):
@@ -48,6 +51,8 @@ def read(path, end, seats):
             if count < seats or int(fields["missing"]):
                 raise ValueError(f"{path}: incomplete object set at frame {frame}")
             samples[frame] = fields["native"], count, int(fields["bits"], 16)
+    if returning and not replaced:
+        raise ValueError(f"{path}: missing original spawn or replacement for seat {returning}")
     if not start:
         raise ValueError(f"{path}: no startup clock")
     for frame in range(30, end + 1, 30):
@@ -229,11 +234,11 @@ def check_bubbles(paths, end, quota):
               *(round(size/1048576, 2) for size in row))
 
 
-def check_join(paths, runs, late, end):
+def check_join(paths, runs, late, end, returning=False):
     """Match the live grant, physical spawn and new agent movement in every game."""
-    if late != len(paths) or late not in (4, 6):
-        raise ValueError("expected a four- or six-seat JoinTest")
-    mask = (1 << late) - 1
+    if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and late != len(paths)):
+        raise ValueError("expected a four- or six-seat join or reconnect test")
+    mask = (1 << len(paths)) - 1
     boundary = positions = owner = None
     for path, (slot, _, _, spawns) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
@@ -250,7 +255,7 @@ def check_join(paths, runs, late, end):
                   if tick <= int(t) <= end}
         if slot == late:
             verified = (tick-1)//30*30
-            if (f"join replay seat={late} mask={mask//2}" not in log or
+            if (f"join replay seat={late} mask={mask if returning else mask//2}" not in log or
                     f"join live seat={late} tick={tick} verified={verified} hash={hashes[0]}" not in log or
                     not re.search(rf"local view slot={late} camera=(\w+) expected=\1\b", log)):
                 raise ValueError(f"{path}: incomplete replay or camera handoff")
@@ -264,8 +269,8 @@ def check_join(paths, runs, late, end):
             positions = points
             continue
         observations = [(int(t), float(error)) for t,error in
-                        re.findall(rf"slot={late} applied=(\d+) error=([0-9.]+)m", log) if int(t) <= end]
-        if not observations or observations[0][0] < tick or any(error > .01 for _, error in observations):
+                        re.findall(rf"slot={late} applied=(\d+) error=([0-9.]+)m", log) if int(t) <= end and (not returning or int(t) >= tick)]
+        if not observations or not tick <= observations[0][0] <= tick + 30 or any(error > .01 for _, error in observations):
             raise ValueError(f"{path}: missing or incorrect frame-matched positions {observations}")
         if positions is not None and positions != points:
             raise ValueError(f"{path}: late agent positions differ")
@@ -278,6 +283,35 @@ def check_join(paths, runs, late, end):
         raise ValueError("no shared late agent movement")
     print(f"Seat {late} joined at {boundary[0]} with hash {boundary[1]} and moved on every machine.")
     return boundary[0]
+
+
+def check_reconnect(paths, runs, original, before, end):
+    """Require one original guest log plus the surviving and restarted processes."""
+    seat, started, samples, spawns = before
+    if spawns != {s: 13+s for s in range(2, len(paths)+1)} or not samples:
+        raise ValueError("original guest did not start with the full roster")
+    tick = check_join(paths, runs, seat, end, returning=True)
+    removed = room = None
+    for path, (slot, _, _, _) in zip([original, *paths], [before, *runs]):
+        log = path.read_text(encoding="utf8", errors="replace")
+        ids = re.findall(rf"party joined slot={slot} diag=(\w+)", log)
+        if len(ids) != 1 or room not in (None, ids[0]):
+            raise ValueError(f"{path}: different room or seat")
+        room = ids[0]
+        if path == original:
+            continue
+        drops = re.findall(rf"departure slot={seat} frame=(\d+) detached=true tracking=false bound=false", log)
+        if len(drops) != 1 or removed not in (None, int(drops[0])):
+            raise ValueError(f"{path}: missing or inconsistent controller removal")
+        removed = int(drops[0])
+    host = next(run for run in runs if run[0] == 1)
+    if abs((started-host[1]).total_seconds()) > 10 or not 0 < removed-max(samples) <= 60 or removed >= tick:
+        raise ValueError("invalid departure window or original launch time")
+    for frame in range(30, max(samples)+1, 30):
+        if frame not in samples or samples[frame] != host[2].get(frame):
+            raise ValueError(f"departed guest differed at frame {frame}")
+    print(f"Original seat {seat} matched through {max(samples)}, detached at {removed} and returned at {tick}.")
+    return tick
 
 
 def check_departures(paths, runs, drops, end, duration):
@@ -1279,6 +1313,7 @@ def main():
     parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
+    parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     args = parser.parse_args()
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
@@ -1298,17 +1333,25 @@ def main():
         if len(args.logs) != 4 or end < 900:
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
         check_race(args.logs, args.driver)
-    runs = [read(p, end, len(args.logs)) for p in args.logs]
+    returning = None
+    if args.reconnect_from:
+        if args.late_seat or args.reconnect_from in args.logs:
+            parser.error("--reconnect-from needs a separate original guest log and no --late-seat")
+        before = read(args.reconnect_from, 0, len(args.logs))
+        returning = before[0]
+    runs = [read(p, end, len(args.logs), returning) for p in args.logs]
     slots = {s for s, _, _, _ in runs}
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
         raise ValueError("expected one host and distinct guest slots")
     expected = {seat: 15 + i for i, seat in enumerate(sorted(slots - {1}))}
     if args.late_seat:
         expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end)
+    if returning:
+        expected[returning] = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
     for slot, _, _, spawns in runs:
         if spawns != expected:
             raise ValueError(f"slot {slot} created agents at {spawns}, expected {expected}")
-    starts = [t for slot, t, _, _ in runs if slot != args.late_seat]
+    starts = [t for slot, t, _, _ in runs if slot != (returning or args.late_seat)]
     if (max(starts) - min(starts)).total_seconds() > 10:
         raise ValueError("logs have different session start times")
     host = next(samples for slot, _, samples, _ in runs if slot == 1)

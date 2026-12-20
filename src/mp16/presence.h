@@ -136,6 +136,18 @@ struct PoseFeed {
   uint32_t serial = 0;
   double next = 0;
 
+  // One admission per room. Reserve the upper half of the sequence
+  // space for that connection so delayed packets from the departed
+  // guest cannot replace its successor's pose, even before it sends.
+  void Admit(int self, int seat) {
+    constexpr uint32_t boundary = 1u << 31;
+    if (self == seat) serial = boundary;
+    if (self == 1) {
+      last[seat - 1] = boundary;
+      players[seat - 1].reset();
+    }
+  }
+
   static constexpr size_t kRecord = 22;
   Bytes Encode(uint32_t epoch, uint16_t allowed) {
     Bytes b{kType};

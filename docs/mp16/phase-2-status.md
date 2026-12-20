@@ -766,11 +766,68 @@ ticks ahead. All games allocate the character on the same guest tick,
 with a spare costume reserved at load. The new owner switches camera,
 controller and world role without restarting the simulation.
 
-This is the replay portion of 2C. There is no rolling checkpoint,
-reconnection or second late join yet. A slow machine can fail to
+This is the replay portion of 2C. Full rooms can now opt into a
+single reconnect instead (see below). Rolling checkpoints and a
+second admission remain open. A slow machine can fail to
 catch up. The checks cover tracked objects and inputs, not every AI
 or Havok internal. Spawning away from the landing pad, while driving
 or during combat is unverified. Test on a trusted network.
+
+#### Returning to a full room
+
+A full room with at least three players can enable **Allow one
+reconnect** before launch. The guest must use the same online
+identity, find the same room and ready up again. The room stays
+public during the five-minute window. A different player can occupy
+a directory vacancy, but the host checks the original player ID
+before serving history for a vacated seat. This does not reserve
+the seat in the directory. Host migration is unsupported.
+
+The host keeps recording when one guest leaves. The returning game
+replays the original full roster and the departure. The live host
+verifies the replay before granting a new admission tick. The engine
+clears the previous eviction at that tick, initializes only the
+returning seat's delayed inputs, and rejects packets from earlier
+ticks. The Agent returns at the launch pad. This is a fresh spawn,
+so a car, combat state and unsaved progress are not restored.
+
+For a local test choose a fresh run name. Launch a through d with
+`-Run reconnect1 -AutoRoom -StreetLevel -ReconnectTest`, close one
+guest after the first movement and wait for its controller removal.
+Relaunch that guest with the same arguments. This test explicitly
+reuses its isolated profile and identity. Use the original guest log
+as a separate argument and include the replacement in the live logs.
+
+```powershell
+python tools/mp16-check-parity.py --reconnect-from $original --seconds 120 @live
+```
+
+Logs 926–930 matched all 120 seconds. Slot 3 detached at 411 and
+returned at 2,221. Logs 931–935 exposed a failure for slot 2.
+Guests controlling slots 3 and 4 mistook their host camera pointer
+for an occupied second tracker. They now restore TU6's slot 2
+factory conditions during that spawn and keep their selected cameras.
+Logs 936–940 matched all 120 seconds with slot 2 detached at 409 and
+returning at 2,113. Logs 941–944 also passed a two-minute late join
+with seat 4 entering at 2,076.
+
+A longer run (945–949) exposed a delay in remote position reports.
+After seat 2 left at 1,250 and returned at 3,266, the host ignored
+the new process's packets until 4,573 because its sequence counter
+had restarted. World checksums and tracker positions agreed during
+that gap. The returning guest now uses the upper half of the packet
+sequence range. The host rejects old packets and the parity check
+requires the first frame-matched report within 30 ticks of admission.
+
+In logs 950–954 seat 2 detached at 1,324. All four games agreed on
+tick 3,333 and input hash 318A067DA57B5570 at admission. The host
+and both other guests measured 0.00 m error on that very tick.
+All four matched through frame 3,900 (130 seconds), including the
+returning Agent's movement.
+These were controlled window closes on loopback.
+A connection loss with a long directory grace period may take longer.
+
+#### Joining a room with a spare seat
 
 For a repeatable loopback run start profiles a–c with
 `-AutoRoom -StreetLevel -JoinTest`, then start d with the same flags
@@ -781,6 +838,12 @@ another 12 seconds. Pass the logs to `tools/mp16-check-parity.py` with
 `--late-seat 4 --drop 4 --seconds N` (use 6 for both seat arguments in
 the larger test). N counts from host launch, must include at least ten
 seconds after admission and must end before the departure.
+
+After the position sequence fix, logs 955–960 matched through tick
+2,460. Seat 6 entered at 1,811 (hash 2806B8D1F1969056). All five
+peers measured 0.00 m error for that tick and observed the Agent
+move. They removed seat 6 at 2,473 and matched through 2,790.
+This was a late join into a spare seat, not a six-seat reconnect.
 
 Six-seat diagnostic logs 678–683 matched through frame 4,140. Slot 6
 entered at 3,699 with input hash 75AA139BCE56B996, moved about 11.9 m

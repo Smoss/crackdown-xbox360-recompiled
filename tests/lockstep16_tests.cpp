@@ -682,6 +682,53 @@ void TestReplay() {
   }
 }
 
+void TestReconnect() {
+  jip::LaunchRoster roster;
+  roster.initial = 15;
+  roster.players[2] = "original";
+  CHECK(roster.Allows(4, 11, 3, "original"));
+  CHECK(!roster.Allows(4, 11, 3, "replacement"));
+  CHECK(!roster.Allows(4, 15, 3, "original"));
+  CHECK(!roster.Allows(4, 9, 3, "original"));
+  CHECK(!roster.Allows(4, 11, 1, "original"));
+  CHECK(!roster.Allows(4, 11, 17, "original"));
+  CHECK(!roster.Allows(4, 13, 2, ""));
+  CHECK(jip::LaunchRoster::Full(16) == 65535);
+  roster.initial = 7;
+  CHECK(roster.Allows(4, 7, 4, "newcomer"));
+  CHECK(!roster.Allows(4, 3, 3, "original"));
+
+  Start settings{127, 11, 3};
+  settings.late_join = true;
+  LockstepEngine16 host(settings, 1, 0), old(settings, 2, 0);
+  Bytes stale;
+  auto ignore = [](int, const Bytes&) {};
+  CHECK(!old.Poll(1,Sample(2,0),0,[&](int, const Bytes& b) { stale = b; }));
+  CHECK(host.Receive(2,stale,1,ignore));
+  host.Disconnect(2);
+  uint64_t hash = 0;
+  for (unsigned tick = 0; tick < 10; ++tick) {
+    auto f = host.Poll(2, Sample(1,tick),hash,ignore);
+    CHECK(f && f->mask == (tick < settings.delay + 2u ? 3 : 1));
+    hash = f->NextHash();
+  }
+  CHECK(host.ScheduleJoin(2, 10));
+  LockstepEngine16 returning(settings, 2, 2, 10);
+  for (unsigned tick = 10; tick < 24; ++tick) {
+    auto f = host.Poll(tick,Sample(1,tick),hash,[&](int to, const Bytes& b) {
+      CHECK(to == 2 && returning.Receive(1,b,tick,ignore));
+    });
+    CHECK(f && f->mask == 3);
+    CHECK(!host.Receive(2,stale,tick,ignore));
+    CHECK(returning.Poll(tick,Sample(2,tick),hash,[&](int, const Bytes& b) {
+      CHECK(host.Receive(2,b,tick,ignore));
+    }) == f);
+    CHECK(f->pads[1] == (tick < 10u+settings.delay ? Pad{} : Sample(2,tick-settings.delay)));
+    hash = f->NextHash();
+  }
+  CHECK(!host.drift() && !returning.drift());
+}
+
 void TestJoin() {
   ReplayStart start{Start{733, 912, 7}, TestWorldRecords()};
   for (int s = 1; s <= 3; ++s) start.settings.skills[s-1] = TestSkills(s);
@@ -1053,6 +1100,19 @@ void TestPoseFeed() {
   CHECK(viewer.players[5] && viewer.players[5]->z == -243 && viewer.players[5]->driving);
   CHECK(viewer.players[5]->applied == 12345);
   CHECK(viewer.players[5]->yaw == -1.25f);
+  PoseFeed returning;
+  auto delayed = sender.Encode(77, Bit(6));
+  host.Admit(1, 6);
+  returning.Admit(6, 6);
+  CHECK(!host.players[5]);
+  CHECK(!host.Receive(1, 6, 77, 63, delayed, .2));
+  returning.players[5] = Pose{101, 22, -250, 100, false, 15000};
+  auto first = returning.Encode(77, Bit(6));
+  CHECK(host.Receive(1, 6, 77, 63, first, .2));
+  CHECK(!host.Receive(1, 6, 77, 63, first, .2));
+  CHECK(!host.Receive(1, 6, 77, 63, delayed, .2));
+  CHECK(viewer.Receive(2, 1, 77, 63, host.Encode(77, 63), .2));
+  CHECK(viewer.players[5] && viewer.players[5]->applied == 15000);
   viewer.Expire(31, .3);
   CHECK(!viewer.players[5] && viewer.players[0]);
   viewer.Expire(31, 2);
@@ -1199,6 +1259,7 @@ int main() {
   TestCampaignWorld();
   TestReplay();
   TestJoin();
+  TestReconnect();
   TestSupplies();
   TestPoseFeed();
   HighestSlot();

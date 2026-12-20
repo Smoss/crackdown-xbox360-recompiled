@@ -136,7 +136,7 @@ LockstepEngine16::LockstepEngine16(Start start, int slot, uint64_t now, uint32_t
 
 bool LockstepEngine16::ScheduleJoin(int slot, uint32_t tick) {
   if (joining_) return joining_ == slot && join_tick_ == tick;
-  if (!Bit(slot) || (mask() & Bit(slot)) || evict_[slot-1] || tick < tick_ || tick-tick_ > 256) return false;
+  if (!Bit(slot) || (mask() & Bit(slot)) || tick < tick_ || tick-tick_ > 256) return false;
   joining_ = slot;
   join_tick_ = tick;
   return true;
@@ -173,6 +173,7 @@ bool LockstepEngine16::Receive(int from, std::span<const uint8_t> b, uint64_t no
   if (b.size() < 9 || !(mask() & Bit(from)) || from == slot_ || Get(b, 1, 4) != start_.epoch) return false;
   const auto t = uint32_t(Get(b, 5, 4));
   if (slot_ == 1) {
+    if (t < admitted_[from - 1]) return false;
     if (b[0] == kWorldCheck) {
       const auto it = world_checks_.find(t);
       if (b.size() != 21 || it == world_checks_.end() || evict_[from - 1]) return false;
@@ -236,9 +237,15 @@ std::optional<Frame> LockstepEngine16::Poll(uint64_t now, const Pad& pad, uint64
   if (joining_ && tick_ == join_tick_) {
     start_.mask |= Bit(joining_);
     last_[joining_-1] = now;
+    evict_[joining_-1] = 0;
+    admitted_[joining_-1] = tick_;
     // The new controller cannot have submitted any pre-admission inputs.
     // Prime only its delay window. Preserve every existing seat's pads.
-    for (unsigned i = 0; i < start_.delay; ++i) inputs_[tick_+i].present |= Bit(joining_);
+    for (unsigned i = 0; i < start_.delay; ++i) {
+      auto& input = inputs_[tick_+i];
+      input.pads[joining_-1] = {};
+      input.present |= Bit(joining_);
+    }
     joining_ = 0;
   }
   auto& capture = inputs_[tick_ + start_.delay];

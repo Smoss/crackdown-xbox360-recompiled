@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mp16/replay.h"
+#include <string>
 
 namespace crackdown::mp16 {
 // Pull by the first unconsumed tick. The response can be reordered or
@@ -17,6 +18,26 @@ inline Bytes Header(uint8_t kind, uint32_t epoch, uint32_t tick) {
   StoreBE32(data.data(), 5, tick);
   return data;
 }
+
+// An empty last seat is open to a newcomer. In a full launch the
+// directory must identify the same player in the same vacated seat.
+// Do not infer ownership from a name or a requested slot number.
+struct LaunchRoster {
+  uint16_t initial = 0;
+  std::array<std::string, kSeats> players{};
+
+  static uint16_t Full(int slots) {
+    return Bit(slots) ? uint16_t(2u * Bit(slots) - 1) : 0;
+  }
+  static bool Eligible(int slots, uint16_t launch, int seat) {
+    if (seat <= 1 || seat > slots || !Bit(slots)) return false;
+    return launch == Full(slots) || (seat == slots && launch == Bit(slots)-1);
+  }
+  bool Allows(int slots, uint16_t active, int seat, const std::string& player) const {
+    if (!Eligible(slots, initial, seat) || active != (initial & ~Bit(seat))) return false;
+    return !(initial & Bit(seat)) || (!player.empty() && players[seat-1] == player);
+  }
+};
 
 struct Admission {
   uint32_t tick = 0;

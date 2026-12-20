@@ -917,7 +917,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto character = guest::Load32(base, player + 292) - 32;
     auto& remote = remotes[request - 1];
     const auto previous = guest::Load32(base, kTu6RemoteController);
-    const auto extra = previous && registry.Slot(previous);
+    // After the local camera switch, a guest's remote pointer names the
+    // host even when slot 2 has left and TU6's second tracker is vacant.
+    // Temporarily restore the original launch conditions for its factory.
+    const bool restore_host = request == 2 && previous && previous == player &&
+                              registry.Slot(previous) == 1 && remotes[0].session == wanted;
+    const auto extra = !restore_host && previous && registry.Slot(previous);
     const auto coop = guest::Load32(base, kLayoutTitleUpdate6.coop_session);
     if (guest::Plausible(network) && mem.Readable(network, 1292) &&
         guest::Plausible(streaming) && mem.Readable(streaming, 617)) {
@@ -978,7 +983,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     const bool can_spawn = cameras && mem.Readable(player, 5968) && !coop && !remote.controller && guest::Plausible(network) && mem.Readable(network, 1292) &&
         guest::Plausible(level) && mem.Readable(level, 200) && !guest::Load32(base, level + 196) && guest::Plausible(streaming) &&
-        mem.Readable(streaming, 617) && (!previous || extra) &&
+        mem.Readable(streaming, 617) && (!previous || extra || restore_host) &&
         guest::Load32(base, network + 1048) == guest::Load32(base, network + 1240) &&
         guest::Load32(base, network + 1240) == guest::Load32(base, player + 5264) &&
         guest::Plausible(guest::Load32(base, network + 1240)) &&
@@ -1029,8 +1034,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       name[5] = uint8_t('0' + request % 10);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview member={:08X}", member);
       creating = &remote;
+      if (restore_host) guest::Store32(base, kTu6RemoteController, 0);
       const auto controller = invoke(calls.create_controller, level, 1, member, member + 424);
-      guest::Store32(base, kTu6RemoteController, previous);
+      guest::Store32(base, kTu6RemoteController, restore_host ? 0 : previous);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview controller={:08X}", controller);
       if (guest::Plausible(controller) && guest::Load32(base, member + 484) == controller) {
         guest::Store8(base, member + 315, preset);
@@ -1045,7 +1051,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         spawning = controller;
         source_transform = initial_transform ? initial_transform : character + 272;
         invoke(calls.spawn_controller, scratch + 160, level, controller, 0);
-        if (extra) guest::Store32(base, manager_addr + 480, old_camera);
+        if (extra || restore_host) guest::Store32(base, manager_addr + 480, old_camera);
         spawning = source_transform = 0;
         const auto link = guest::Load32(base, controller + 292);
         CRACKDOWN_ONLINE_EVENT("[MP16]", "preview character link={:08X}", link);
@@ -1073,6 +1079,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           }
         }
       }
+      if (restore_host) guest::Store32(base, kTu6RemoteController, previous);
     }
     creating = nullptr;
   }
