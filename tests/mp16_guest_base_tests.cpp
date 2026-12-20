@@ -8,6 +8,7 @@
 #include "guest/guest_world.h"
 #include "guest_layout.h"
 #include "mp16/players.h"
+#include "guest/mp16_events.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -125,5 +126,40 @@ int main() {
       CHECK(std::abs(ctx.f1.f64 - TrackerFade(x*x, 100.f, scale)) < .00001);
     }
   }
+  // Use the base game's remote branch, never the local campaign member.
+  word(kNetwork, kHeap + 0x40000);
+  constexpr auto table = [](int i) { return kHeap + 0x50000 + i*128; };
+  constexpr auto member = [](int i) { return kHeap + 0x60000 + i*512; };
+  constexpr auto agent = [](int i) { return kHeap + 0x70000 + i*8192; };
+  for (int i = 0; i < kSeats; ++i) {
+    const auto sentinel = Allocate();
+    for (int offset : {0, 4, 8}) word(sentinel + offset, sentinel);
+    base[sentinel + 20] = base[sentinel + 21] = 1;
+    word(table(i) + 40, sentinel);
+    word(table(i) + 48, 0xC0FFEE);
+    word(kEventManager, table(i));
+    base[member(i) + 312] = 1;
+    call(bind_member, agent(i), member(i));
+    CheckPrivateEvents(base, kLayoutBase, agent(i), member(i), table(i), 0);
+    CHECK(LoadBE32(base + member(i), 476) == agent(i));
+    CHECK(LoadBE32(base + agent(i), 4896) == member(i));
+    CHECK(LoadBE32(base + agent(i), 5904) == 1 && !base[agent(i) + 5908]);
+    CHECK(LoadBE32(base + table(i), 44) == 2);
+  }
+  CHECK(nodes.size() == 3*kSeats);
+  for (int n = 0; n < kSeats; ++n) {
+    const int i = (5*n) % kSeats;
+    word(kEventManager, table(i));
+    const auto head = LoadBE32(base + table(i), 40);
+    const auto first_node = LoadBE32(base + head, 0);
+    const auto last_node = LoadBE32(base + head, 8);
+    CHECK(LoadBE32(base + first_node, 12) == 3 && LoadBE32(base + first_node, 16) == agent(i) + 2740);
+    CHECK(LoadBE32(base + last_node, 12) == 16 && LoadBE32(base + last_node, 16) == agent(i) + 2852);
+    call(bind_member, agent(i), 0);
+    CHECK(LoadBE32(base + member(i), 476) == 0 && LoadBE32(base + agent(i), 4896) == 0);
+    CHECK(LoadBE32(base + table(i), 44) == 0 && LoadBE32(base + table(i), 48) == 0xC0FFEE);
+    call(destroy_tree, table(i) + 36);
+  }
+  CHECK(nodes.empty());
   return check::Finish("mp16_guest_base_tests");
 }

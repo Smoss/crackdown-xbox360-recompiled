@@ -79,6 +79,22 @@ using Accessor = std::function<uint32_t(const GuestLayout&)>;
 // Every layout field the record carries, by its record name.
 std::map<std::string, Accessor> Accessors() {
   std::map<std::string, Accessor> a;
+  a["mp16_network"] = [](const GuestLayout& l) { return l.network; };
+  a["mp16_event_manager"] = [](const GuestLayout& l) { return l.event_manager; };
+  a["mp16_controller_member"] = [](const GuestLayout& l) { return l.controller_member; };
+  a["mp16_member_controller"] = [](const GuestLayout& l) { return l.member_controller; };
+  a["mp16_controller_bank"] = [](const GuestLayout& l) { return l.controller_bank; };
+  a["mp16_controller_skills"] = [](const GuestLayout& l) { return l.controller_skills; };
+  a["mp16_controller_event16"] = [](const GuestLayout& l) { return l.controller_event16; };
+  a["mp16_controller_tracker"] = [](const GuestLayout& l) { return l.controller_tracker; };
+  a["mp16_member_ready"] = [](const GuestLayout& l) { return l.member_ready; };
+  a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
+  a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
+  a["mp16_skill_defaults"] = [](const GuestLayout& l) { return l.skill_defaults; };
+  a["mp16_register_result"] = [](const GuestLayout& l) { return l.register_result; };
+  a["mp16_get_skills"] = [](const GuestLayout& l) { return l.get_skills; };
+  a["mp16_skill_virtual"] = [](const GuestLayout& l) { return l.skill_virtual; };
+  a["mp16_character_skills"] = [](const GuestLayout& l) { return l.character_skills; };
   a["mp16_streaming"] = [](const GuestLayout& l) { return l.streaming; };
   a["mp16_fade_radius"] = [](const GuestLayout& l) { return l.fade_radius; };
   a["mp16_fade_scale"] = [](const GuestLayout& l) { return l.fade_scale; };
@@ -182,7 +198,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
-      {"mp16_action_count", crackdown::kTu6ActionCount}, {"mp16_network", crackdown::kTu6Network},
+      {"mp16_action_count", crackdown::kTu6ActionCount},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
       {"mp16_level", crackdown::kTu6Level},
@@ -196,8 +212,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_gang_manager", crackdown::kTu6GangManager},
       {"mp16_gang_clock", crackdown::kTu6GangClock},
       {"mp16_gang_reset_return", crackdown::kTu6GangResetReturn},
-      {"mp16_city_characters", crackdown::kTu6CityCharacters},
-      {"mp16_remote", crackdown::kTu6RemoteController}};
+      {"mp16_city_characters", crackdown::kTu6CityCharacters}};
   for (const Row& row : LoadMap()) {
     if ((row.kind == "data" || row.kind == "return") && tu6_data.contains(row.name)) {
       CHECK(row.tu0.empty() && Hex(row.tu6) == tu6_data.at(row.name));

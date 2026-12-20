@@ -53,8 +53,8 @@ void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster)
   if (!report || gang_table.count < 7 || tick < 1830 || tick > 2100 || tick % 30) return;
   for (int seat = 2; seat <= 4; ++seat) {
     const auto controller = roster.controllers[seat - 1];
-    if (!controller || !guest::CheckedMemory::ForGuestThread().Readable(controller, 8048)) return;
-    const auto bank = guest::Load32(base, controller + 8044);
+    if (!controller || !guest::CheckedMemory::ForGuestThread().Readable(controller, Layout().controller_bank + 4)) return;
+    const auto bank = guest::Load32(base, controller + crackdown::Layout().controller_bank);
     if (bank != 1) return;
     const int gang = seat + 2;
     auto& g = gang_table.gangs[gang];
@@ -334,7 +334,7 @@ void DistrictTracker(unsigned site, PPCRegister& tracker) {
   const auto next = DistrictSeat(roster.leaders, AppliedTicks());
   if (index == 1 && next > 2) {
     const auto controller = roster.controllers[next - 1];
-    const auto p = mem.Load32(controller + 5280).value_or(0);
+    const auto p = mem.Load32(controller + crackdown::Layout().controller_tracker).value_or(0);
     auto* base = guest::Membase();
     if (base && controller && guest::Plausible(p) && mem.Readable(p, 160)) {
       const auto id = guest::Load32(base, p + 20);
@@ -426,9 +426,9 @@ void crackdown_mp16_crowd_member(PPCRegister& member) {
   const auto controller = roster.controllers[seat - 1];
   if (!guest::Plausible(controller)) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto entry = mem.Load32(controller + 5264).value_or(0);
-  const auto tracker = mem.Load32(controller + 5280).value_or(0);
-  if (!guest::Plausible(entry) || mem.Load32(entry + 484) != controller ||
+  const auto entry = mem.Load32(controller + crackdown::Layout().controller_member).value_or(0);
+  const auto tracker = mem.Load32(controller + crackdown::Layout().controller_tracker).value_or(0);
+  if (!guest::Plausible(entry) || mem.Load32(entry + crackdown::Layout().member_controller) != controller ||
       !guest::Plausible(tracker) || !mem.Readable(tracker, 160)) return;
   member.u64 = entry;
   crowd_controller = controller;
@@ -481,7 +481,7 @@ void crackdown_mp16_crowd_primary(PPCRegister& controller) {
   const auto host = roster.controllers[0];
   if (!roster.HasExternalTracker() || !guest::Plausible(host)) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto tracker = mem.Load32(host + 5280).value_or(0);
+  const auto tracker = mem.Load32(host + crackdown::Layout().controller_tracker).value_or(0);
   if (guest::Plausible(tracker) && mem.Readable(tracker, 160)) controller.u64 = host;
 }
 
@@ -506,7 +506,7 @@ bool crackdown_mp16_nearest_tracker_owner(PPCRegister& tracker, PPCRegister& con
   if (!roster.session) return false;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   for (auto c : roster.controllers) {
-    if (!c || mem.Load32(c + 5280).value_or(0) != tracker.u32) continue;
+    if (!c || mem.Load32(c + crackdown::Layout().controller_tracker).value_or(0) != tracker.u32) continue;
     controller.u64 = c;
     return false;
   }

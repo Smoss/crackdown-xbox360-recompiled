@@ -317,7 +317,17 @@ fn,startup initial screen,8266C7D8,826E7608,,,832,800,initial screen state machi
 fn,startup save steps,826739B8,826EFBD8,,,588,588,new save write and close steps; state at +8; ratio 1.00
 fn,online mute list query,829297D0,829B28A0,,,80,80,XUserMuteListQuery: XMsgInProcessCall 0x5800E; identical code; ratio 1.00
 fn,online network error raised,823C49A0,82406A78,,,152,168,sets the network manager error byte; TU6 adds error states; ratio 0.80
-data,mp16_network,,82E79C44,,,,,TU6 82406CC8 network member table owner
+call,MP16 base tree node,8213A2F8,,7D8802A6,,152,,base 24 byte allocation helper called by tracker constructor and event insertion
+data,mp16_network,82DE27E4,82E79C44,,,,,824F6098 and 82556C10 network singleton with local member at +1240
+data,mp16_event_manager,82DE3FB4,82E7B46C,,,,,824F6098 and 82556C10 remote event map at +36
+layout,mp16_controller_member,4896,5264,,,,,824F6098 and 82556C10 controller member link
+layout,mp16_member_controller,476,484,,,,,824F6098 and 82556C10 member controller link
+layout,mp16_controller_bank,5904,8044,,,,,824F6098 and 82556C10 member bank followed by local flag
+layout,mp16_controller_skills,2740,2724,,,,,824F6098 and 82556C10 event 3 listener
+layout,mp16_controller_event16,2852,2836,,,,,824F6098 and 82556C10 event 16 listener
+layout,mp16_controller_tracker,5388,5280,,,,,825034C8 and 82566D60 tracker reference target
+layout,mp16_member_ready,405,413,,,,,8238982C and 823C99A4 remote data ready
+layout,mp16_member_data,408,416,,,,,remote buffer pointer followed by size
 data,mp16_orbs,,82E7B3D4,,,,,TU6 pickup manager ordered table used by type 12
 fn,MP16 boss presentation,,826C8618,,7D8802A6,,656,TU6 event type 2 boss introduction and death or type 4 dossier
 fn,MP16 boss killed,,824129E8,,7D8802A6,,804,TU6 cBossInfo OnKilled updates controller stats and gang state
@@ -333,7 +343,12 @@ site,crackdown_mp16_orb_nearby,,8254E4F4,,7D4858AE,,,TU6 per-agent pickup filter
 data,mp16_armory,,835FB7EC,,,,,TU6 Agency weapon catalog singleton from 82574C80
 data,mp16_level,,82E79AD0,,,,,TU6 824C3198 level instance
 data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and walk two 160-byte trackers at +288
-data,mp16_remote,,82E7B3E0,,,,,TU6 823CAB90 second controller
+data,mp16_remote,82DE3F40,82E7B3E0,,,,,825034C8 and 82566D60 remote controller
+data,mp16_skill_defaults,82BA84E8,82C38AFC,,,,,registration five initial skill levels
+data,mp16_register_result,830A18A4,830C88BC,,,,,registration result word
+data,mp16_get_skills,822989B8,822C1B10,,,,,character skill component getter
+layout,mp16_skill_virtual,1220,1240,,,,,registration skill getter vtable slot
+layout,mp16_character_skills,6368,7104,,,,,skill component from getter
 data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
 site,crackdown_mp16_crowd_view,,8237AA40,,3D608207,,,Build crowd frustum from simulation pose
@@ -402,20 +417,20 @@ call,MP16 checksum object,,8234F8A8,,7D8802A6,,128,TU6 per-object checksum dispa
 fn,MP16 Mp16CharacterPool,,822C2570,,7D8802A6,,240,TU6 player character wrapper pool
 fn,MP16 Mp16CameraProperties,,822BCE08,,7D8802A6,,3492,TU6 serialized camera properties and registration
 fn,MP16 Mp16PlayerPool,,8216B000,,7D8802A6,,760,TU6 build AI player pool
-fn,MP16 Mp16Register,,82566D60,,7D8802A6,,612,TU6 controller lifecycle
-fn,MP16 Mp16BindMember,,82556C10,,7D8802A6,,1072,TU6 controller lifecycle
-call,MP16 insert_event,,825BD038,,7D8802A6,,452,TU6 controller lifecycle
+fn,MP16 Mp16Register,825034C8,82566D60,7D8802A6,7D8802A6,612,612,ratio 1.00 and tracker and skill immediates checked against both images
+fn,MP16 Mp16BindMember,824F6098,82556C10,7D8802A6,7D8802A6,792,1072,ratio 0.80; remote member link and event keys 3 and 16
+call,MP16 insert_event,821399A0,825BD038,7D8802A6,7D8802A6,452,452,ratio 1.00; remote listener insertion called by both member binders
 call,MP16 make_camera,,822AADA8,,7D8802A6,,116,TU6 allocate and construct player camera
-call,MP16 dispatch_member,,825B87B0,,7D8802A6,,472,TU6 remote member event dispatch
+call,MP16 dispatch_member,8254DBF8,825B87B0,7D8802A6,7D8802A6,344,472,ratio 0.63; both level startup passes look up the remote tree at +36; TU6 also checks +60
 call,MP16 link_camera,,822BF8E8,,7D8802A6,,240,TU6 camera list insertion
 call,MP16 tick_tracker,821354C0,82146288,7D8802A6,7D8802A6,560,560,ratio 1.00; update external tracker
 call,MP16 make_tracker,82134BB0,821458E0,7D8802A6,7D8802A6,360,464,ratio 0.47; identical +112 and +124 tree heads and +136 flags; base uses two node helpers
 call,MP16 bind_tracker,82134E10,82145BA8,7D8802A6,7D8802A6,364,364,ratio 1.00; controller lifecycle
 call,MP16 release_tracker,82134F80,82145D18,7D8802A6,7D8802A6,368,368,ratio 1.00; controller lifecycle
 call,MP16 destroy_tracker,82134D80,82145B18,7D8802A6,7D8802A6,140,140,ratio 1.00; controller lifecycle
-call,MP16 destroy_tree,,8249D4F8,,7D8802A6,,104,TU6 controller lifecycle
+call,MP16 destroy_tree,8244A670,8249D4F8,7D8802A6,7D8802A6,104,104,ratio 1.00; both tracker destructors destroy two trees
 call,MP16 allocate_node,,823C03C0,,7D8802A6,,164,TU6 controller lifecycle
-call,MP16 set_skill,,825ADE28,,7D8802A6,,188,TU6 controller lifecycle
+call,MP16 set_skill,82543DB0,825ADE28,7D8802A6,7D8802A6,188,188,ratio 1.00 called five times by controller registration
 fn,MP16 unlock supply point,,823D16A0,,7D8802A6,,108,TU6 shared supply point bank update
 fn,MP16 load host world,,823C97D0,,7D8802A6,,968,TU6 campaign controller creation and two member reader passes
 fn,MP16 read prior guest campaign,,825B7438,,7D8802A6,,220,TU6 reader during guest save

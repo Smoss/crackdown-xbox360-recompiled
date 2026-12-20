@@ -12,7 +12,7 @@ addresses over them). Code, .text, .pdata and all other data are identical. Both
 0.14 snapshot pins.
 
 Function rows must still look like the same function (instruction skeleton similarity not below the row's ratio minus
-0.02). Site and return rows and TU6-only functions with a recorded first instruction must match that word.
+0.02). Site and return rows and single-build functions with a recorded first instruction must match that word.
 """
 import csv
 import difflib
@@ -66,6 +66,36 @@ def similarity(base, tu6, row):
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+def check_registration(image, column, records):
+    """Check the build-specific immediates masked by skeleton matching."""
+    start = int(records["MP16 Mp16Register"][column], 16)
+    words = image.function_words(start, 612)
+
+    def address(high, low):
+        signed = (words[low] & 65535) - (words[low] & 32768) * 2
+        return ((words[high] & 65535) << 16) + signed
+
+    expected = {
+        "mp16_streaming": address(3, 7),
+        "mp16_skill_defaults": address(126, 129),
+        "mp16_register_result": address(147, 149),
+        "mp16_skill_virtual": words[136] & 65535,
+        "mp16_controller_tracker": words[107] & 65535,
+    }
+    failures = 0
+    for name, actual in expected.items():
+        row = records[name]
+        if actual != int(row[column], 16 if row['kind'] == 'data' else 10):
+            print('MISMATCH %s %s: registration references %08X' % (column, name, actual))
+            failures += 1
+    getter = int(records["mp16_get_skills"][column], 16)
+    offset = int(records["mp16_character_skills"][column])
+    if image.function_words(getter, 8) != [0x38630000 | offset, 0x4E800020]:
+        print('MISMATCH %s: skill getter at %08X' % (column, getter))
+        failures += 1
+    return failures
+
+
 def main():
     base_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'tu6', 'tu0_image.bin')
     tu6_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'out', 'tu6', 'default_image.bin')
@@ -74,7 +104,8 @@ def main():
     failures = 0
     checked = 0
     with open(MAP, newline='') as handle:
-        for row in csv.DictReader(handle):
+        rows = list(csv.DictReader(handle))
+        for row in rows:
             kind, name = row['kind'], row['name']
             if kind in ('fn', 'call') and row['tu0'] and row['tu6']:
                 want = re.search(r'ratio (\d\.\d\d)', row['evidence'])
@@ -83,7 +114,8 @@ def main():
                     print('MISMATCH %s %s: similarity %.2f, recorded %s' % (kind, name, got, want.group(1)))
                     failures += 1
                 checked += 1
-            elif kind in ('site', 'return') or (kind in ('fn', 'call') and row['tu6_word'] and not row['tu0']):
+            elif kind in ('site', 'return') or (kind in ('fn', 'call') and (
+                    (row['tu6_word'] and not row['tu0']) or (row['tu0_word'] and not row['tu6']))):
                 for column, image, word in (('tu0', base, 'tu0_word'), ('tu6', tu6, 'tu6_word')):
                     if row[column]:
                         got = image.word(int(row[column], 16))
@@ -91,6 +123,10 @@ def main():
                             print('MISMATCH %s %s %s: word %08X, recorded %s' % (kind, name, column, got, row[word]))
                             failures += 1
                         checked += 1
+    records = {row['name']: row for row in rows}
+    for column, image in [('tu0', base), ('tu6', tu6)]:
+        failures += check_registration(image, column, records)
+        checked += 6
     print('checked %d entries, %d mismatches' % (checked, failures))
     return 1 if failures else 0
 

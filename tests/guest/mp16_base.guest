@@ -18,3 +18,13 @@ host end_free sub_82380C78
 host queue_sector sub_82131B48
 value kPlayerTrackerVtable 0x82074D6C
 value kTrackerRadiusSquared 0x82DE6D4C
+run bind_member sub_824F6098
+run add_event sub_821399A0
+run insert_event sub_82139FE0
+run remove_event sub_8254E940
+run find_event sub_82551C78
+run erase_event sub_82551D30
+run rotate_a sub_82457410
+run rotate_b sub_823854C8
+value kNetwork 0x82DE27E4
+value kEventManager 0x82DE3FB4

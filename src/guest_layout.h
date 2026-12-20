@@ -22,6 +22,22 @@ struct GuestLayout {
   // The checksum manager the co-op sync check sums (src/sync_checksum_dump.h).
   uint32_t sync_checksum_manager;
   uint32_t entity_manager;
+  uint32_t network;
+  uint32_t event_manager;
+  uint32_t controller_member;
+  uint32_t member_controller;
+  uint32_t controller_bank;
+  uint32_t controller_skills;
+  uint32_t controller_event16;
+  uint32_t controller_tracker;
+  uint32_t member_ready;
+  uint32_t member_data;
+  uint32_t remote;
+  uint32_t skill_defaults;
+  uint32_t register_result;
+  uint32_t get_skills;
+  uint32_t skill_virtual;
+  uint32_t character_skills;
   uint32_t streaming;
   uint32_t fade_radius;
   uint32_t fade_scale;
@@ -108,6 +124,22 @@ inline constexpr GuestLayout kLayoutBase = {
     .coop_session = 0x82DE3EA8,
     .sync_checksum_manager = 0x82BAEB78,
     .entity_manager = 0x82DE3F2C,
+    .network = 0x82DE27E4,
+    .event_manager = 0x82DE3FB4,
+    .controller_member = 4896,
+    .member_controller = 476,
+    .controller_bank = 5904,
+    .controller_skills = 2740,
+    .controller_event16 = 2852,
+    .controller_tracker = 5388,
+    .member_ready = 405,
+    .member_data = 408,
+    .remote = 0x82DE3F40,
+    .skill_defaults = 0x82BA84E8,
+    .register_result = 0x830A18A4,
+    .get_skills = 0x822989B8,
+    .skill_virtual = 1220,
+    .character_skills = 6368,
     .streaming = 0x82DE2338,
     .fade_radius = 0x82BAAC08,
     .fade_scale = 0x82BA9054,
@@ -162,13 +194,10 @@ inline constexpr GuestLayout kLayoutBase = {
     .crowd_arrival_count = 176,
 };
 
-inline constexpr uint32_t kTu6EventManager = 0x82E7B46C;
-inline constexpr uint32_t kTu6Network = 0x82E79C44;
 inline constexpr uint32_t kTu6Orbs = 0x82E7B3D4;
 inline constexpr uint32_t kTu6ProfileManager = 0x82E79AD8;
 inline constexpr uint32_t kTu6WeaponProfileType = 0x83090ACC;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
-inline constexpr uint32_t kTu6SaveRegistry = kTu6EventManager;
 inline constexpr uint32_t kTu6CampaignTimeReader = 0x825D1AC0;
 inline constexpr std::array<uint32_t, 6> kTu6WorldWriters{
     0x826CC6C8, 0x82414DC0, 0x825D1AD8, 0x826E66D0, 0x82688468, 0x822176B8};
@@ -184,13 +213,9 @@ inline constexpr uint32_t kTu6GangResetReturn = 0x82554658;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
 inline constexpr uint32_t kTu6Level = 0x82E79AD0;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
-inline constexpr uint32_t kTu6RegisterResult = 0x830C88BC;
-inline constexpr uint32_t kTu6SkillDefaults = 0x82E38AFC;
-inline constexpr uint32_t kTu6GetSkills = 0x822C1B10;
 inline constexpr uint32_t kTu6CameraManager = 0x82E799C0;
 inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
 inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
-inline constexpr uint32_t kTu6RemoteController = 0x82E7B3E0;
 inline constexpr uint32_t kTu6ActionVtable = 0x820B14C8;
 inline constexpr uint32_t kTu6RespawnEvent = 0x83095F60;
 inline constexpr uint32_t kTu6SyncEnabled = 0x82E79A1B;
@@ -212,6 +237,22 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .coop_session = 0x82E7B344,
     .sync_checksum_manager = 0x82C3F4D8,
     .entity_manager = 0x82E7B3CC,
+    .network = 0x82E79C44,
+    .event_manager = 0x82E7B46C,
+    .controller_member = 5264,
+    .member_controller = 484,
+    .controller_bank = 8044,
+    .controller_skills = 2724,
+    .controller_event16 = 2836,
+    .controller_tracker = 5280,
+    .member_ready = 413,
+    .member_data = 416,
+    .remote = 0x82E7B3E0,
+    .skill_defaults = 0x82C38AFC,
+    .register_result = 0x830C88BC,
+    .get_skills = 0x822C1B10,
+    .skill_virtual = 1240,
+    .character_skills = 7104,
     .streaming = 0x82E79778,
     .fade_radius = 0x82C3B438,
     .fade_scale = 0x82C3972C,

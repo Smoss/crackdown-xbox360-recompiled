@@ -1323,3 +1323,47 @@ one sector and checks the controller lists and tree allocations after
 teardown. The node allocators, free callbacks and work queue are test
 doubles. These are isolated guest tests. The base game still has no
 live MP16 launch path.
+
+#### Registration and private event tables
+
+825034C8 (base) and 82566D60 (TU6) attach the controller's tracker
+reference at different offsets. The registered target is at 5388 in
+base and 5280 in TU6. Both load five initial skill levels. The TU6
+host implementation previously read 82E38AFC instead of the native
+82C38AFC. The profile application that follows registration hid the
+difference on fresh agents. The address verifier now checks the
+upper and signed lower immediates, the tracker field, skill virtual,
+getter, and registration result on both pinned images.
+
+The base-game member binder at 824F6098 registers remote listeners
+3 and 16. TU6 at 82556C10 also registers 25. Both use bank one at
+event manager offset 36. TU6's remote dispatcher additionally looks
+in the shared tree at 60. The bindings use separate layouts for
+controller and member links, the data buffer and the ready flag.
+The guest tests compare the private binder against each native map
+and detach in mixed order. The base test covers 16 tables and TU6
+covers six. Synthetic member tables do not exercise a saved base-game
+campaign or its remote dispatcher.
+
+Worker build 3 now supports separate base and TU6 host-routed rooms.
+The guest and build must both match. The MP16 service tests exercise
+four, six and 16 synthetic seats in each pool, slot reuse, and refusal
+of mixed versions in both directions. This does not enable base-game
+clients to launch MP16. The executable still gates live play to TU6.
+
+### TU6 regression after the shared binder changes
+
+Four live games in one local Worker room matched all 60 one-second
+samples through frame 1800 on the scripted district route both before
+(logs 1002–1005) and after (1006–1009) the skill address correction.
+All 12 observer directions passed. The games agreed on 12 vehicle
+arrivals, four NPC hits on seat 2 and its respawn at frame 781.
+
+A separate four-game driving run (1010–1013) also matched through
+frame 1800, including 35 course starts, five leaderboard changes,
+seat 3's wreck at frame 900 and its return on foot at 990. This run
+uses staged gate crossings and ordinary driving input. A full road
+race driven between gates remains open.
+
+The Release build, 12 focused tests, 451 address checks and all
+517 Worker tests (Node 24) passed. The Worker was tested locally.

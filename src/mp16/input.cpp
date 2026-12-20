@@ -1,4 +1,5 @@
 #include "mp16/input.h"
+#include "mp16/member_events.h"
 #include "visibility_grid_guard.h"
 #include "mp16/join.h"
 #include "mp16/ai.h"
@@ -291,8 +292,8 @@ bool PrepareEvents(PPCContext& ctx, uint8_t* base, const Remote& r) {
 void ClearEvents(PPCContext& ctx, uint8_t* base, Remote& r) {
   if (!r.bound) return;
   Call(ctx, base, SelectedGuest().calls->destroy_tree, r.events());
-  guest::Store32(base, r.member() + 484, 0);
-  guest::Store32(base, r.controller + 5264, 0);
+  guest::Store32(base, r.member() + Layout().member_controller, 0);
+  guest::Store32(base, r.controller + Layout().controller_member, 0);
   r.bound = false;
 }
 
@@ -301,15 +302,16 @@ void ClearEvents(PPCContext& ctx, uint8_t* base, Remote& r) {
 // member's own tree and a read-only view of the shared tree. Never swap
 // the game's event manager. Offline members normally have no saved events.
 void DispatchMember(PPCContext& ctx, uint8_t* base, const Remote& r) {
-  if (!r.bound || !guest::Load8(base, r.member() + 413)) return;
-  const auto data = guest::Load32(base, r.member() + 416);
-  const auto bytes = guest::Load32(base, r.member() + 420);
-  const auto manager = guest::Load32(base, kTu6EventManager);
+  if (!r.bound || !guest::Load8(base, r.member() + Layout().member_ready)) return;
+  const auto data = guest::Load32(base, r.member() + Layout().member_data);
+  const auto bytes = guest::Load32(base, r.member() + Layout().member_data + 4);
+  const auto manager = guest::Load32(base, Layout().event_manager);
   const auto mem = guest::CheckedMemory::ForGuestThread();
   if (!bytes || !guest::Plausible(data) || !mem.Readable(data, bytes) ||
       !guest::Plausible(manager) || !mem.Readable(manager + 60, 12)) return;
   for (int pass = 0; pass < 2; ++pass) {
-    std::memcpy(base + r.event_manager() + 60, base + manager + 60, 12);
+    if (RunningBuild() == content::GuestBuild::kTitleUpdate6)
+      std::memcpy(base + r.event_manager() + 60, base + manager + 60, 12);
     auto call = ctx;
     call.r7.u64 = 1;
     Call(call, base, SelectedGuest().calls->dispatch_member, r.event_manager(), data, bytes, pass);
@@ -329,7 +331,7 @@ void RegisterExtra(PPCContext& ctx, uint8_t* base, Remote& r) {
   Call(ctx, base, calls.bind_tracker, tracker, controller, 0, 0);
   // Attach controller's intrusive reference to the tracker, exactly as
   // the title does after allocating a tracker from the two-element list.
-  const auto ref = controller + 5268;
+  const auto ref = controller + Layout().controller_tracker - 12;
   const auto head = tracker + 4;
   const auto first = guest::Load32(base, head + 4);
   guest::Store32(base, ref + 12, tracker);
@@ -341,11 +343,11 @@ void RegisterExtra(PPCContext& ctx, uint8_t* base, Remote& r) {
   r.tracking = true;
   const auto character = guest::Load32(base, controller + 292) - 32;
   std::memcpy(base + tracker + 96, base + character + 320, 12);
-  if (guest::Load32(base, guest::Load32(base, character) + 1240) == kTu6GetSkills) {
+  if (guest::Load32(base, guest::Load32(base, character) + Layout().skill_virtual) == Layout().get_skills) {
     for (int i = 0; i < 5; ++i)
-      Call(ctx, base, calls.set_skill, character + 7104, i, guest::Load8(base, kTu6SkillDefaults + i), 0);
+      Call(ctx, base, calls.set_skill, character + Layout().character_skills, i, guest::Load8(base, Layout().skill_defaults + i), 0);
   }
-  guest::Store32(base, ctx.r3.u32, guest::Load32(base, kTu6RegisterResult));
+  guest::Store32(base, ctx.r3.u32, guest::Load32(base, Layout().register_result));
 }
 thread_local uint32_t spawning = 0, source_transform = 0;
 thread_local Pose spawn_pose;
@@ -484,9 +486,9 @@ uint32_t SkillsOf(uint32_t controller) {
   if (!guest::Plausible(link)) return 0;
   const auto body = link - 32;
   const auto vtable = mem.Load32(body).value_or(0);
-  if (!guest::Plausible(vtable) || mem.Load32(vtable + 1240) != kTu6GetSkills ||
-      !mem.Writable(body + 7104, 342)) return 0;
-  return body + 7104;
+  if (!guest::Plausible(vtable) || mem.Load32(vtable + Layout().skill_virtual) != Layout().get_skills ||
+      !mem.Writable(body + Layout().character_skills, 342)) return 0;
+  return body + Layout().character_skills;
 }
 
 void ApplySkills(PPCContext& ctx, uint8_t* base, uint32_t controller, int slot, const AgentSkills& profile) {
@@ -663,7 +665,7 @@ static bool SerializeWorld(PPCContext& ctx, uint8_t* base, uint32_t writer, Camp
                            const CampaignWorld* restore) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   auto get = [&](uint32_t p) { return mem.Load32(p).value_or(0); };
-  const auto save_registry = get(kTu6SaveRegistry);
+  const auto save_registry = get(Layout().event_manager);
   if (!guest::Plausible(save_registry)) return false;
   const auto& calls = *SelectedGuest().calls;
   const auto shadow = writer + 96;
@@ -1055,14 +1057,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     if (wanted != epoch) return;
     const auto preset = point.preset;
     const auto mem = guest::CheckedMemory::ForGuestThread();
-    const auto network = guest::Load32(base, kTu6Network);
+    const auto network = guest::Load32(base, Layout().network);
     const auto level = guest::Load32(base, kTu6Level);
     const auto streaming = guest::Load32(base, Layout().streaming);
     const auto player = remotes[0].session == wanted ? remotes[0].controller :
         guest::Load32(base, kLayoutTitleUpdate6.player_controller);
     const auto character = guest::Load32(base, player + 292) - 32;
     auto& remote = remotes[request - 1];
-    const auto previous = guest::Load32(base, kTu6RemoteController);
+    const auto previous = guest::Load32(base, Layout().remote);
     // After the local camera switch, a guest's remote pointer names the
     // host even when slot 2 has left and TU6's second tracker is vacant.
     // Temporarily restore the original launch conditions for its factory.
@@ -1131,13 +1133,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         guest::Plausible(level) && mem.Readable(level, 200) && !guest::Load32(base, level + 196) && guest::Plausible(streaming) &&
         mem.Readable(streaming, 617) && (!previous || extra || restore_host) &&
         guest::Load32(base, network + 1048) == guest::Load32(base, network + 1240) &&
-        guest::Load32(base, network + 1240) == guest::Load32(base, player + 5264) &&
+        guest::Load32(base, network + 1240) == guest::Load32(base, player + Layout().controller_member) &&
         guest::Plausible(guest::Load32(base, network + 1240)) &&
         !guest::Load32(base, network + 1052) &&
         (extra ? guest::Load8(base, streaming + 616) == 2 :
                   guest::Load8(base, streaming + 616) == 1 && !(guest::Load8(base, streaming + 584) & 8));
     CRACKDOWN_ONLINE_EVENT("[MP16]", "preview check slot={} safe={} net={:08X} level={:08X} stream={:08X} local={:08X} remote={:08X}",
-                            request, can_spawn, network, level, streaming, player, guest::Load32(base, kTu6RemoteController));
+                            request, can_spawn, network, level, streaming, player, guest::Load32(base, Layout().remote));
     // The UI can draw while the guest allocates a camera and costume.
     // Only report failure once an attempt actually exits without a body.
     preview_status = 0;
@@ -1180,11 +1182,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       name[5] = uint8_t('0' + request % 10);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview member={:08X}", member);
       creating = &remote;
-      if (restore_host) guest::Store32(base, kTu6RemoteController, 0);
+      if (restore_host) guest::Store32(base, Layout().remote, 0);
       const auto controller = invoke(calls.create_controller, level, 1, member, member + 424);
-      guest::Store32(base, kTu6RemoteController, restore_host ? 0 : previous);
+      guest::Store32(base, Layout().remote, restore_host ? 0 : previous);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "preview controller={:08X}", controller);
-      if (guest::Plausible(controller) && guest::Load32(base, member + 484) == controller) {
+      if (guest::Plausible(controller) && guest::Load32(base, member + Layout().member_controller) == controller) {
         guest::Store8(base, member + 315, preset);
         spawn_preset = preset;
         // Use the level's complete spawn sequence, including tracker,
@@ -1202,7 +1204,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         const auto link = guest::Load32(base, controller + 292);
         CRACKDOWN_ONLINE_EVENT("[MP16]", "preview character link={:08X}", link);
         if (guest::Plausible(link)) {
-          const auto tracker = guest::Load32(base, controller + 5280);
+          const auto tracker = guest::Load32(base, controller + Layout().controller_tracker);
           if (registry.Attach(request, {controller, link - 32, tracker})) {
             remote.controller = controller;
             remote.session = wanted;
@@ -1225,7 +1227,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           }
         }
       }
-      if (restore_host) guest::Store32(base, kTu6RemoteController, previous);
+      if (restore_host) guest::Store32(base, Layout().remote, previous);
     }
     creating = nullptr;
   }
@@ -1234,7 +1236,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto host = guest::Load32(base, kLayoutTitleUpdate6.player_controller);
     const auto cameras = guest::Load32(base, kTu6CameraManager);
     const auto camera = guest::Load32(base, owner + 7808);
-    const auto tracker = guest::Load32(base, host + 5280);
+    const auto tracker = guest::Load32(base, host + Layout().controller_tracker);
     const auto link = guest::Load32(base, host + 292);
     const auto mem = guest::CheckedMemory::ForGuestThread();
     // Mirror the game's local-player switch without toggling the Xbox
@@ -1249,7 +1251,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       // That disables gameplay input and skips its controller update.
       // Both characters must keep processing their own input providers.
       guest::Store8(base, owner + 2732, 1);
-      guest::Store32(base, kTu6RemoteController, host);
+      guest::Store32(base, Layout().remote, host);
       invoke(calls.select_player, owner);
       invoke(calls.select_camera, cameras);
       physical_mask.fetch_or(Bit(1));
@@ -1526,7 +1528,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         auto call = ctx;
         call.lr = 0x8259CEE8;
         call.r28.u64 = owner;
-        Call(call, base, calls.unlock_supply, table, guest::Load32(base, owner + 8044), index);
+        Call(call, base, calls.unlock_supply, table, guest::Load32(base, owner + Layout().controller_bank), index);
       }
     }
     for (int s = 1; s <= kSeats; ++s) {
@@ -1543,8 +1545,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto controller = r.controller;
       const auto mem = guest::CheckedMemory::ForGuestThread();
       if (s > 1 && s != current_slot && controller != local_controller && r.storage &&
-          registry.Slot(controller) == s && mem.Load32(controller + 5264) == r.member() &&
-          mem.Load32(r.member() + 484) == controller) {
+          registry.Slot(controller) == s && mem.Load32(controller + Layout().controller_member) == r.member() &&
+          mem.Load32(r.member() + Layout().member_controller) == controller) {
         invoke(calls.remove_entity, controller);
       }
       CRACKDOWN_ONLINE_EVENT("[MP16]", "departure slot={} frame={} detached={} tracking={} bound={}",
@@ -1770,7 +1772,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto model = info ? mem.Load32(info + 512).value_or(0) : 0;
       const bool loaded = guest::Plausible(model) && mem.Readable(model, 3) && guest::Load8(base, model);
       if (inspect) {
-        const auto tracker = guest::Load32(base, r.controller + 5280);
+        const auto tracker = guest::Load32(base, r.controller + Layout().controller_tracker);
         // Accelerated catch-up can inspect several full rosters in one
         // second. Keep the last seats visible in the parity log.
         static LogBudget sectors(256, 100);
@@ -1804,7 +1806,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         const auto controller = s == current_slot ? local_controller : r.controller;
         const auto pose = SamplePose(base, controller);
         if (!pose) continue;
-        const auto tracker = guest::Load32(base, controller + 5280);
+        const auto tracker = guest::Load32(base, controller + Layout().controller_tracker);
         if (!guest::Plausible(tracker) || !guest::CheckedMemory::ForGuestThread().Readable(tracker, 160)) continue;
         active.Attach(s, {controller, 0, tracker, int32_t(pose->x), int32_t(pose->z)});
       }
@@ -2080,18 +2082,14 @@ void crackdown::hooks::Mp16BindMember(PPCContext& ctx, uint8_t* base, GuestFunct
   if (!guest::Load32(base, r->events() + 4) && !mp16::PrepareEvents(ctx, base, *r)) return;
   r->controller = controller;
   const auto& calls = *SelectedGuest().calls;
-  guest::Store32(base, controller + 5264, member);
-  guest::Store32(base, member + 484, controller);
-  guest::Store32(base, controller + 8044, 1);
-  guest::Store8(base, controller + 8048, 0);
   auto add = [&](uint32_t key, uint32_t listener) {
     guest::Store32(base, r->temp(), key);
     guest::Store32(base, r->temp() + 4, listener);
     mp16::Call(ctx, base, calls.insert_event, r->temp() + 16, r->events(), r->temp());
   };
-  add(3, controller + 2724);
-  add(16, controller + 2836);
-  add(25, mp16::Call(ctx, base, calls.shared_listener));
+  mp16::BindRemoteEvents(base, Layout(), controller, member, add, [&] {
+    return calls.shared_listener ? mp16::Call(ctx, base, calls.shared_listener) : 0u;
+  });
   r->bound = true;
 }
 
@@ -2245,7 +2243,7 @@ void crackdown::hooks::Mp16DistrictSpawn(PPCContext& ctx, uint8_t* base, GuestFu
       const auto mem = guest::CheckedMemory::ForGuestThread();
       for (int s = 1; s <= mp16::kSeats; ++s) {
         if (!(roster.leaders & mp16::Bit(s)) || !roster.controllers[s-1] ||
-            mem.Load32(roster.controllers[s-1]+5280).value_or(0) != ctx.r9.u32) continue;
+            mem.Load32(roster.controllers[s-1] + Layout().controller_tracker).value_or(0) != ctx.r9.u32) continue;
         const auto active = mp16::ActiveTraffic(roster.session, s);
         const mp16::TrafficRequest wanted{ctx.r5.u8, ctx.r6.u8, ctx.r7.u8};
         const unsigned budget = Mp16TrafficTest() ? 8 : 32;
@@ -2433,13 +2431,13 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
     original(ctx, base);
   };
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto network = guest::Load32(base, kTu6Network);
+  const auto network = guest::Load32(base, Layout().network);
   if (!guest::Plausible(network)) return fail();
   const auto member = mem.Load32(network + 1048).value_or(0);
-  if (!guest::Plausible(member) || !mem.Writable(member + 413, 11)) return fail();
-  const auto ready = guest::Load8(base, member + 413);
-  const auto data = guest::Load32(base, member + 416);
-  const auto size = guest::Load32(base, member + 420);
+  if (!guest::Plausible(member) || !mem.Writable(member + Layout().member_ready, 11)) return fail();
+  const auto ready = guest::Load8(base, member + Layout().member_ready);
+  const auto data = guest::Load32(base, member + Layout().member_data);
+  const auto size = guest::Load32(base, member + Layout().member_data + 4);
   std::span<const uint8_t> local;
   if (ready) {
     if (!size || size > mp16::kCampaignLimit || !guest::Plausible(data) || !mem.Readable(data, size))
@@ -2480,13 +2478,13 @@ void crackdown::hooks::Mp16LoadWorld(PPCContext& ctx, uint8_t* base, GuestFuncti
   const auto scratch = heap.SystemHeapAlloc(uint32_t(campaign->size()));
   if (!scratch) return fail();
   std::memcpy(base + scratch, campaign->data(), campaign->size());
-  guest::Store32(base, member + 416, scratch);
-  guest::Store32(base, member + 420, uint32_t(campaign->size()));
-  guest::Store8(base, member + 413, 1);
+  guest::Store32(base, member + Layout().member_data, scratch);
+  guest::Store32(base, member + Layout().member_data + 4, uint32_t(campaign->size()));
+  guest::Store8(base, member + Layout().member_ready, 1);
   original(ctx, base);
-  guest::Store8(base, member + 413, ready);
-  guest::Store32(base, member + 416, data);
-  guest::Store32(base, member + 420, size);
+  guest::Store8(base, member + Layout().member_ready, ready);
+  guest::Store32(base, member + Layout().member_data, data);
+  guest::Store32(base, member + Layout().member_data + 4, size);
   heap.SystemHeapFree(scratch);
 }
 
@@ -2589,17 +2587,17 @@ void crackdown::hooks::Mp16SaveSkills(PPCContext& ctx, uint8_t* base, GuestFunct
   if (!mp16::Bit(slot) || !roster.session || roster.session != mp16::epoch)
     return original(ctx, base);
   const auto local = roster.controllers[slot - 1];
-  const auto source = roster.Slot(ctx.r3.u32 - 2724);
+  const auto source = roster.Slot(ctx.r3.u32 - Layout().controller_skills);
   // Extra agents share the second native save interface. Select the
   // owning agent while leaving serialization and file I/O with TU6.
   if (source && local && local == guest::Load32(base, kLayoutTitleUpdate6.player_controller) &&
       mp16::SkillsOf(local)) {
-    ctx.r3.u64 = local + 2724;
+    ctx.r3.u64 = local + Layout().controller_skills;
   }
   if (Mp16StreamingTest())
     CRACKDOWN_ONLINE_EVENT("[MP16]", "save skills local={} source={} selected={} caller={:08X}",
-        slot, source, roster.Slot(ctx.r3.u32 - 2724), uint32_t(ctx.lr));
-  const bool owned = local && ctx.r3.u32 == local + 2724;
+        slot, source, roster.Slot(ctx.r3.u32 - Layout().controller_skills), uint32_t(ctx.lr));
+  const bool owned = local && ctx.r3.u32 == local + Layout().controller_skills;
   original(ctx, base);
   auto expected = mp16::LeaveSave::Writing;
   if (owned) mp16::leave_save.compare_exchange_strong(expected, mp16::LeaveSave::Serialized);

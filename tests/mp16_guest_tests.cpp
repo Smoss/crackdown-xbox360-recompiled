@@ -7,6 +7,7 @@
 #include "check.h"
 #include "guest/guest_world.h"
 #include "mp16/players.h"
+#include "guest/mp16_events.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -613,6 +614,7 @@ int main() {
     StoreBE32(base + kEventManager, 0, table);
     base[member(s) + 312] = 1;
     call(bind_member, controller_at(s), member(s));
+    CheckPrivateEvents(base, kLayoutTitleUpdate6, controller_at(s), member(s), table, kHeap + 0x310000);
     CHECK(LoadBE32(base + member(s), 484) == controller_at(s));
     CHECK(LoadBE32(base + controller_at(s), 8044) == 1);
     CHECK(!base[controller_at(s) + 8048]);
