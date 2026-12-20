@@ -12,6 +12,7 @@
 #include "mp16/gangs.h"
 #include "guest/mp16_events.h"
 #include "guest/mp16_camera.h"
+#include "guest/mp16_world.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
@@ -53,6 +54,7 @@ REX_EXTERN(gang_transition) {
   CHECK(ctx.r4.u32 < 2);
   base[ctx.r3.u32 + kLayoutBase.gang_active + ctx.r4.u32] = ctx.r5.u8;
 }
+REX_EXTERN(water_floor) { ctx.f1.f64 = std::floor(ctx.f1.f64); }
 REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 REX_EXTERN(new_sector_node) { ctx.r3.u64 = Allocate(); }
 REX_EXTERN(new_reference_node) {
@@ -66,10 +68,35 @@ REX_EXTERN(queue_sector) {
   ++queued;
 }
 
+constexpr auto respawn_actor = kHeap + 0xA00000, respawn_owner = respawn_actor + 16384;
+constexpr auto respawn_camera = respawn_owner + 8192, spawn_matrix = respawn_camera + 8192;
+static int spawn_calls;
+REX_EXTERN(forward_event) {}
+REX_EXTERN(find_controller) {
+  CHECK(ctx.r3.u32 == respawn_actor);
+  ctx.r3.u64 = respawn_owner;
+}
+REX_EXTERN(reset_character) { CHECK(ctx.r3.u32 == respawn_actor); }
+REX_EXTERN(respawn_physics) {
+  CHECK(ctx.r3.u32 == respawn_actor + 5168);
+  for (int offset = 0; offset < 64; offset += 4)
+    CHECK(LoadBE32(base + ctx.r4.u32, offset) == LoadBE32(base + spawn_matrix, offset));
+  ++spawn_calls;
+}
+REX_EXTERN(reset_view) { CHECK(ctx.r3.u32 == respawn_camera); }
+REX_EXTERN(notify_spawn) { CHECK(ctx.r4.u32 == respawn_owner); }
+REX_EXTERN(refresh_streaming) { CHECK(ctx.r3.u32 == manager); }
+
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
-void GuestIndirectCall(PPCContext& ctx, uint8_t*, uint32_t target) {
+void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
+  if (WorldVirtual(ctx, base, target, kLayoutBase)) return;
   if (CameraVirtual(ctx, target)) return;
+  if (target == 0x82200020) {
+    CHECK(ctx.r3.u32 == respawn_actor || ctx.r3.u32 == respawn_camera);
+    ctx.r3.u64 = 1;
+    return;
+  }
   if (target == 0x82200018) {
     ctx.r3.u64 = ctx.r4.u32 - 32 + 320;
     return;
@@ -158,6 +185,7 @@ static void TestGangBanks(uint8_t* base) {
 int main() {
   auto* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckWorld(base, kLayoutBase);
   CheckLocalViews(base, kLayoutBase);
   TestGangBanks(base);
   auto call = [&](auto fn, auto... args) {
@@ -192,7 +220,51 @@ int main() {
       CHECK(action[5] == released);
     }
   }
+  // Unlike TU6 the base game has no render option that disables wave
+  // sampling. Hold the same mean and alternate its two texture buffers.
+  constexpr auto ocean = kHeap + 0xB00000, probe = ocean + 1024;
+  word(kLayoutBase.water_manager, ocean);
+  number(ocean + 260, -1.f);
+  number(ocean + 264, 1.f);
+  number(0x820ED560, 128.f);
+  number(0x8206F3D4, 1.f / 255.f);
+  number(0x8207047C, .5f);
+  for (int layer = 0; layer < 2; ++layer) {
+    number(kWaveLayers + 24 + 28*layer, 1.f);
+    word(ocean + 344 + 4*layer, ocean + 16384);
+    word(ocean + 352 + 4*layer, ocean + 32768);
+  }
+  base[ocean + 32768] = 255;
+  for (int phase = 0; phase < 2; ++phase) {
+    word(ocean + 360, phase);
+    auto ctx = Registers(ocean, probe, uint32_t(-1));
+    water_height(ctx, base);
+    const float wave = std::fma(phase ? 0.f : 255.f, 1.f / 255.f, -.5f);
+    CHECK(ctx.f1.f64 == (-1.f + wave) + wave);
+    CHECK(LoadBE32(base + ocean, 260) == std::bit_cast<uint32_t>(-1.f));
+  }
+  word(kLayoutBase.water_manager, 0);
   word(kLayoutBase.streaming, manager);
+  // Run the base character's event dispatch and controller state change.
+  // Supply an attached camera and stop at the physics and UI boundaries.
+  constexpr auto spawn_vt = spawn_matrix + 256, event = spawn_vt + 2048;
+  for (int offset : {104, 124, 196, 468, 1028, 1288}) word(spawn_vt + offset, 0x82200020);
+  word(respawn_camera, spawn_vt);
+  word(respawn_actor, spawn_vt);
+  word(respawn_owner + 292, respawn_actor + 32);
+  word(respawn_owner + kLayoutBase.controller_camera, respawn_camera);
+  word(kLayoutBase.respawn_event, 0x4321);
+  word(event, 0x4321);
+  word(event + 4, spawn_matrix);
+  for (int offset : {0, 20, 40, 60}) number(spawn_matrix + offset, 1.f);
+  number(spawn_matrix + 48, 30.5f);
+  number(spawn_matrix + 52, 12.f);
+  number(spawn_matrix + 56, -93.f);
+  call(respawn_agent, respawn_actor + 24, event);
+  CHECK(spawn_calls == 1);
+  CHECK(LoadBE32(base + respawn_owner, kLayoutBase.controller_spawn_state) == 1);
+  for (int i = 0; i < 16; i += 4)
+    CHECK(LoadBE32(base + respawn_actor, 4192 + i) == LoadBE32(base + spawn_matrix, 48 + i));
   word(manager + 276, manager + 1024);
   word(manager + 288, kPlayerTrackerVtable);
   constexpr auto point = sector + 1024;

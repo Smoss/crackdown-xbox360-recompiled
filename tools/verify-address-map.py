@@ -182,6 +182,49 @@ def check_ai(image, column, records):
     return failures
 
 
+def check_world(image, column, records):
+    def address(name):
+        return int(records['MP16 ' + name][column], 16)
+
+    def word(name, index):
+        return image.word(address(name) + index * 4)
+
+    def global_ref(name, upper, lower):
+        low = word(name, lower)
+        return ((word(name, upper) & 65535) << 16) + (low & 65535) - (low & 32768) * 2
+
+    def calls(name, index, target):
+        site = address(name) + index * 4
+        return image.word(site) == (0x48000001 | ((address(target) - site) & 0x03fffffc))
+
+    motion = [int(records['mp16_motion_' + k][column], 16) for k in ('transform', 'linear', 'angular')]
+    checks = {
+        'water_manager': global_ref('water height', 5, 10),
+        'sync_enabled': global_ref('recompute sync checksum', 7, 8),
+        'explosion_manager': global_ref('explosion caller', 0, 1),
+        'respawn_event': global_ref('agent respawn', 6, 8),
+        'controller_spawn_state': word('respawn state', 28) & 65535,
+        'vehicle_wreck': word('wreck transition', 13) & 65535,
+    }
+    tests = {
+        'motion vtable': struct.pack('>III', *motion) in image.data,
+        'linear velocity': image.word(motion[1]) == 0x396300D0,
+        'angular velocity': image.word(motion[2]) == 0x396300E0,
+        'chassis': word('vehicle update', 232 if column == 'tu0' else 244) == 0x817F02A4,
+        'wreck write': word('wreck transition', 22) == 0x9BDF0000 | checks['vehicle_wreck'],
+        'respawn call': calls('agent respawn', 29 if column == 'tu0' else 42, 'respawn state'),
+        'point blast': calls('point explosion', 35, 'explosion'),
+        'blast manager': calls('explosion caller', 2, 'explosion'),
+    }
+    for key, value in checks.items():
+        row = records['mp16_' + key]
+        tests[key] = int(row[column], 16 if row['kind'] == 'data' else 10) == value
+    for key, ok in tests.items():
+        if not ok:
+            print('MISMATCH %s: world %s' % (column, key))
+    return len(tests), sum(not ok for ok in tests.values())
+
+
 def main():
     base_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'tu6', 'tu0_image.bin')
     tu6_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'out', 'tu6', 'default_image.bin')
@@ -217,6 +260,9 @@ def main():
         checked += 11
         failures += check_ai(image, column, records)
         checked += 13
+        count, errors = check_world(image, column, records)
+        checked += count
+        failures += errors
         start = int(records['MP16 apply pad'][column], 16)
         high = image.word(start + 11 * 4)
         low = image.word(start + 14 * 4)

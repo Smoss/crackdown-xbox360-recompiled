@@ -78,3 +78,17 @@ run find_camera sub_822AB8C0
 run local_controller sub_82566FC8
 host register_local sub_82799570
 host notify_local sub_82799660
+host enter_sync __imp__RtlEnterCriticalSection
+host leave_sync __imp__RtlLeaveCriticalSection
+run sum_world sub_8234F5B8
+run sum_object sub_8234F8A8
+run point_blast sub_823B3A08
+host dispatch_blast sub_823B4380
+run move_body sub_82A12C78
+host notify_body sub_82A12A40
+run set_transform sub_82A11A00
+run set_linear sub_82A11A20
+run set_angular sub_82A11A30
+run update_motion sub_82A2D700
+host init_quaternion sub_8214E870
+run make_quaternion sub_82A2B838

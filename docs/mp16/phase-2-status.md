@@ -1466,3 +1466,29 @@ at 3030, retained the seat 2 and 4 alerts and matched through 3330.
 The nearest and crowd probes passed. No natural nearest-controller
 calls were observed, so enemy acquisition of seats 3 and 4 remains
 unverified. Live base-game play is still gated.
+
+### Base world synchronization
+
+The vehicle tick, water query, explosion dispatch and entity removal
+hooks now have base bindings. The chassis is at +676 on both builds.
+The base wreck byte is at +3056 and TU6 uses +3040. The two motion
+vtables have the same transform and velocity slots but different
+function addresses. The base respawn event at 83071034 sets controller
+state at +5912, where TU6 uses +8052.
+
+Both guest tests run the native rigid body move, matrix conversion,
+velocity setters, point explosion wrapper and checksum pass. The tests
+supply the physics notification, blast dispatch, critical section and
+per-object checksum callbacks. The base test also passes a respawn
+transform through the character handler to the controller and checks
+the physics arguments, state and position history. Its two water
+texture samples differ while the mean height stays fixed. The base
+game lacks the TU6 option to skip wave sampling. MP16 uses the mean
+for open water in both builds.
+
+The Release build, 12 focused tests and 532 image checks passed.
+Four TU6 games in one local room with the eight-car request limit
+(logs 1026–1029) matched all 121 reduced requests, nine arrivals,
+three NPC hits, two explosions at frames 700 and 701 and seat 2's
+respawn at 791. All 12 observer paths and the 60-second world
+comparison passed.

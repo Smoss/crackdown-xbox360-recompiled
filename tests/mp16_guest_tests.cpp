@@ -9,6 +9,7 @@
 #include "mp16/players.h"
 #include "guest/mp16_events.h"
 #include "guest/mp16_camera.h"
+#include "guest/mp16_world.h"
 #include "mp16/ai.h"
 #include "mp16/gangs.h"
 
@@ -294,7 +295,8 @@ static void TestGrid(uint8_t* base) {
     CHECK(LoadBE32(base + grid, offset) == std::bit_cast<uint32_t>(1.f));
 }
 
-void GuestIndirectCall(PPCContext& ctx, u8*, u32 target) {
+void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
+  if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (CameraVirtual(ctx, target)) return;
   if (target == 0x821402E8 || target == 0x82140308) {
     ctx.f1.f64 = 150.;
@@ -329,6 +331,7 @@ void GuestUnexpected(const char* name) {
 int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckWorld(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);
   TestSkillSerialization(base);

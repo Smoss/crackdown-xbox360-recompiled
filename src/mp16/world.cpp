@@ -44,14 +44,14 @@ void WritePoint(uint8_t* base, uint32_t addr, const Point& p) {
 // motion object stores a four-column transform and two velocity vectors.
 bool ReadVehicle(uint8_t* base, Vehicle& v) {
   const auto mem = CheckedMemory::ForGuestThread();
-  if (!Plausible(v.object) || !mem.Writable(v.object, 3124)) return false;
+  if (!Plausible(v.object) || !mem.Writable(v.object, Layout().vehicle_wreck + 1)) return false;
   const auto body = Load32(base, v.object + 676);
   if (!Plausible(body) || !mem.Writable(body, 148)) return false;
   const auto motion = Load32(base, body + 80);
   if (!Plausible(motion) || !mem.Writable(motion, 240)) return false;
   const auto table = Load32(base, motion);
-  if (!Plausible(table) || mem.Load32(table+80) != kTu6MotionTransform ||
-      mem.Load32(table+84) != kTu6MotionLinear || mem.Load32(table+88) != kTu6MotionAngular) return false;
+  if (!Plausible(table) || mem.Load32(table+80) != Layout().motion_transform ||
+      mem.Load32(table+84) != Layout().motion_linear || mem.Load32(table+88) != Layout().motion_angular) return false;
   const uint32_t type = Load32(base, v.object) - 0x82000000u;
   if (type >= 0x140000 || !type) return false;
   auto& c = v.state;
@@ -64,7 +64,7 @@ bool ReadVehicle(uint8_t* base, Vehicle& v) {
   c.velocity = ReadPoint(base, motion+208);
   c.spin = ReadPoint(base, motion+224);
   c.health = LoadFloat(base, v.object+400);
-  c.wreck = Load8(base, v.object+3040) != 0;
+  c.wreck = Load8(base, v.object + Layout().vehicle_wreck) != 0;
   if (!c.id) {
     c.id = ++sim.next;
     c.origin = c.position;
@@ -112,7 +112,7 @@ void Move(PPCContext& ctx, uint8_t* base, uint32_t scratch, Vehicle& v, const Ca
 }
 
 void Destroy(PPCContext& ctx, uint8_t* base, Vehicle& v) {
-  if (Load8(base, v.object+3040)) return;
+  if (Load8(base, v.object + Layout().vehicle_wreck)) return;
   StoreFloat(base, v.object+400, 0);
   PPCContext call = ctx;
   call.r3.u64 = v.object;
@@ -176,7 +176,7 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
 void DispatchBlasts(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& packet) {
   for (const auto& b : packet.blasts) {
     if (b.id <= sim.dispatched.last) continue;
-    const auto manager = Load32(base, kTu6ExplosionManager);
+    const auto manager = Load32(base, Layout().explosion_manager);
     const auto mem = CheckedMemory::ForGuestThread();
     if (!Plausible(manager) || !mem.Readable(manager,352)) continue;
     const auto entry = manager+288+4*b.type;
@@ -282,7 +282,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
     sum += contribution;
     return true;
   };
-  const bool native = Load8(base,kTu6SyncEnabled) && Load32(base,manager+20) != Load32(base,manager+16);
+  const bool native = Load8(base,Layout().sync_enabled) && Load32(base,manager+20) != Load32(base,manager+16);
   if (native) {
     auto call = ctx;
     call.r3.u64 = manager;
@@ -502,7 +502,7 @@ void crackdown::hooks::Mp16WaterHeight(PPCContext& ctx, uint8_t* base, GuestFunc
   // same result it returns when wave sampling is disabled. Local zones
   // and the no-water sentinels have their own native height rules.
   if (mp16::fixed_step && ctx.r5.s32 == -1) {
-    const auto water = guest::Load32(base, kTu6WaterManager);
+    const auto water = guest::Load32(base, Layout().water_manager);
     if (guest::Plausible(water) && water == ctx.r3.u32) {
       ctx.f1.f64 = guest::LoadFloat(base, water + 260);
       return;
@@ -519,7 +519,7 @@ void crackdown::hooks::Mp16VehicleTick(PPCContext& ctx, uint8_t* base, GuestFunc
 void crackdown::hooks::Mp16Blast(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   using namespace mp16;
   if (!fixed_step || !sim.session || ctx.r5.u32 >= 16 ||
-      ctx.r3.u32 != guest::Load32(base,kTu6ExplosionManager)) return original(ctx,base);
+      ctx.r3.u32 != guest::Load32(base,Layout().explosion_manager)) return original(ctx,base);
   // The host decides the location and type. A replay uses TU6's point
   // wrapper, which dispatches through this same entry with local pointers.
   const auto position = ReadPoint(base,ctx.r4.u32+48);

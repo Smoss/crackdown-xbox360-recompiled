@@ -103,6 +103,15 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
   a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
   a["mp16_crowd_eligible"] = [](const GuestLayout& l) { return l.crowd_eligible; };
+  a["mp16_water_manager"] = [](const GuestLayout& l) { return l.water_manager; };
+  a["mp16_sync_enabled"] = [](const GuestLayout& l) { return l.sync_enabled; };
+  a["mp16_explosion_manager"] = [](const GuestLayout& l) { return l.explosion_manager; };
+  a["mp16_motion_transform"] = [](const GuestLayout& l) { return l.motion_transform; };
+  a["mp16_motion_linear"] = [](const GuestLayout& l) { return l.motion_linear; };
+  a["mp16_motion_angular"] = [](const GuestLayout& l) { return l.motion_angular; };
+  a["mp16_respawn_event"] = [](const GuestLayout& l) { return l.respawn_event; };
+  a["mp16_vehicle_wreck"] = [](const GuestLayout& l) { return l.vehicle_wreck; };
+  a["mp16_controller_spawn_state"] = [](const GuestLayout& l) { return l.controller_spawn_state; };
   a["mp16_member_ready"] = [](const GuestLayout& l) { return l.member_ready; };
   a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
   a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
@@ -211,19 +220,12 @@ void TestRecordMatchesTheLayout() {
   std::set<std::string> covered;
   std::map<std::string, uint32_t> tu6_data = {
       {"mp16_action_vtable", crackdown::kTu6ActionVtable},
-      {"mp16_respawn_event", crackdown::kTu6RespawnEvent},
-      {"mp16_sync_enabled", crackdown::kTu6SyncEnabled},
-      {"mp16_explosion_manager", crackdown::kTu6ExplosionManager},
-      {"mp16_motion_transform", crackdown::kTu6MotionTransform},
-      {"mp16_motion_linear", crackdown::kTu6MotionLinear},
-      {"mp16_motion_angular", crackdown::kTu6MotionAngular},
       {"mp16_profile_manager", crackdown::kTu6ProfileManager},
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
-      {"mp16_water_manager", crackdown::kTu6WaterManager},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},

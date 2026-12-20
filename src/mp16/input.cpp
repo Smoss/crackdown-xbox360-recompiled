@@ -1409,7 +1409,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           guest::StoreFloat(base, transform + 52, vitality[i]->y);
           guest::StoreFloat(base, transform + 56, vitality[i]->z);
           guest::StoreFloat(base, transform + 60, 1.f);
-          guest::Store32(base, event, guest::Load32(base, kTu6RespawnEvent));
+          guest::Store32(base, event, guest::Load32(base, Layout().respawn_event));
           guest::Store32(base, event + 4, transform);
           invoke(calls.respawn_agent, body + 24, event);
           remotes[i].spawned = applied.load();
@@ -1740,12 +1740,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                 i+1, f.tick, choice, destination.x, destination.y, destination.z);
           }
         }
-        guest::Store32(base, event, guest::Load32(base, kTu6RespawnEvent));
+        guest::Store32(base, event, guest::Load32(base, Layout().respawn_event));
         guest::Store32(base, event + 4, transform);
         invoke(calls.respawn_agent, body + 24, event);
         r.spawned = applied.load();
         CRACKDOWN_ONLINE_EVENT("[MP16]", "ring respawn slot={} frame={} state={}",
-            i+1, applied.load(), guest::Load32(base, controller + 8052));
+            i+1, applied.load(), guest::Load32(base, controller + Layout().controller_spawn_state));
       }
     }
     // Mirror the end of the title's spawn transition for offline members.
@@ -1760,7 +1760,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       const auto link = guest::Load32(base, r.controller + 292);
       if (!guest::Plausible(link)) continue;
       const auto body = link - 32;
-      const auto state = guest::Load32(base, r.controller + 8052);
+      const auto state = guest::Load32(base, r.controller + Layout().controller_spawn_state);
       const auto flags = guest::Load8(base, body + 187);
       // 822C5068 resolves the character's model via +152/+512.
       // Calling display while its streaming handles are pending can

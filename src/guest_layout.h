@@ -36,6 +36,15 @@ struct GuestLayout {
   uint32_t gang_pause;
   uint32_t gang_reset_register;
   uint32_t crowd_eligible;
+  uint32_t water_manager;
+  uint32_t sync_enabled;
+  uint32_t explosion_manager;
+  uint32_t motion_transform;
+  uint32_t motion_linear;
+  uint32_t motion_angular;
+  uint32_t respawn_event;
+  uint32_t vehicle_wreck;
+  uint32_t controller_spawn_state;
   uint32_t controller_member;
   uint32_t member_controller;
   uint32_t controller_bank;
@@ -161,6 +170,15 @@ inline constexpr GuestLayout kLayoutBase = {
     .gang_pause = 0,
     .gang_reset_register = 29,
     .crowd_eligible = 2697,
+    .water_manager = 0x82DE4338,
+    .sync_enabled = 0x82DE25C7,
+    .explosion_manager = 0x82DE2644,
+    .motion_transform = 0x82988AC0,
+    .motion_linear = 0x82988AE0,
+    .motion_angular = 0x82988AF0,
+    .respawn_event = 0x83071034,
+    .vehicle_wreck = 3056,
+    .controller_spawn_state = 5912,
     .controller_member = 4896,
     .member_controller = 476,
     .controller_bank = 5904,
@@ -253,15 +271,8 @@ inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
-inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
 inline constexpr uint32_t kTu6DistrictManager = 0x82E7B9F0;
 inline constexpr uint32_t kTu6ActionVtable = 0x820B14C8;
-inline constexpr uint32_t kTu6RespawnEvent = 0x83095F60;
-inline constexpr uint32_t kTu6SyncEnabled = 0x82E79A1B;
-inline constexpr uint32_t kTu6ExplosionManager = 0x82E79A9C;
-inline constexpr uint32_t kTu6MotionTransform = 0x82A11A00;
-inline constexpr uint32_t kTu6MotionLinear = 0x82A11A20;
-inline constexpr uint32_t kTu6MotionAngular = 0x82A11A30;
 inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
@@ -289,6 +300,15 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .gang_pause = 80,
     .gang_reset_register = 30,
     .crowd_eligible = 2689,
+    .water_manager = 0x82E7B7F0,
+    .sync_enabled = 0x82E79A1B,
+    .explosion_manager = 0x82E79A9C,
+    .motion_transform = 0x82A11A00,
+    .motion_linear = 0x82A11A20,
+    .motion_angular = 0x82A11A30,
+    .respawn_event = 0x83095F60,
+    .vehicle_wreck = 3040,
+    .controller_spawn_state = 8052,
     .controller_member = 5264,
     .member_controller = 484,
     .controller_bank = 8044,
