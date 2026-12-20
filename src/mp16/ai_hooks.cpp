@@ -31,16 +31,16 @@ bool UsesGangTable(const CombatRoster& roster) {
 
 bool SyncGangs(uint8_t* base, const CombatRoster& roster) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto manager = mem.Load32(kTu6GangManager).value_or(0);
+  const auto manager = mem.Load32(Layout().gang_manager).value_or(0);
   if (!guest::Plausible(manager) || !mem.Readable(manager, 192)) return false;
   const auto bytes = guest::Load32(base, manager + 128) - (manager + 144);
   std::array<uint32_t, GangTable::capacity> list{};
   if (!bytes || bytes % 4 || bytes > sizeof(list)) return false;
   for (size_t i = 0; i < bytes / 4; ++i) {
     list[i] = guest::Load32(base, manager + 144 + 4 * i);
-    if (!guest::Plausible(list[i]) || !mem.Writable(list[i], 12210)) return false;
+    if (!guest::Plausible(list[i]) || !mem.Writable(list[i], Layout().gang_dispatch + 1)) return false;
   }
-  gang_table.Sync(roster, base, list, bytes / 4);
+  gang_table.Sync(roster, base, list, bytes / 4, Layout());
   gang_session = roster.session;
   return true;
 }
@@ -63,7 +63,7 @@ void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster)
     if (tick == 1830) {
       for (unsigned n = 0; n < limit; ++n) {
         auto call = ctx;
-        call.lr = kTu6EnforcerEventReturn;
+        call.lr = Layout().enforcer_event_return;
         call.r25.u64 = controller;
         call.r4.u64 = gang;
         call.r5.u64 = 0;
@@ -143,7 +143,7 @@ void Mp16CityVehicleState(PPCContext& ctx, uint8_t* base, GuestFunction original
 void Mp16GangEvent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   mp16::GangEvent event(ctx.lr, ctx.r5.u32, ctx.r6.u32, ctx.r25.u32);
-  if (changing_gang || ctx.lr != kTu6EnforcerEventReturn || ctx.r5.u32 != 0)
+  if (changing_gang || ctx.lr != Layout().enforcer_event_return || ctx.r5.u32 != 0)
     return original(ctx, base);
   const auto roster = mp16::combat.load();
   const int seat = roster.Slot(ctx.r25.u32);
@@ -154,7 +154,7 @@ void Mp16GangEvent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   std::array<uint8_t, GangTable::capacity> flags{};
   for (size_t i = 0; i < gang_table.count; ++i) {
     auto& g = gang_table.gangs[i];
-    flags[i] = base[g.address + 92 + ctx.r6.u32];
+    flags[i] = base[g.address + g.active_offset + ctx.r6.u32];
     g.Begin(base + g.address, seat - 1);
   }
   changing_gang = true;
@@ -174,12 +174,13 @@ void Mp16GangRating(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!SyncGangs(base, roster)) return original(ctx, base);
   const auto address = ctx.r3.u32;
   const int bank = ctx.r5.u32;
-  const int seat = ctx.lr == kTu6GangResetReturn ? roster.Slot(ctx.r30.u32) : 0;
+  const auto controller = Layout().gang_reset_register == 29 ? ctx.r29.u32 : ctx.r30.u32;
+  const int seat = ctx.lr == Layout().gang_reset_return ? roster.Slot(controller) : 0;
   original(ctx, base);
   for (size_t i = 0; i < gang_table.count; ++i) {
     auto& g = gang_table.gangs[i];
     if (g.address != address) continue;
-    const float value = guest::LoadFloat(base, address + 84 + bank * 4);
+    const float value = guest::LoadFloat(base, address + g.rating_offset + bank * 4);
     // One controller being reset must not erase other agents' ratings.
     // Campaign-wide gang changes still apply to everyone in that bank.
     for (int s = 0; s < kSeats; ++s) {
@@ -202,7 +203,7 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   std::lock_guard lock(gang_mutex);
   if (!transition || !guest::Plausible(timer) || !mem.Writable(timer, 16) ||
       !SyncGangs(base, roster)) return original(ctx, base);
-  const auto now = guest::Load32(base, kTu6GangClock);
+  const auto now = guest::Load32(base, Layout().gang_clock);
   const int32_t elapsed = int32_t(now - guest::Load32(base, timer + 12));
   guest::Store32(base, timer + 12, now);
   if (Mp16GangTest() && elapsed > 0) ProbeGangEvents(ctx, base, roster);
@@ -218,7 +219,7 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
         transition(call, base);
         if (Mp16StreamingTest())
           CRACKDOWN_ONLINE_EVENT("[MP16]", "gang change frame={} gang={} bank={} owner={} active={}",
-              AppliedTicks(), guest::Load32(base, gang + 104), bank, owner, active);
+              AppliedTicks(), guest::Load32(base, gang + Layout().gang_id), bank, owner, active);
       });
   const auto scene = Positions(mem, base, roster);
   const int remote = DistrictSeat(roster.leaders, AppliedTicks());
@@ -271,10 +272,10 @@ void Mp16IndexedAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!roster.HasExternalTracker() &&
       (!UsesGangTable(roster) || !(district_actor || ctx.lr == kTu6EnforcerActorReturn ||
                                   ctx.lr == kTu6EnforcerAllyReturn))) return original(ctx, base);
-  const auto actor = ctx.lr == kTu6DistrictOwnerReturn ? district_actor :
+  const auto actor = ctx.lr == Layout().district_owner_return ? district_actor :
       mp16::GangEvent::Controller(roster, ctx.lr, ctx.r3.u32);
   const auto controller = actor ? actor : mp16::IndexedController(roster, ctx.r3.u32,
-      ctx.lr == kTu6DistrictOwnerReturn, mp16::AppliedTicks());
+      ctx.lr == Layout().district_owner_return, mp16::AppliedTicks());
   ctx.r3.u64 = controller;
 }
 
@@ -308,12 +309,12 @@ void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
   mp16::CrowdPool pool;
   for (auto entry = first; entry < end; entry += 4) {
     const auto controller = guest::Load32(base, entry);
-    if (!guest::Plausible(controller) || !mem.Readable(controller, 2690)) continue;
+    if (!guest::Plausible(controller) || !mem.Readable(controller, Layout().crowd_eligible + 1)) continue;
     const auto link = guest::Load32(base, controller + 292);
     if (!guest::Plausible(link) || !mem.Readable(link - 32, kCharacterPositionOffset + 12)) continue;
     const auto p = Point(base, link - 32 + kCharacterPositionOffset);
     if (!p.Valid()) continue;
-    pool.Add(controller, positions.ClosestRegion(p), guest::Load8(base, controller + 2689) != 0);
+    pool.Add(controller, positions.ClosestRegion(p), guest::Load8(base, controller + Layout().crowd_eligible) != 0);
   }
   const auto candidate = pool.Recycle(positions.leaders, guest::Load32(base, first));
   ctx.r3.u64 = candidate;

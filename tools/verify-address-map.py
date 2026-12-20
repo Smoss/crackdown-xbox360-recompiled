@@ -136,6 +136,52 @@ def check_spawn(image, column, records):
     return failures
 
 
+def check_ai(image, column, records):
+    def word(name, index):
+        return image.word(int(records[name][column], 16) + index * 4)
+
+    def decay_address(upper, lower):
+        high = word("MP16 gang decay", upper)
+        low = word("MP16 gang decay", lower)
+        return ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
+
+    # TU0 goes directly to the timer load. In TU6 a nonzero byte
+    # skips that update. On TU0 the same byte belongs to rating zero.
+    start = 74 if column == 'tu0' else 73
+    first = word("MP16 gang decay", start)
+    pause = first & 65535 if first >> 16 == 0x8963 else 0
+    reset = word("mp16_gang_reset_return", -13)
+    event = word("mp16_enforcer_event_return", -24 if column == "tu0" else -18)
+    expected = {
+        "mp16_gang_pause": pause,
+        "mp16_gang_manager": decay_address(10, 20),
+        "mp16_gang_clock": decay_address(18, 62),
+        "mp16_gang_rating": word("MP16 gang decay", 16) & 65535,
+        "mp16_gang_active": word("MP16 gang decay", 30) & 65535,
+        "mp16_gang_dispatch": word("MP16 gang decay", 51) & 65535,
+        "mp16_gang_id": word("MP16 gang transition", 60) & 65535,
+        "mp16_gang_reset_register": (reset >> 16) & 31,
+        "mp16_controller_bank": reset & 65535,
+        "mp16_crowd_eligible": word("MP16 crowd candidate", 38) & 65535,
+    }
+    failures = 0
+    for name, actual in expected.items():
+        row = records[name]
+        if actual != int(row[column], 16 if row['kind'] == 'data' else 10):
+            print('MISMATCH %s %s: AI references %08X' % (column, name, actual))
+            failures += 1
+    if word("MP16 gang decay", start + (3 if pause else 0)) != 0x8163003C:
+        print("MISMATCH %s: expected gang elapsed time load" % column)
+        failures += 1
+    if (word("MP16 gang rating", 10) & 65535) * 4 != expected["mp16_gang_rating"]:
+        print("MISMATCH %s: gang setter and decay use different ratings" % column)
+        failures += 1
+    if event != (0x83F90000 | expected["mp16_controller_bank"]):
+        print("MISMATCH %s: expected bank load from controller in r25" % column)
+        failures += 1
+    return failures
+
+
 def main():
     base_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'tu6', 'tu0_image.bin')
     tu6_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'out', 'tu6', 'default_image.bin')
@@ -169,6 +215,8 @@ def main():
         checked += 6
         failures += check_spawn(image, column, records)
         checked += 11
+        failures += check_ai(image, column, records)
+        checked += 13
         start = int(records['MP16 apply pad'][column], 16)
         high = image.word(start + 11 * 4)
         low = image.word(start + 14 * 4)

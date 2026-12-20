@@ -8,6 +8,8 @@
 #include "guest/guest_world.h"
 #include "guest_layout.h"
 #include "mp16/players.h"
+#include "mp16/ai.h"
+#include "mp16/gangs.h"
 #include "guest/mp16_events.h"
 #include "guest/mp16_camera.h"
 
@@ -47,6 +49,10 @@ REX_EXTERN(init_string) {
 REX_EXTERN(copy_name) {
   CHECK(ctx.r3.u32 == pending_member + kLayoutBase.member_name && ctx.r5.u32 == 15);
 }
+REX_EXTERN(gang_transition) {
+  CHECK(ctx.r4.u32 < 2);
+  base[ctx.r3.u32 + kLayoutBase.gang_active + ctx.r4.u32] = ctx.r5.u8;
+}
 REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 REX_EXTERN(new_sector_node) { ctx.r3.u64 = Allocate(); }
 REX_EXTERN(new_reference_node) {
@@ -64,6 +70,10 @@ constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t*, uint32_t target) {
   if (CameraVirtual(ctx, target)) return;
+  if (target == 0x82200018) {
+    ctx.r3.u64 = ctx.r4.u32 - 32 + 320;
+    return;
+  }
   if (target == kDisplayQuery) {
     ctx.r3.u64 = 0;
     return;
@@ -81,10 +91,75 @@ void GuestUnexpected(const char* name) {
   std::exit(1);
 }
 
+static void TestGangBanks(uint8_t* base) {
+  constexpr auto owner = kHeap + 0x700000, timer = owner + 512, address = owner + 4096;
+  auto* gang = base + address;
+  StoreBE32(base + kLayoutBase.gang_manager, 0, owner);
+  StoreBE32(base + owner, 128, owner + 148);
+  StoreBE32(base + owner, 144, address);
+  StoreBE32(base + owner, 148, address + 16384);
+  StoreBE32(base + 0x820722CC, 0, std::bit_cast<uint32_t>(1.f));
+  StoreBE32(base + 0x82072038, 0, std::bit_cast<uint32_t>(30.f));
+  StoreBE32(base + 0x820ED518, 0, 0x4e6e6b28);
+  StoreBE32(gang, 56, 2);
+  StoreBE32(gang, 64, 1);
+  StoreBE32(gang, 68, 1);
+  StoreBE32(gang, 72, 2);
+  for (float initial : {1.f, 2.f}) {
+    GangThreat agent{initial};
+    StoreBE32(gang, 80, std::bit_cast<uint32_t>(initial));
+    StoreBE32(gang, 60, 0);
+    StoreBE32(base + timer, 12, 0);
+    for (uint32_t pass = 0; pass < 360; ++pass) {
+      const auto now = (pass / 2 + 1) * 1000 / 30;
+      const auto delta = now - LoadBE32(base + timer, 12);
+      StoreBE32(base + kLayoutBase.gang_clock, 0, now);
+      auto ctx = Registers(timer);
+      gang_decay(ctx, base);
+      agent.Advance(gang, delta, kLayoutBase.gang_pause);
+      CHECK(LoadBE32(gang, 60) == agent.elapsed);
+      CHECK(LoadBE32(gang, 80) == std::bit_cast<uint32_t>(agent.rating));
+      CHECK(bool(gang[88]) == agent.active);
+    }
+    CHECK(!agent.active && agent.rating == 0);
+  }
+  // The base event has no TU6 controller eligibility calls. Rotate
+  // the remote bank through every seat using the native type-zero case.
+  CombatRoster roster;
+  roster.session = 42;
+  for (int s = 0; s < kSeats; ++s) roster.controllers[s] = 100 + s;
+  StoreBE32(gang, 80, std::bit_cast<uint32_t>(1.f));
+  StoreBE32(gang, 92, 0xdeadbeef);
+  GangTable table;
+  table.Sync(roster, base, {address}, 1, kLayoutBase);
+  auto& g = table.gangs[0];
+  for (int i = 1; i < kSeats; ++i) {
+    const auto flag = gang[89];
+    g.Begin(gang, i);
+    auto ctx = Registers(owner, 0, 0, 1, 0);
+    gang_event(ctx, base);
+    g.End(gang, i, flag);
+    CHECK(g.agents[i].rating == 1.f && g.agents[0].rating == 1.f);
+    CHECK(LoadBE32(gang, 92) == 0xdeadbeef);
+  }
+  g.agents[15].rating = 2;
+  table.Advance(base, 0, [](auto, int bank, bool active, int seat) {
+    CHECK(bank == 1 && active && seat == 16);
+  });
+  std::array<int, kSeats> regions{};
+  regions[15] = 4;
+  gang[12193] = 0xa0;
+  g.Route(gang, regions, 4);
+  CHECK(g.owners[1] == 16 && gang[12193] == 0xa2 && gang[89] == 1);
+  CHECK(LoadBE32(gang, 84) == std::bit_cast<uint32_t>(2.f));
+  StoreBE32(base + kLayoutBase.gang_manager, 0, 0);
+}
+
 int main() {
   auto* base = ReserveGuestMemory();
   if (!base) return 1;
   CheckLocalViews(base, kLayoutBase);
+  TestGangBanks(base);
   auto call = [&](auto fn, auto... args) {
     auto ctx = Registers(args...);
     fn(ctx, base);
@@ -244,6 +319,46 @@ int main() {
     CHECK(LoadBE32(base + agent(i), 5904) == 1 && !base[agent(i) + 5908]);
     CHECK(LoadBE32(base + table(i), 44) == 2);
   }
+  // Compare native two-member lookups with the same roster used for
+  // expanded queries. The virtual position callback returns the fixture's
+  // aligned position at controller +320.
+  constexpr auto network = kHeap + 0x40000, query = network + 4096;
+  constexpr auto targets = query + 128, position_vt = targets + 256;
+  word(position_vt + 12, 0x82200018);
+  CombatRoster roster;
+  AgentDistances scene;
+  for (int i = 0; i < kSeats; ++i) {
+    roster.controllers[i] = agent(i);
+    word(agent(i) + 32, position_vt);
+    word(agent(i) + 292, agent(i) + 32);
+    number(agent(i) + 320, 10.f * i);
+    scene.agents[i] = {10.f * i, 0, 0};
+    scene.agents[i].health = 1;
+  }
+  word(network + 1048, member(0));
+  word(network + 1052, member(1));
+  for (int i = 0; i < 2; ++i)
+    CHECK(call(indexed_agent, i) == IndexedController(roster, i, false, 0));
+  CHECK(!call(indexed_agent, 2) && !call(indexed_agent, UINT32_MAX));
+  for (float x : {0.f, 4.f, 5.f, 6.f, 10.f}) {
+    number(query, x);
+    const auto match = scene.Nearest({x, 0, 0}, 3);
+    CHECK(match.slot && call(nearest_agent, query) == roster.controllers[match.slot - 1]);
+  }
+  word(targets + 16, targets + 40);
+  word(targets + 32, agent(1));
+  word(targets + 36, agent(2));
+  for (int mask = 0; mask < 4; ++mask) {
+    CrowdPool crowd;
+    for (int i = 1; i <= 2; ++i) {
+      const bool eligible = mask & (1 << (i - 1));
+      base[agent(i) + kLayoutBase.crowd_eligible] = eligible;
+      crowd.Add(agent(i), scene.Nearest(scene.agents[i], 1), eligible);
+    }
+    CHECK(call(crowd_candidate, targets) == crowd.Recycle(1, agent(1)));
+  }
+  word(network + 1048, 0);
+  word(network + 1052, 0);
   CHECK(nodes.size() == 3*kSeats);
   for (int n = 0; n < kSeats; ++n) {
     const int i = (5*n) % kSeats;

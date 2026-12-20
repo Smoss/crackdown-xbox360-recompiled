@@ -1,3 +1,10 @@
+run gang_event sub_823C69E8
+run gang_decay sub_823C6C88
+run set_rating sub_823CA378
+host gang_transition sub_823CA1B8
+run indexed_agent sub_825042D8
+run nearest_agent sub_82504188
+run crowd_candidate sub_82340B38
 run make_provider sub_8240D128
 run make_state sub_8240C300
 run bind_state sub_8240CD00

@@ -24,6 +24,18 @@ struct GuestLayout {
   uint32_t entity_manager;
   uint32_t network;
   uint32_t event_manager;
+  uint32_t district_owner_return;
+  uint32_t enforcer_event_return;
+  uint32_t gang_reset_return;
+  uint32_t gang_clock;
+  uint32_t gang_manager;
+  uint32_t gang_rating;
+  uint32_t gang_active;
+  uint32_t gang_dispatch;
+  uint32_t gang_id;
+  uint32_t gang_pause;
+  uint32_t gang_reset_register;
+  uint32_t crowd_eligible;
   uint32_t controller_member;
   uint32_t member_controller;
   uint32_t controller_bank;
@@ -137,6 +149,18 @@ inline constexpr GuestLayout kLayoutBase = {
     .entity_manager = 0x82DE3F2C,
     .network = 0x82DE27E4,
     .event_manager = 0x82DE3FB4,
+    .district_owner_return = 0x825103FC,
+    .enforcer_event_return = 0x824F40BC,
+    .gang_reset_return = 0x824F3BE4,
+    .gang_clock = 0x83071080,
+    .gang_manager = 0x82DE27F4,
+    .gang_rating = 80,
+    .gang_active = 88,
+    .gang_dispatch = 12193,
+    .gang_id = 100,
+    .gang_pause = 0,
+    .gang_reset_register = 29,
+    .crowd_eligible = 2697,
     .controller_member = 4896,
     .member_controller = 476,
     .controller_bank = 5904,
@@ -225,13 +249,8 @@ inline constexpr std::array<uint32_t, 6> kTu6WorldWriters{
     0x826CC6C8, 0x82414DC0, 0x825D1AD8, 0x826E66D0, 0x82688468, 0x822176B8};
 inline constexpr uint32_t kTu6Armory = 0x835FB7EC;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
-inline constexpr uint32_t kTu6DistrictOwnerReturn = 0x82577144;
-inline constexpr uint32_t kTu6EnforcerEventReturn = 0x82554A9C;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
-inline constexpr uint32_t kTu6GangManager = 0x82E79C54;
-inline constexpr uint32_t kTu6GangClock = 0x83095FAC;
-inline constexpr uint32_t kTu6GangResetReturn = 0x82554658;
 inline constexpr uint32_t kTu6CityCharacters = 0x82E797A8;
 inline constexpr uint32_t kTu6PositionAgent = 0x822CB3D0;
 inline constexpr uint32_t kTu6WaterManager = 0x82E7B7F0;
@@ -258,6 +277,18 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .entity_manager = 0x82E7B3CC,
     .network = 0x82E79C44,
     .event_manager = 0x82E7B46C,
+    .district_owner_return = 0x82577144,
+    .enforcer_event_return = 0x82554A9C,
+    .gang_reset_return = 0x82554658,
+    .gang_clock = 0x83095FAC,
+    .gang_manager = 0x82E79C54,
+    .gang_rating = 84,
+    .gang_active = 92,
+    .gang_dispatch = 12209,
+    .gang_id = 104,
+    .gang_pause = 80,
+    .gang_reset_register = 30,
+    .crowd_eligible = 2689,
     .controller_member = 5264,
     .member_controller = 484,
     .controller_bank = 8044,

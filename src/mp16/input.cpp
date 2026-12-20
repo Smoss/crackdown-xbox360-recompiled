@@ -205,7 +205,7 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
     }
     const bool bounded = !Call(lookup, base, calls.indexed_agent, kSeats) &&
                          !Call(lookup, base, calls.indexed_agent, UINT32_MAX);
-    lookup.lr = kTu6DistrictOwnerReturn;
+    lookup.lr = Layout().district_owner_return;
     const int owner = roster.Slot(Call(lookup, base, calls.indexed_agent, 1));
     CRACKDOWN_ONLINE_EVENT("[MP16]", "indexed probe frame={} occupied={} matched={} bounded={} owner={} leaders={} tick={}",
         frame, occupied, indexed, bounded, owner, roster.leaders, AppliedTicks());
@@ -232,7 +232,7 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
     for (auto controller : {near_agent, away}) {
       const auto body = controller + 2720;
       guest::Store32(base, controller + 292, body + 32);
-      guest::Store8(base, controller + 2689, 1);
+      guest::Store8(base, controller + Layout().crowd_eligible, 1);
       std::memcpy(base + body + kCharacterPositionOffset, base + xyz, 12);
       if (controller == away)
         guest::StoreFloat(base, body + kCharacterPositionOffset, guest::LoadFloat(base, xyz) + 30);
@@ -250,7 +250,7 @@ void ProbeAi(PPCContext& ctx, uint8_t* base, const CombatRoster& roster,
       const auto xyz = roster.characters[i ? 2 : 0] + kCharacterPositionOffset;
       guest::Store32(base, list + 32 + 4*i, controller);
       guest::Store32(base, controller + 292, body + 32);
-      guest::Store8(base, controller + 2689, i < CrowdPool::capacity - 1);
+      guest::Store8(base, controller + Layout().crowd_eligible, i < CrowdPool::capacity - 1);
       std::memcpy(base + body + kCharacterPositionOffset, base + xyz, 12);
       guest::StoreFloat(base, body + kCharacterPositionOffset, guest::LoadFloat(base, xyz) + (i ? float(i) : 60.f));
     }
@@ -375,7 +375,7 @@ thread_local uint32_t collecting_controller = 0;
 uint32_t BossInfo(unsigned id) {
   if (id >= 21) return 0;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto manager = mem.Load32(kTu6GangManager).value_or(0);
+  const auto manager = mem.Load32(Layout().gang_manager).value_or(0);
   // RetBossInfoByID indexes the fixed global table at word 52.
   // The count at +204 belongs to an individual gang, not the manager.
   if (!guest::Plausible(manager)) return 0;

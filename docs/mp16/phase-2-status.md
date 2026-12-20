@@ -1433,3 +1433,36 @@ through frame 1800 and the other three games observed seat 3 driving
 and exiting. All games agreed on the staged race results, wreck at
 900 and respawn at 990. The respawning model was still disabled at
 age 120 and enabled at age 300. The 60-second comparison passed.
+
+### Base-game controller queries and gang alerts
+
+The base build now binds nearest and indexed controller lookup,
+crowd recycling, district skill, gang events, rating changes and
+decay. The native indexed lookup is at 825042D8, called by the
+district rule at 825103F8. The base crowd candidate reads eligibility
+at +2697. The corresponding TU6 field is at +2689.
+
+Base gang ratings start at +80, active bytes at +88 and district
+dispatch at +12193. TU6 uses +84, +92 and +12209. Only TU6 checks
+the pause byte at +80. The reset caller owns the controller in r29
+on base and r30 on TU6. Both enforcer callers pass the bank from r25.
+The base type-zero event at 823C69E8 directly updates ratings without
+the two controller eligibility queries made by TU6.
+
+The base guest test compares 720 native decay passes, exercises the
+type-zero event across all 15 remote seats and checks dispatch to
+seat 16 with adjacent data intact. It compares native indexed,
+nearest and crowd lookups with the expanded algorithms, including
+a distance tie and all four eligibility combinations for two
+candidates. Virtual controller positions and alert notifications
+are supplied by the fixture.
+
+Release, 12 focused tests and 504 image checks passed. Four live TU6
+games (1022–1025) in one room matched through frame 2100 on all 12
+observer paths. They agreed on nine gang timers, three scripted alert
+owners, 12 vehicle arrivals, four hits on seat 2 and respawn at frame
+781. Seat 3 left on frame 3029. All three survivors cleared its alert
+at 3030, retained the seat 2 and 4 alerts and matched through 3330.
+The nearest and crowd probes passed. No natural nearest-controller
+calls were observed, so enemy acquisition of seats 3 and 4 remains
+unverified. Live base-game play is still gated.

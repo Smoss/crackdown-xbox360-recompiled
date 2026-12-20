@@ -131,8 +131,8 @@ static void TestGangEvent(uint8_t* base) {
       gang_lookups = 0;
       auto ctx = Registers(gangs, 0, 0, 1, 0);
       {
-        GangEvent event(kTu6EnforcerEventReturn, 0, 1, actor);
-        CHECK(!GangEvent::Controller(gang_roster, kTu6DistrictOwnerReturn, 1));
+        GangEvent event(kLayoutTitleUpdate6.enforcer_event_return, 0, 1, actor);
+        CHECK(!GangEvent::Controller(gang_roster, kLayoutTitleUpdate6.district_owner_return, 1));
         {
           GangEvent nested(0, 1, 1, actor);
           CHECK(!GangEvent::Controller(gang_roster, kTu6EnforcerActorReturn, 1));
@@ -178,11 +178,11 @@ static void TestGangDecay(uint8_t* base) {
     for (uint32_t pass = 0; pass < 360; ++pass) {
       const auto now = (pass / 2 + 1) * 1000 / 30;
       const auto delta = now - LoadBE32(base + timer, 12);
-      StoreBE32(base + kTu6GangClock, 0, now);
+      StoreBE32(base + kLayoutTitleUpdate6.gang_clock, 0, now);
       gang[80] = pass >= 10 && pass < 20;
       auto ctx = Registers(timer);
       gang_decay(ctx, base);
-      agent.Advance(gang, delta);
+      agent.Advance(gang, delta, kLayoutTitleUpdate6.gang_pause);
       CHECK(LoadBE32(gang, 60) == agent.elapsed);
       CHECK(LoadBE32(gang, 84) == std::bit_cast<uint32_t>(agent.rating));
       CHECK(bool(gang[92]) == agent.active);
@@ -198,7 +198,7 @@ static void TestGangDecay(uint8_t* base) {
   GangTable table;
   const std::array<uint32_t, GangTable::capacity> list{address};
   StoreBE32(gang, 60, 0);
-  table.Sync(roster, base, list, 1);
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
   auto& g = table.gangs[0];
   auto provoke = [&](int seat) {
     const uint8_t old = gang[93];
@@ -244,7 +244,7 @@ static void TestGangDecay(uint8_t* base) {
   g.Route(gang, regions, 0);
   CHECK(gang[12209] == 0xa1 && g.owners[0] == 3 && !g.owners[1]);
   roster.controllers[2] = 0;
-  table.Sync(roster, base, list, 1);
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
   advance(0);
   CHECK(g.Remote() == 15 && transitions == 1);
   for (int step = 0; step < 180; ++step) advance(34);
@@ -255,7 +255,7 @@ static void TestGangDecay(uint8_t* base) {
   provoke(16);
   CHECK(LoadBE32(gang, 88) == std::bit_cast<uint32_t>(2.f));
   for (int s = 2; s < kSeats; ++s) roster.controllers[s] = 0;
-  table.Sync(roster, base, list, 1);
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
   advance(0);
   CHECK(g.Remote() == 1 && LoadBE32(gang, 88) == std::bit_cast<uint32_t>(1.f));
   CHECK(!gang[93] && transitions == 2);

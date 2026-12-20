@@ -91,6 +91,18 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_member_name"] = [](const GuestLayout& l) { return l.member_name; };
   a["mp16_controller_preset"] = [](const GuestLayout& l) { return l.controller_preset; };
   a["mp16_controller_spawn"] = [](const GuestLayout& l) { return l.controller_spawn; };
+  a["mp16_district_owner_return"] = [](const GuestLayout& l) { return l.district_owner_return; };
+  a["mp16_enforcer_event_return"] = [](const GuestLayout& l) { return l.enforcer_event_return; };
+  a["mp16_gang_reset_return"] = [](const GuestLayout& l) { return l.gang_reset_return; };
+  a["mp16_gang_clock"] = [](const GuestLayout& l) { return l.gang_clock; };
+  a["mp16_gang_manager"] = [](const GuestLayout& l) { return l.gang_manager; };
+  a["mp16_gang_rating"] = [](const GuestLayout& l) { return l.gang_rating; };
+  a["mp16_gang_active"] = [](const GuestLayout& l) { return l.gang_active; };
+  a["mp16_gang_dispatch"] = [](const GuestLayout& l) { return l.gang_dispatch; };
+  a["mp16_gang_id"] = [](const GuestLayout& l) { return l.gang_id; };
+  a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
+  a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
+  a["mp16_crowd_eligible"] = [](const GuestLayout& l) { return l.crowd_eligible; };
   a["mp16_member_ready"] = [](const GuestLayout& l) { return l.member_ready; };
   a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
   a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
@@ -214,13 +226,8 @@ void TestRecordMatchesTheLayout() {
       {"mp16_water_manager", crackdown::kTu6WaterManager},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
-      {"mp16_district_owner_return", crackdown::kTu6DistrictOwnerReturn},
-      {"mp16_enforcer_event_return", crackdown::kTu6EnforcerEventReturn},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn},
-      {"mp16_gang_manager", crackdown::kTu6GangManager},
-      {"mp16_gang_clock", crackdown::kTu6GangClock},
-      {"mp16_gang_reset_return", crackdown::kTu6GangResetReturn},
       {"mp16_city_characters", crackdown::kTu6CityCharacters}};
   for (const Row& row : LoadMap()) {
     if ((row.kind == "data" || row.kind == "return") && tu6_data.contains(row.name)) {

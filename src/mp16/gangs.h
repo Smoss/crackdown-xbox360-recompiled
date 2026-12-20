@@ -1,6 +1,7 @@
 #pragma once
 
 #include "be_bytes.h"
+#include "guest_layout.h"
 #include "mp16/combat.h"
 #include <algorithm>
 #include <bit>
@@ -15,10 +16,10 @@ struct GangThreat {
 
   // TU6 runs decay twice per game update. Its delay is in milliseconds,
   // but the decrement is per invocation, including the zero-delta pass.
-  void Advance(const uint8_t* gang, uint32_t delta) {
+  void Advance(const uint8_t* gang, uint32_t delta, uint32_t pause) {
     const float limit = float(LoadBE32(gang, 56));
     if (limit > 0 && rating >= limit) active = true;
-    if (gang[80]) return;
+    if (pause && gang[pause]) return;
     elapsed += std::min(delta, std::numeric_limits<uint32_t>::max() - elapsed);
     if (elapsed <= 1000ull * LoadBE32(gang, 68)) return;
     if (rating <= 0) {
@@ -34,6 +35,7 @@ struct GangThreat {
 // can have a different remote owner. Keep the smaller seat on exact ties.
 struct GangRatings {
   uint32_t address = 0;
+  uint32_t rating_offset = 0, active_offset = 0, dispatch_offset = 0, pause_offset = 0;
   std::array<GangThreat, kSeats> agents{};
   std::array<int, 2> owners{};
 
@@ -49,7 +51,7 @@ struct GangRatings {
       int& owner = owners[bank];
       if (!owner || agents[s].rating > agents[owner - 1].rating) owner = s + 1;
     }
-    gang[12209] = uint8_t((gang[12209] & ~3u) | unsigned(owners[0] != 0) |
+    gang[dispatch_offset] = uint8_t((gang[dispatch_offset] & ~3u) | unsigned(owners[0] != 0) |
                           (unsigned(owners[1] != 0) << 1));
   }
 
@@ -67,23 +69,23 @@ struct GangRatings {
   void Publish(uint8_t* gang) const {
     const int owner = Remote();
     StoreBE32(gang, 60, agents[0].elapsed);
-    StoreBE32(gang, 84, std::bit_cast<uint32_t>(agents[0].rating));
-    StoreBE32(gang, 88, owner ? std::bit_cast<uint32_t>(agents[owner].rating) : 0);
+    StoreBE32(gang, rating_offset, std::bit_cast<uint32_t>(agents[0].rating));
+    StoreBE32(gang, rating_offset + 4, owner ? std::bit_cast<uint32_t>(agents[owner].rating) : 0);
   }
 
-  // Only the synchronous guest event sees an individual rating. TU6
+  // Only the synchronous guest event sees an individual rating. The guest
   // decides which gangs gain threat and which eligibility tests apply.
   void Begin(uint8_t* gang, int index) const {
     const int bank = index != 0;
     StoreBE32(gang, 60, agents[index].elapsed);
-    StoreBE32(gang, 84 + 4 * bank, std::bit_cast<uint32_t>(agents[index].rating));
-    gang[92 + bank] = agents[index].active;
+    StoreBE32(gang, rating_offset + 4 * bank, std::bit_cast<uint32_t>(agents[index].rating));
+    gang[active_offset + bank] = agents[index].active;
   }
   void End(uint8_t* gang, int index, uint8_t saved_flag) {
     const int bank = index != 0;
     agents[index].elapsed = LoadBE32(gang, 60);
-    agents[index].rating = std::bit_cast<float>(LoadBE32(gang, 84 + 4 * bank));
-    gang[92 + bank] = saved_flag;
+    agents[index].rating = std::bit_cast<float>(LoadBE32(gang, rating_offset + 4 * bank));
+    gang[active_offset + bank] = saved_flag;
     Publish(gang);
   }
 };
@@ -97,7 +99,7 @@ struct GangTable {
   size_t count = 0;
 
   void Sync(const CombatRoster& roster, uint8_t* base, const std::array<uint32_t, capacity>& list,
-            size_t size) {
+            size_t size, const GuestLayout& layout) {
     if (session != roster.session) {
       *this = {};
       session = roster.session;
@@ -108,10 +110,14 @@ struct GangTable {
       if (i >= count || g.address != list[i]) {
         g = {};
         g.address = list[i];
+        g.rating_offset = layout.gang_rating;
+        g.active_offset = layout.gang_active;
+        g.dispatch_offset = layout.gang_dispatch;
+        g.pause_offset = layout.gang_pause;
         for (int bank = 0; bank < 2; ++bank) {
           if (roster.controllers[bank])
-            g.agents[bank] = {std::bit_cast<float>(LoadBE32(p, 84 + bank * 4)),
-                              LoadBE32(p, 60), p[92 + bank] != 0};
+            g.agents[bank] = {std::bit_cast<float>(LoadBE32(p, g.rating_offset + bank * 4)),
+                              LoadBE32(p, 60), p[g.active_offset + bank] != 0};
         }
       } else {
         for (int s = 0; s < kSeats; ++s)
@@ -128,16 +134,16 @@ struct GangTable {
       auto& g = gangs[i];
       auto p = base + g.address;
       for (int s = 0; s < kSeats; ++s)
-        if (controllers[s]) g.agents[s].Advance(p, delta);
+        if (controllers[s]) g.agents[s].Advance(p, delta, g.pause_offset);
       g.Publish(p);
       const int remote = g.Remote();
       for (int bank = 0; bank < 2; ++bank) {
         const int owner = bank ? remote : 0;
         const bool active = (!bank || remote) && g.agents[owner].active;
-        if (active != bool(p[92 + bank])) notify(g.address, bank, active, active ? owner + 1 : 0);
+        if (active != bool(p[g.active_offset + bank])) notify(g.address, bank, active, active ? owner + 1 : 0);
         // TU6 posts the event but writes this flag only for the local
         // controller. Both banks must agree before any subsequent AI pass.
-        p[92 + bank] = active;
+        p[g.active_offset + bank] = active;
       }
     }
   }

@@ -35,7 +35,9 @@ class GangEvent {
   uint32_t previous = actor;
  public:
   GangEvent(uint32_t caller, uint32_t type, uint32_t bank, uint32_t controller) {
-    actor = caller == kTu6EnforcerEventReturn && type == 0 && bank == 1 ? controller : 0;
+    // Only TU6 looks up the actor twice inside its enforcer event.
+    actor = caller == kLayoutTitleUpdate6.enforcer_event_return &&
+            type == 0 && bank == 1 ? controller : 0;
   }
   ~GangEvent() { actor = previous; }
   GangEvent(const GangEvent&) = delete;
