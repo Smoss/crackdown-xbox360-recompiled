@@ -888,7 +888,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           const auto armory = ReadArmory(base, planned->slot);
           if (!armory) {
             if (!campaign_error.exchange(true))
-              CRACKDOWN_ONLINE_EVENT("[MP16]", "unsupported TU6 weapon catalog");
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "unsupported weapon catalog");
             return;
           }
           loaded_weapons = armory->Unlocks();
@@ -936,7 +936,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             });
       }
     }
-    CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 input pool initialized actions={} handlers={}", count, handlers);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "guest input pool initialized actions={} handlers={}", count, handlers);
   }
   const auto scratch = block + InputPool::kBytes;
   if (!initial_transform && !guest::Load32(base, Layout().coop_session)) {

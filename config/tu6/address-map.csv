@@ -122,7 +122,7 @@ site,crackdown_camera_lift_divisor,8228FDDC,822B763C,EC006824,EF806824,,,fdivs f
 site,crackdown_mouse_look_camera_a,824FC15C,8255EC60,7F83E378,7F63DB78,,,yaw f22 pitch f30
 site,crackdown_mouse_look_camera_b,824FABF0,8255D588,7F63DB78,7F63DB78,,,yaw f28 pitch f31
 site,crackdown_audio_pcm_firewall,82A4BF40,82AD4EC8,4811BEB5,4811D5D5,,,bl XAudioSubmitRenderDriverFrame
-site,crackdown_mp16_wave_distance,,822754BC,,894B00A4,,,TU6 bank readiness before wave acquisition
+site,crackdown_mp16_wave_distance,822511DC,822754BC,894B00A4,894B00A4,,,bank readiness before wave acquisition
 call,MP16 find weapon profile,,823D2B10,,3D6082E8,,288,TU6 minigame equipment
 call,MP16 give tag weapon,,822E40F8,,7D8802A6,,504,TU6 minigame equipment
 call,MP16 stash tag weapons,,822288A0,,7D8802A6,,208,TU6 minigame equipment
@@ -131,7 +131,7 @@ call,MP16 restore tag weapons,,82228BA8,,7D8802A6,,264,TU6 minigame equipment
 data,mp16_profile_manager,,82E79AD8,,,,,TU6 minigame equipment
 data,mp16_weapon_profile_type,,83090ACC,,,,,TU6 minigame equipment
 data,mp16_tag_launcher_name,,820B13E0,,,,,TU6 minigame equipment
-data,mp16_listener_position,,82DC72B0,,,,,TU6 X3DAudio listener position
+data,mp16_listener_position,82D33F48,82DC72B0,,,,,X3DAudio listener position used by wave instance setup
 site,crackdown_audio_wave_timeout_tick,8225B254,8227FFC4,396B0001,396B0001,,,same function r=1.0
 site,crackdown_variable_step_frame_ms,82287194,822AE244,39600010,39600010,,,li rN,16 with the same register
 site,crackdown_variable_step_frame_ms,82388E98,823C9008,39200010,39200010,,,li rN,16 with the same register
@@ -390,9 +390,9 @@ data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and
 data,mp16_remote,82DE3F40,82E7B3E0,,,,,825034C8 and 82566D60 remote controller
 data,mp16_skill_defaults,82BA84E8,82C38AFC,,,,,registration five initial skill levels
 data,mp16_register_result,830A18A4,830C88BC,,,,,registration result word
-data,mp16_get_skills,822989B8,822C1B10,,,,,character skill component getter
+data,mp16_get_skills,82299350,822C1B10,,,,,Playable agent skill getter from live retail vtable 8208D850 and TU6 vtable 8208FBE8
 layout,mp16_skill_virtual,1220,1240,,,,,registration skill getter vtable slot
-layout,mp16_character_skills,6368,7104,,,,,skill component from getter
+layout,mp16_character_skills,9056,7104,,,,,skill component from getter
 data,mp16_water_manager,82DE4338,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,825D44D0,82640AB8,7D8802A6,7D8802A6,688,788,TU6 surface height with optional render texture displacement; ratio 0.93
 site,crackdown_mp16_crowd_view,82345378,8237AA40,3D608207,3D608207,,,Build crowd frustum from simulation pose

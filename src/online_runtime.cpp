@@ -163,8 +163,10 @@ void ConfigureOnline(const std::filesystem::path& user_dir, const std::string& g
 #endif
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_configured) return;
-  g_mp16 = guest == online::kGuestTu6 && EnvironmentValue("CRACKDOWN_MP16") == "1" &&
-           mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) != mp16::Endpoint::Disabled;
+  const auto mode = EnvironmentValue("CRACKDOWN_MP16");
+  const auto endpoint = mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv));
+  g_mp16 = (guest == online::kGuestTu6 && mode == "1" && endpoint != mp16::Endpoint::Disabled) ||
+           (guest == online::kGuestBase && mode == "base" && endpoint == mp16::Endpoint::Local);
   g_user_dir = user_dir;
   g_guest = guest;
   g_content = content & (online::kContentMask | online::kContentUnverified);

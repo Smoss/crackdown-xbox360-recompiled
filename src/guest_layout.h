@@ -152,6 +152,7 @@ struct GuestLayout {
   // map view's world-to-layout conversion reads (an "unset" pan sentinel and the pan blend factor).
   uint32_t orb_pickup_vtable;
   uint32_t orb_list_vtable;
+  uint32_t listener_position;
   uint32_t orbs;
   uint32_t save_closed_return;
   uint32_t orb_return;
@@ -244,9 +245,9 @@ inline constexpr GuestLayout kLayoutBase = {
     .position_body = 2004,
     .position_bytes = 9005,
     .action_count = 0x82DE2920,
-    .get_skills = 0x822989B8,
+    .get_skills = 0x82299350,
     .skill_virtual = 1220,
-    .character_skills = 6368,
+    .character_skills = 9056,
     .streaming = 0x82DE2338,
     .fade_radius = 0x82BAAC08,
     .fade_scale = 0x82BA9054,
@@ -297,6 +298,7 @@ inline constexpr GuestLayout kLayoutBase = {
     .targeting_locked = 732,
     .orb_pickup_vtable = 0x820B39C8,
     .orb_list_vtable = 0x820A83C8,
+    .listener_position = 0x82D33F48,
     .orbs = 0x82DE3F34,
     .save_closed_return = 0x82673ACC,
     .orb_return = 0x82313D50,
@@ -316,7 +318,6 @@ inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
-inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .camera_aspect = 0x82C3ACB8,
@@ -444,6 +445,7 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .targeting_locked = 748,
     .orb_pickup_vtable = 0x820BAD38,
     .orb_list_vtable = 0x820AD9D8,
+    .listener_position = 0x82DC72B0,
     .orbs = 0x82E7B3D4,
     .save_closed_return = 0x826EFCEC,
     .orb_return = 0x82346DBC,

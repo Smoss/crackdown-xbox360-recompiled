@@ -134,8 +134,9 @@ struct Rig {
   bool probe_saw_party = false;
 
   explicit Rig(const std::string& guest = kGuestBase, bool ephemeral = false, const std::string& token = kToken,
-               crackdown::netplay::OnlineGameSocket* socket = nullptr) {
+               crackdown::netplay::OnlineGameSocket* socket = nullptr, int build = kOnlineBuild) {
     ServiceConfig config;
+    config.build = build;
     config.url = "wss://example.test/";
     config.guest = guest;
     config.version = "0.2.2";
@@ -2098,6 +2099,20 @@ void TestAPairIsConnectedOnlyOnceTheGameHearsItsPeer() {
   CHECK(DescribeFriend(state, ann).status == "In your party \xC2\xB7 Connected \xC2\xB7 Direct \xC2\xB7 12 ms");
 }
 
+void TestMp16Advertisements() {
+  for (auto guest : {kGuestBase, kGuestTu6}) {
+    for (int build : {kOnlineBuild, kMp16Build}) {
+      Rig rig(guest, false, kToken, nullptr, build);
+      rig.SignInWithFriends();
+      for (int seats : {4, 6, 16, 17}) {
+        rig.service->HostPlayerMatch({}, seats);
+        const int expected = build == kOnlineBuild ? 2 : std::min(seats, 16);
+        CHECK(Contains(rig.LastRequest("pm.host"), "\"slots\":" + std::to_string(expected)));
+      }
+    }
+  }
+}
+
 void TestGameSessionAdvertisementUsesTheParty() {
   Rig rig;
   rig.SignInWithFriends();
@@ -2825,6 +2840,7 @@ int main() {
   TestSlotsAreStableAndShownForEveryMember();
   TestAPairIsConnectedOnlyOnceTheGameHearsItsPeer();
   TestInGameInviteListFollowsThePartyPlaces();
+  TestMp16Advertisements();
   TestGameSessionAdvertisementUsesTheParty();
   TestGuestJoinsAFriendsHostedSessionWithoutAParty();
   TestHostedSessionStaysAdvertisedUntilTheGameDeletesIt();

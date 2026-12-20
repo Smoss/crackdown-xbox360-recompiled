@@ -1,4 +1,4 @@
-"""Require continuous, exact TU6 comparisons over a shared live MP16 run."""
+"""Require continuous, exact world comparisons over a shared live MP16 run."""
 import argparse
 import math
 import subprocess
@@ -16,7 +16,7 @@ def read(path, end, seats, returning=None, first_frame=30):
     spawns = {}
     with path.open(encoding="utf8", errors="replace") as stream:
         for line in stream:
-            if "GUEST_FAULT" in line or "crackdown crash report" in line or "TU6 desync" in line or re.search(r"\btype=8\b.*desync", line, re.I):
+            if "GUEST_FAULT" in line or "crackdown crash report" in line or ("TU6 desync" in line or "World desync" in line) or re.search(r"\btype=8\b.*desync", line, re.I):
                 raise ValueError(f"{path}: {line.strip()}")
             if "[MP16]" not in line:
                 continue
@@ -72,7 +72,7 @@ def stage_a(path, end):
     moved = set()
     for line in path.read_text(encoding="utf8", errors="replace").splitlines():
         if "[MP16]" in line:
-            if "TU6 desync" in line or "type=8 " in line:
+            if ("TU6 desync" in line or "World desync" in line) or "type=8 " in line:
                 raise ValueError(f"{path}: {line}")
             if entry := re.search(r"combat tick=(\d+) pvp=(true|false)", line):
                 events.append(("pvp", *entry.groups()))
@@ -422,8 +422,10 @@ def check_water_entry(paths):
         log = path.read_text(encoding="utf8", errors="replace")
         records = re.findall(
             r"tick=(\d+) host=(\d+) xyz=(\S+) speed=(\S+) hp=(\S+) wreck=(\w+) before=(\S+) after=(\S+)", log)
+        # Retail traffic reaches sea level further west on the same docks road.
+        dock_x = 2838 if save_version(log) == 4 else 2849
         cars = {car for tick, car, xyz, *_ in records if tick == "690"
-                and abs(float(xyz.split(",")[0]) - 2849) < 2 and abs(float(xyz.split(",")[2]) + 222) < 2}
+                and abs(float(xyz.split(",")[0]) - dock_x) < 2 and abs(float(xyz.split(",")[2]) + 222) < 2}
         if len(cars) != 1:
             raise ValueError(f"{path}: expected one vehicle at the docks water entry")
         trace = [row for row in records if row[1] in cars and 685 <= int(row[0]) <= 697]
@@ -759,12 +761,17 @@ def check_campaign(paths, runs):
     print(f"All peers loaded {world} host campaign bytes with differing local saves.")
 
 
+def save_version(log):
+    return 4 if "Guest build: base game" in log else 6
+
+
 def sandbox_save(path, log):
     settings = re.search(r"Player settings: (.*)", log)
     if not settings:
         raise ValueError(f"{path}: missing sandbox path")
     root = Path(settings[1]).resolve().parent
-    runs = Path(__file__).resolve().parents[1] / "build" / "online-instances" / "mp16" / "runs"
+    runs = Path(__file__).resolve().parents[1] / "build" / "online-instances" / "mp16"
+    runs = runs / "base" / "runs" if save_version(log) == 4 else runs / "runs"
     save = (root / "B13EBABEBABEBABE" / "4D5307DC" / "00000001" / "Crackdown.sav" / "Crackdown.sav").resolve()
     if not save.is_relative_to(runs) or root.name != "user_data":
         raise ValueError(f"{path}: expected a local isolated MP16 profile")
@@ -826,13 +833,13 @@ def check_boss(paths, runs, reload):
                 raise ValueError(f"{path}: missing, duplicate or misordered {event}")
             pos = found + len(event)
         data = sandbox_save(path, log)[0].read_bytes()
-        records = campaign_records(path, data, 15)
+        records = campaign_records(path, data, 15, save_version(log))
         if slot == 1:
-            if len(records) != 1 or len(records[0][1]) != 399 or records[0][1][:2] != b"\x01\x01":
+            if len(records) != 1 or len(records[0][1]) != (378 if save_version(log) == 4 else 399) or records[0][1][:2] != b"\x01\x01":
                 raise ValueError(f"{path}: host did not save boss discovery and defeat")
-            if [d for _, d in campaign_records(path, data, 19)] != [b"\x01\x00"]:
+            if [d for _, d in campaign_records(path, data, 19, save_version(log))] != [b"\x01\x00"]:
                 raise ValueError(f"{path}: expected one defeated boss in type 19")
-        elif records or campaign_records(path, data, 19):
+        elif records or campaign_records(path, data, 19, save_version(log)):
             raise ValueError(f"{path}: new guest inherited host boss progression")
     print("All four peers matched the boss state. Only the host saved the world progression.")
 
@@ -856,7 +863,7 @@ def check_orbs(paths, runs, reload, hidden):
         words = [1] * 800
         if slot in (3, 4):
             words[index] = 0
-        if [d for _, d in campaign_records(path, data, 12)] != [struct.pack(">800I", *words)]:
+        if [d for _, d in campaign_records(path, data, 12, save_version(log))] != [struct.pack(">800I", *words)]:
             raise ValueError(f"{path}: incorrect personal orb availability")
         skills = bytearray(1) + bytearray.fromhex("01010000000000000000") * 5
         if slot in (3, 4):
@@ -865,22 +872,26 @@ def check_orbs(paths, runs, reload, hidden):
                     struct.pack_into(">f", skills, offset, 10.0)
             else:
                 struct.pack_into(">f", skills, 3, 20.0)
-        if [d for _, d in campaign_records(path, data, 3)] != [skills]:
+        if [d for _, d in campaign_records(path, data, 3, save_version(log))] != [skills]:
             raise ValueError(f"{path}: incorrect personal orb XP")
     print("All four peers matched the orb route, personal availability and XP.")
 
 
+def stock_catalog(log):
+    return (19, 0x020007) if save_version(log) == 4 else (24, 0xfa0007)
+
+
 def check_weapons(paths, runs):
-    # Stock TU6 Agency gear plus one distinct unlock per test profile.
-    masks = {s: 0xfa0007 | (1 << (2+s)) for s in range(1, 5)}
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
+        count, stock = stock_catalog(log)
+        masks = {s: stock | (1 << (2+s)) for s in range(1, 5)}
         rows = re.findall(r"weapon manifest seat=(\d+) mask=(\d+)", log)
         if [(int(s), int(mask)) for s, mask in rows] != list(masks.items()):
             raise ValueError(f"{path}: incorrect weapon unlocks in launch manifest {rows}")
         data = sandbox_save(path, log)[0].read_bytes()
-        weapons = campaign_records(path, data, 17)
-        flags = bytes((masks[slot] >> i) & 1 for i in range(24))
+        weapons = campaign_records(path, data, 17, save_version(log))
+        flags = bytes((masks[slot] >> i) & 1 for i in range(count))
         if len(weapons) != 1 or weapons[0][1] != flags + struct.pack(">III", 2, 1, 18):
             raise ValueError(f"{path}: incorrect personal weapon unlocks or selections")
     print("All four manifests and campaign files matched their individual Agency weapon unlocks.")
@@ -913,20 +924,20 @@ def check_first_supplies(paths, runs):
         if not re.search(r"campaign load local=(0|20) ", log) or "restored first guest supply record bytes=36" not in log:
             raise ValueError(f"{path}: first guest save not observed")
         data = sandbox_save(path, log)[0].read_bytes()
-        supplies = campaign_records(path, data, 10)
+        supplies = campaign_records(path, data, 10, save_version(log))
         if len(supplies) != 1 or supplies[0][1] != bytes(30) + bytes.fromhex("010100000001"):
             raise ValueError(f"{path}: first guest save differs from the original starting bank")
     print("Every new guest used the host unlocks and saved only the starting supply point.")
 
 
-def campaign_records(path, data, target):
+def campaign_records(path, data, target, expected_version=6):
     pos = 0
     records = []
     while pos + 20 <= len(data):
         magic, version, kind, check, size = struct.unpack_from(">5I", data, pos)
         pos += 20
-        if magic != 0x4352414B or version != 6 or size > len(data) - pos:
-            raise ValueError(f"{path}: malformed TU6 campaign chunk")
+        if magic != 0x4352414B or version != expected_version or size > len(data) - pos:
+            raise ValueError(f"{path}: malformed campaign chunk for version {expected_version}")
         if kind == 1:
             if size or pos != len(data):
                 raise ValueError(f"{path}: invalid campaign terminator")
@@ -945,7 +956,7 @@ def campaign_records(path, data, target):
 def check_skill_save(path, log, seat, baselines):
     save, root, runs = sandbox_save(path, log)
     data = save.read_bytes()
-    skills = campaign_records(path, data, 3)
+    skills = campaign_records(path, data, 3, save_version(log))
     expected = b"\0" + struct.pack(">BBff", seat, seat, seat * .25, 0) + struct.pack(">BBff", 1, 1, 0, 0) * 4
     if len(skills) != 1 or skills[0][1] != expected:
         raise ValueError(f"{path}: saved skill record differs from slot {seat}")
@@ -959,14 +970,15 @@ def check_skill_save(path, log, seat, baselines):
         original = prior.read_bytes()
         if f"preserved campaign bytes={len(original)} " not in log:
             raise ValueError(f"{path}: guest autosave was not observed")
-        if not campaign_records(prior, original, 17) and "guest weapon save mask=" in log:
+        if not campaign_records(prior, original, 17, save_version(log)) and "guest weapon save mask=" in log:
             # The original two-bank writer omitted the guest armory. The
             # street route starts with stock weapons and earns no unlocks.
-            weapons = campaign_records(path, data, 17)
-            stock = bytes((0xfa0007 >> i) & 1 for i in range(24)) + struct.pack(">III", 2, 1, 18)
-            if weapons != [(len(original) - 20, stock)] or len(data) != len(original) + 56:
+            weapons = campaign_records(path, data, 17, save_version(log))
+            count, mask = stock_catalog(log)
+            stock = bytes((mask >> i) & 1 for i in range(count)) + struct.pack(">III", 2, 1, 18)
+            if weapons != [(len(original) - 20, stock)] or len(data) != len(original) + 20 + len(stock):
                 raise ValueError(f"{path}: legacy save did not gain exactly one stock Agency armory")
-            data = data[:-76] + data[-20:]
+            data = data[:-(40 + len(stock))] + data[-20:]
             print(f"Seat {seat} added the missing stock weapon record.")
         skill_start = skills[0][0]
         end = skill_start + 20 + len(expected)
@@ -1369,6 +1381,9 @@ def main():
         parser.error("Stage A requires two logs and at least 600 seconds")
     if not 2 <= len(args.logs) <= 16 or args.seconds <= 0:
         parser.error("provide 2 to 16 logs and a positive duration")
+    versions = {save_version(p.read_text(encoding="utf8", errors="replace")) for p in args.logs}
+    if len(versions) != 1:
+        parser.error("base and TU6 logs must belong to separate sessions")
     end = args.seconds * 30
     if args.race_test:
         if len(args.logs) != 4 or end < 900:

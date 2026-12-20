@@ -864,14 +864,14 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
   } else if (state.engine) {
     ImGui::Text("Tick %u   Delay %u   Input hash %08X", state.engine->tick(), unsigned(settings.delay),
                 unsigned(state.input_hash));
-    ImGui::Text("TU6 applied %u frames   Source: %s", AppliedTicks(), state.game_input ? "Game actions" : "Keyboard check");
+    ImGui::Text("Game applied %u frames   Source: %s", AppliedTicks(), state.game_input ? "Game actions" : "Keyboard check");
     ImGui::SameLine();
     ImGui::Text("Bubbles %u", world.leaders.load());
     if (auto drift = state.engine->world_drift())
-      ImGui::TextColored({1, .4f, .25f, 1}, "TU6 desync at frame %u, slot %d", drift->tick, drift->slot);
-    else if (world.mismatch) ImGui::TextColored({1, .4f, .25f, 1}, "TU6 desync at frame %u", world.mismatch.load());
-    else if (world.verified) ImGui::Text("Last TU6 checksum match at frame %u", world.verified.load());
-    if (preview_status < 0) ImGui::TextUnformatted("Peer spawn unavailable. Check the TU6 log.");
+      ImGui::TextColored({1, .4f, .25f, 1}, "World desync at frame %u, slot %d", drift->tick, drift->slot);
+    else if (world.mismatch) ImGui::TextColored({1, .4f, .25f, 1}, "World desync at frame %u", world.mismatch.load());
+    else if (world.verified) ImGui::Text("Last world checksum match at frame %u", world.verified.load());
+    if (preview_status < 0) ImGui::TextUnformatted("Peer spawn unavailable. Check the game log.");
     const auto missing = uint16_t(state.engine->mask() & ~Bit(state.slot) & ~physical_mask.load());
     if (missing) {
       bool ready = true;
@@ -908,7 +908,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
         ImGui::EndDisabled();
       }
     }
-    if (state.overflow) ImGui::TextUnformatted("TU6 queue full. Guest input stopped. Leave and restart the check.");
+    if (state.overflow) ImGui::TextUnformatted("Input queue full. Guest input stopped. Leave and restart the check.");
     if (auto drift = state.engine->drift()) ImGui::Text("Input mismatch on tick %u, slot %d", drift->tick, drift->slot);
     if (state.engine->host_lost()) ImGui::TextUnformatted("Host disconnected");
   } else {

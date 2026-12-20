@@ -54,12 +54,12 @@ bool crackdown_mp16_wave_distance(PPCContext& ctx) {
                             guest::Load8(base, emitter + 208))) return false;
   // Validate ownership of the first spatial voice (822750C0, 8227E878).
   if (guest::Load32(base, group) != cue || !guest::Load8(base, group + 4) ||
-      guest::Load32(base, group + 16 + 560) != emitter || !mem.Readable(kTu6AudioListenerPosition, 12)) return false;
+      guest::Load32(base, group + 16 + 560) != emitter || !mem.Readable(Layout().listener_position, 12)) return false;
   auto point = [&](uint32_t p) -> mp16::Point {
     return {guest::LoadFloat(base, p), guest::LoadFloat(base, p + 4), guest::LoadFloat(base, p + 8)};
   };
   const auto source = point(group + 16 + 624);
-  const auto listener = point(kTu6AudioListenerPosition);
+  const auto listener = point(Layout().listener_position);
   auto distance = mp16::WaveDistance(source, listener);
   if (!distance) return false;
   // A loopback test can move the listener for one decision only. Do not

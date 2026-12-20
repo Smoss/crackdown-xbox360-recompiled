@@ -90,6 +90,12 @@ def check_registration(image, column, records):
             failures += 1
     getter = int(records["mp16_get_skills"][column], 16)
     offset = int(records["mp16_character_skills"][column])
+    # Several unrelated classes have identical two-instruction accessors.
+    # Verify the playable character actually dispatches to this one.
+    player_table = 0x8208D850 if column == 'tu0' else 0x8208FBE8
+    if image.word(player_table + expected['mp16_skill_virtual']) != getter:
+        print('MISMATCH %s: playable character skill getter' % column)
+        failures += 1
     if image.function_words(getter, 8) != [0x38630000 | offset, 0x4E800020]:
         print('MISMATCH %s: skill getter at %08X' % (column, getter))
         failures += 1
@@ -288,6 +294,12 @@ def check_world(image, column, records):
         site = address(name) + (index - 1)*4
         tests[name] = (image.word(site) == (0x48000001 | ((target - site) & 0x03fffffc))
                        and word(name, index) == 0x89630098)
+    wave = int(records['wave instance setup'][column], 16)
+    parts = [image.word(wave + i*4) & 65535 for i in (81, 84, 86, 88)]
+    checks['listener_position'] = (parts[0] << 16) + sum(parts[1:])
+    decision = int(records['crackdown_mp16_wave_distance'][column], 16)
+    tests['wave skip'] = (image.word(decision-8) & 65535 == 240 and
+                          image.word(decision + 232) == 0x817F0030)
     # The pickup effect is called immediately after the bank-indexed clear.
     retail = column == 'tu0'
     after = int(records['mp16_orb_return'][column], 16)
@@ -349,7 +361,7 @@ def main():
     records = {row['name']: row for row in rows}
     for column, image in [('tu0', base), ('tu6', tu6)]:
         failures += check_registration(image, column, records)
-        checked += 6
+        checked += 7
         failures += check_spawn(image, column, records)
         checked += 11
         failures += check_ai(image, column, records)

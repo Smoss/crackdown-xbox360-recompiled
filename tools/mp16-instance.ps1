@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Launch an isolated TU6 test on loopback or an explicit MP16 WSS Worker.
-  Copies the installed title update and, for TagTest or RaceTest, the Free-For-All pack and its header.
+  -Base selects an isolated retail loopback profile without any update or DLC.
+  TU6 copies the installed title update and, for TagTest or RaceTest, the Free-For-All pack and its header.
   Never copies the main profile, saves or online identity.
 #>
 [CmdletBinding()]
@@ -18,6 +19,7 @@ param(
     [ValidateRange(150,17970)][int]$ExportCheckpoint,
     [switch]$ResumeCheckpoint,
     [uri]$Worker,
+    [switch]$Base,
     [switch]$RelayOnly,
     [switch]$StreamingTest,
     [switch]$StreetLevel,
@@ -109,6 +111,10 @@ if ($AutoRoom -and ($Worker -or 'abcdef'.Substring(0,$AutoSeats).IndexOf($label)
     throw 'AutoRoom requires a loopback scripted route and a profile within the selected seats.'
 }
 $profiles = Join-Path $build 'online-instances\mp16'
+if ($Base) {
+    if ($Worker -or $TagTest -or $RaceTest) { throw 'Base requires loopback without TU6 game modes.' }
+    $profiles = Join-Path $profiles 'base'
+}
 if ($RecordTicks -or $ReplayRun) {
     if ($Worker -or $label -ne 'a' -or -not $StreetLevel -or -not $AutoRoom -or $FromRun -or
         $GangTest -or $BossTest -or $OrbTest -or $HiddenOrbTest -or $SupplyTest -or $LeaveTest -or
@@ -138,7 +144,7 @@ if (-not $ReconnectTest -and ((Test-Path -LiteralPath (Join-Path $folder '4D5307
 $game = Join-Path $root 'game\assets'
 $source = Join-Path $build 'user_data\title_update\4D5307DC'
 $patch = Join-Path $source 'Default.xexp'
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $patch).Hash -ne 'A0D4FE06D6A4A2FD96D18F5DE426F761FE1B8CCE5D5BC7F981D738C3519C819E') {
+if (-not $Base -and (Get-FileHash -Algorithm SHA256 -LiteralPath $patch).Hash -ne 'A0D4FE06D6A4A2FD96D18F5DE426F761FE1B8CCE5D5BC7F981D738C3519C819E') {
     throw 'Install the supported TU6 update in the main launcher first.'
 }
 $service = "ws://127.0.0.1:$Port/"
@@ -205,12 +211,16 @@ if ($TagTest -or $RaceTest) {
     }
 }
 $update = Join-Path $folder 'title_update\4D5307DC'
-if (-not (Test-Path -LiteralPath $update)) {
-    New-Item -ItemType Directory -Path (Split-Path $update -Parent) -Force | Out-Null
-    Copy-Item -LiteralPath $source -Destination $update -Recurse
-}
-if ((Get-FileHash -LiteralPath (Join-Path $update 'Default.xexp')).Hash -ne (Get-FileHash -LiteralPath $patch).Hash) {
-    throw "Mismatched TU6 install in $folder"
+if ($Base) {
+    if (Test-Path -LiteralPath $update) { throw "Unexpected title update in retail sandbox $folder" }
+} else {
+    if (-not (Test-Path -LiteralPath $update)) {
+        New-Item -ItemType Directory -Path (Split-Path $update -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination $update -Recurse
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $update 'Default.xexp')).Hash -ne (Get-FileHash -LiteralPath $patch).Hash) {
+        throw "Mismatched TU6 install in $folder"
+    }
 }
 Write-Host "Roam-$label  $service  $folder"
 if ($PrepareOnly) { return }
@@ -222,7 +232,7 @@ $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $build 'crackdown.exe'))
 $start.WorkingDirectory = $build
 $start.UseShellExecute = $false
 $start.Environment['CRACKDOWN_LOBBY'] = $service
-$start.Environment['CRACKDOWN_MP16'] = '1'
+$start.Environment['CRACKDOWN_MP16'] = if ($Base) { 'base' } else { '1' }
 $start.Environment['CRACKDOWN_MP16_EXPORT_CHECKPOINT'] = [string]$ExportCheckpoint
 $start.Environment['CRACKDOWN_MP16_RECORD'] = [string]$RecordTicks
 $start.Environment['CRACKDOWN_MP16_REPLAY'] = [string][int][bool]$ReplayRun

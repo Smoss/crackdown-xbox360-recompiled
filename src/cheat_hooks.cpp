@@ -526,7 +526,7 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
         const auto mem = guest::CheckedMemory::ForGuestThread();
         const auto link = mem.Load32(source + 292).value_or(0);
         npc = guest::Plausible(link) && !roster.Slot(link - 32) &&
-              mem.Load32(link - 32 + 3184) == source;
+              mem.Load32(link - 32 + Layout().character_owner) == source + Layout().owner_bias;
       }
       // The street test compares each hit by simulation tick. A normal
       // event budget can sample different hits on different machines.

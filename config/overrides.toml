@@ -77,6 +77,14 @@ name = "crackdown_visibility_grid_guard"
 registers = ["r11", "r10", "r27", "r29"]
 after_instruction = false
 
+# Take the native exhausted-wave branch for distant disposable MP16 voices.
+[[midasm_hook]]
+address = 0x822511DC
+name = "crackdown_mp16_wave_distance"
+registers = ["ctx"]
+after_instruction = true
+jump_address_on_true = 0x822512C4
+
 # The head look-at target and the audio listener built from it can go NaN after a ragdoll.
 [[midasm_hook]]
 address = 0x82252134

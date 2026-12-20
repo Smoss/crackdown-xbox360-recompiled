@@ -1,4 +1,4 @@
-"""Check TU6 all-to-all agent logs from one MP16 session. This does not check world parity."""
+"""Check all-to-all agent logs from one MP16 session. This does not check world parity."""
 import argparse
 import math
 from datetime import datetime
@@ -20,12 +20,16 @@ def read_log(path, args):
     displayed = set()
     costumes = {}
     view = None
+    private_events = 3
     with path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             if "GUEST_FAULT" in line or "crackdown crash report" in line:
                 raise ValueError(f"{path}: game fault at {line[:23]}")
             if args.models and "[NAN_GUARD]" in line and "camera" in line.lower():
                 raise ValueError(f"{path}: camera repair at {line[:23]}")
+            if "Guest build: base game" in line:
+                # Retail binds events 3 and 16. Only TU6 adds event 25.
+                private_events = 2
             if "[MP16]" not in line:
                 continue
             # A camera switch may evict a model that was initially present.
@@ -44,7 +48,7 @@ def read_log(path, args):
                 if seat in costumes or not info or selected != actual or not 0 <= actual < 8:
                     raise ValueError(f"{path}: invalid costume selection for seat {seat}")
                 costumes[seat] = (selected, info)
-            if "TU6 input pool initialized" in line:
+            if "input pool initialized" in line:
                 starts.append(datetime.fromisoformat(line[:23]))
             if match := re.search(r"local spawn slot=(\d+)", line):
                 slots.append(int(match[1]))
@@ -81,7 +85,7 @@ def read_log(path, args):
         if ids.keys() != registered or not all(ids.values()) or len(set(ids.values())) != len(ids):
             raise ValueError(f"{path}: missing or shared {label}")
     stock = 2 if view else 1
-    if sorted(handlers.values()) != [0] * stock + [3] * (len(registered) - stock):
+    if sorted(handlers.values()) != [0] * stock + [private_events] * (len(registered) - stock):
         raise ValueError(f"{path}: incorrect stock or private event table counts")
     if args.models and displayed != registered:
         raise ValueError(f"{path}: missing loaded and enabled models for {sorted(registered - displayed)}")

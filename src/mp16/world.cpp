@@ -353,7 +353,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   if (dump.unreadable || !count || count > 65536) {
     if (!publish && Mp16ReplayTest() && sample.counted && !world.mismatch) {
       world.mismatch = sim.frame;
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 desync frame={} incomplete objects={}/{} missing={}",
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "World desync frame={} incomplete objects={}/{} missing={}",
                              sim.frame, count, sample.counted, dump.unreadable);
     }
     return;
@@ -371,7 +371,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
     if (bits == sample.checksum && count == sample.counted) world.verified = sim.frame;
     else if (!world.mismatch) {
       world.mismatch = sim.frame;
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "TU6 desync frame={} local={:016X} host={:016X} objects={}/{}",
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "World desync frame={} local={:016X} host={:016X} objects={}/{}",
           sim.frame,bits,sample.checksum,count,sample.counted);
     }
   }

@@ -199,6 +199,7 @@ std::map<std::string, Accessor> Accessors() {
   a["jump_gravity_constant"] = [](const GuestLayout& l) { return l.jump_gravity_constant; };
   a["orb_pickup_vtable"] = [](const GuestLayout& l) { return l.orb_pickup_vtable; };
   a["orb_list_vtable"] = [](const GuestLayout& l) { return l.orb_list_vtable; };
+  a["mp16_listener_position"] = [](const GuestLayout& l) { return l.listener_position; };
   a["mp16_orbs"] = [](const GuestLayout& l) { return l.orbs; };
   a["mp16_save_closed_return"] = [](const GuestLayout& l) { return l.save_closed_return; };
   a["mp16_orb_return"] = [](const GuestLayout& l) { return l.orb_return; };
@@ -253,7 +254,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_profile_manager", crackdown::kTu6ProfileManager},
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
-      {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};
