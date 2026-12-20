@@ -114,6 +114,9 @@ run make_component sub_8234F7D8
 host register_action_debug sub_8234ED98
 run save_agent_skills sub_825679B8
 run get_agent_skills sub_822C1B10
+run orb_walk sub_8254E258
+run orb_drive sub_8254E0A8
+host orb_cell sub_8254E5A0
 run write_bosses sub_826E66D0
 value kBossStats 0x82E7B3DC
 value kBossTimes 0x1478

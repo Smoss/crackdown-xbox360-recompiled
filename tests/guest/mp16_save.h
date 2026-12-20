@@ -20,9 +20,35 @@ inline bool SkillVirtual(PPCContext& ctx, uint8_t* base, uint32_t target,
   return true;
 }
 
+constexpr uint32_t orb_table = kHeap + 0xDB0000, orb_object = orb_table + 8192;
+inline unsigned orb_visits;
+inline void CheckOrbFilters(uint8_t* base, const crackdown::GuestLayout& layout) {
+  using namespace crackdown;
+  const auto old_table = LoadBE32(base + layout.orbs, 0);
+  const auto old_network = LoadBE32(base + kNetwork, 0);
+  StoreBE32(base + layout.orbs, 0, orb_table);
+  StoreBE32(base + kNetwork, 0, 0);
+  StoreBE32(base + orb_table, 4040, orb_object);
+  StoreBE32(base + orb_object, 260, 0);
+  for (auto query : {orb_walk, orb_drive}) {
+    for (unsigned bank : {0u, 1u}) {
+      base[orb_object + 288] = uint8_t(!bank);
+      base[orb_object + 289] = uint8_t(bank);
+      auto ctx = Registers(orb_table, orb_object + 512, bank);
+      orb_visits = 0;
+      query(ctx, base);
+      CHECK(orb_visits == 1 && !ctx.r3.u32);
+      CHECK(base[orb_object + 288 + bank] == 1);
+    }
+  }
+  StoreBE32(base + layout.orbs, 0, old_table);
+  StoreBE32(base + kNetwork, 0, old_network);
+}
+
 inline void CheckPersonalRecords(uint8_t* base, const crackdown::GuestLayout& layout) {
   using namespace crackdown;
   using namespace crackdown::mp16;
+  CheckOrbFilters(base, layout);
   constexpr auto vt = record_actor + 1024, writer = vt + 2048, buffer = writer + 512;
   constexpr auto reader = buffer + 512, copy = reader + 512;
   const auto skills = record_actor + layout.character_skills;
@@ -150,3 +176,17 @@ REX_EXTERN(supply_status) { ctx.r3.u64 = guest_test::supply_state; }
 REX_EXTERN(save_copy) {
   std::memcpy(base + ctx.r3.u32, base + ctx.r4.u32, ctx.r5.u32);
 }
+
+// Both native queries initialize the two grid coordinates to zero.
+// Keep cell zero and model an agent who already collected this orb.
+REX_EXTERN(orb_cell) { CHECK(ctx.r3.u32 == guest_test::orb_table); }
+void crackdown_mp16_orb_controller(PPCContext&) { CHECK(false); }
+static void RejectCollectedOrb(PPCContext& ctx, uint32_t object) {
+  CHECK(object == guest_test::orb_object && ctx.r11.u32 == 1);
+  ++guest_test::orb_visits;
+  ctx.r11.u64 = 0;
+}
+void crackdown_mp16_orb_walk(PPCContext& ctx) {
+  RejectCollectedOrb(ctx, kRecordVersion == 4 ? ctx.r9.u32 : ctx.r30.u32);
+}
+void crackdown_mp16_orb_drive(PPCContext& ctx) { RejectCollectedOrb(ctx, ctx.r30.u32); }

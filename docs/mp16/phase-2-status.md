@@ -1608,3 +1608,19 @@ TU6 logs 1060 to 1063 matched through frame 510. All four launch
 manifests and sandbox files matched the distinct weapon unlocks and
 equipment. The host began shutdown at tick 424 and had received all
 three guest confirmations by tick 515.
+
+### Per-agent pickup filters
+
+The retail collector compares r10 with both members and keeps the
+bank in r28. TU6 uses r8 and r26. Retail walking uses r9 for the
+pickup and driving uses r30. TU6 uses r30 in both queries. Both guest
+fixtures execute the walking and driving queries for each bank, with
+a fixed grid cell and a filter that rejects an already collected orb.
+The address verifier checks the manager load and the indexed byte
+clear preceding the effect call. All 650 checks passed.
+
+Seats 3 and 4 in one TU6 room collected agility orb 496 at frames 182
+and 272 (1064 to 1067). Seat 3 returned at 360 without a second award.
+Only those two files had the pickup and 20 agility XP. Replaying the
+route with copies of all four saves (1068 to 1071) gave no additional
+awards. All four peers agreed through frame 510 in both sessions.

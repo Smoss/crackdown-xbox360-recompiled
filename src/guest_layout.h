@@ -149,6 +149,8 @@ struct GuestLayout {
   // map view's world-to-layout conversion reads (an "unset" pan sentinel and the pan blend factor).
   uint32_t orb_pickup_vtable;
   uint32_t orb_list_vtable;
+  uint32_t orbs;
+  uint32_t orb_return;
   uint32_t orb_supply_points;
   uint32_t orb_unset_pan;
   uint32_t orb_pan_factor;
@@ -288,6 +290,8 @@ inline constexpr GuestLayout kLayoutBase = {
     .targeting_locked = 732,
     .orb_pickup_vtable = 0x820B39C8,
     .orb_list_vtable = 0x820A83C8,
+    .orbs = 0x82DE3F34,
+    .orb_return = 0x82313D50,
     .orb_supply_points = 0x82DE2678,
     .orb_unset_pan = 0x820722DC,
     .orb_pan_factor = 0x8207047C,
@@ -298,7 +302,6 @@ inline constexpr GuestLayout kLayoutBase = {
     .crowd_arrival_count = 176,
 };
 
-inline constexpr uint32_t kTu6Orbs = 0x82E7B3D4;
 inline constexpr uint32_t kTu6ProfileManager = 0x82E79AD8;
 inline constexpr uint32_t kTu6WeaponProfileType = 0x83090ACC;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
@@ -430,6 +433,8 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .targeting_locked = 748,
     .orb_pickup_vtable = 0x820BAD38,
     .orb_list_vtable = 0x820AD9D8,
+    .orbs = 0x82E7B3D4,
+    .orb_return = 0x82346DBC,
     .orb_supply_points = 0x82E79AD4,
     .orb_unset_pan = 0x820725DC,
     .orb_pan_factor = 0x82070594,

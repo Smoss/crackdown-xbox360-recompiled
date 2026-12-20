@@ -11,6 +11,49 @@
 0x82A1DD18 = {}
 0x823F0668 = {}
 
+# Preserve the collecting agent across the native two-bank pickup checks.
+[[midasm_hook]]
+address = 0x82313A08
+name = "crackdown_mp16_orb_owner"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82313A44
+name = "crackdown_mp16_orb_remote"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x824EF7C0
+name = "crackdown_mp16_orb_walk"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF65C
+name = "crackdown_mp16_orb_drive"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF814
+name = "crackdown_mp16_orb_controller"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x824EF3F0
+name = "crackdown_mp16_orb_visible"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF95C
+name = "crackdown_mp16_orb_nearby"
+registers = ["ctx"]
+after_instruction = true
+
 # The rendezvous spin in sub_82A50000 (audio workers) has no kernel wait, so title termination cannot stop it.
 [[midasm_hook]]
 address = 0x82A500DC

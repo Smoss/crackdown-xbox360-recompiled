@@ -235,6 +235,7 @@ def check_world(image, column, records):
         'vehicle_wreck': word('wreck transition', 13) & 65535,
     }
     tests = {
+        'pickup effect': returns_to('orb_return', 'orb collected'),
         'supply unlock': returns_to('supply_unlock_return', 'unlock supply point'),
         'supply owner': image.word(int(records['mp16_supply_unlock_return'][column], 16) - 84) == 0x7C9C2378,
         'supply table': global_ref('unlock supply point', 6, 10) == int(records['orb_supply_points'][column], 16),
@@ -263,6 +264,15 @@ def check_world(image, column, records):
         'point blast': calls('point explosion', 35, 'explosion'),
         'blast manager': calls('explosion caller', 2, 'explosion'),
     }
+    # The pickup effect is called immediately after the bank-indexed clear.
+    retail = column == 'tu0'
+    after = int(records['mp16_orb_return'][column], 16)
+    tests['orb bank'] = image.word(after-12) == (0x7D7BE214 if retail else 0x7D7BD214)
+    tests['orb clear'] = image.word(after-8) == (0x9B2B0120 if retail else 0x9B0B0120)
+    walk = int(records['crackdown_mp16_orb_walk'][column], 16)
+    upper = image.word(walk - (47 if retail else 49)*4)
+    lower = image.word(walk - (43 if retail else 44)*4)
+    checks['orbs'] = ((upper & 65535) << 16) + (lower & 65535) - (lower & 32768)*2
     # Each record's serializer is the second virtual method.
     if column == 'tu0':
         writers = (0x820E6124, 0x820A51A0, 0x820C98A8, 0x820E65EC, 0x820E6154, 0x82083E24)

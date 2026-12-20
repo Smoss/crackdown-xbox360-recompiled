@@ -405,7 +405,7 @@ uint16_t CreditBoss(uint8_t* base, const CombatRoster& roster, unsigned id, bool
 
 bool BindPickups(uint8_t* base, uint32_t session) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto manager = guest::Load32(base, kTu6Orbs);
+  const auto manager = guest::Load32(base, Layout().orbs);
   if (!guest::Plausible(manager) || !mem.Readable(manager, 4016)) return false;
   const auto count = guest::Load32(base, manager + 4012);
   if (count < OrbProfile::count || count > 1000) return false;
@@ -416,7 +416,7 @@ bool BindPickups(uint8_t* base, uint32_t session) {
     if (!guest::Plausible(object) || !mem.Readable(object, 290)) return false;
     if (guest::Load32(base, object + 264) == 5) continue;
     const auto id = next.index.size();
-    if (id >= next.objects.size() || guest::Load32(base, object) != kLayoutTitleUpdate6.orb_pickup_vtable ||
+    if (id >= next.objects.size() || guest::Load32(base, object) != Layout().orb_pickup_vtable ||
         !next.index.emplace(object, id).second) return false;
     next.objects[id] = object;
   }
@@ -2675,13 +2675,16 @@ void crackdown::hooks::Mp16BossKilled(PPCContext& ctx, uint8_t* base, GuestFunct
 // The native pickup update computes a two-bank index by comparing the
 // character's controller against the network members. Retain its owner
 // for the collision filters and route extra agents through bank one.
+static auto& OrbControllerRegister(PPCContext& ctx) {
+  return crackdown::RunningBuild() == crackdown::content::GuestBuild::kBase ? ctx.r10 : ctx.r8;
+}
 void crackdown_mp16_orb_owner(PPCContext& ctx) {
   using namespace crackdown::mp16;
-  collecting_controller = ctx.r8.u32;
+  collecting_controller = OrbControllerRegister(ctx).u32;
   collecting_slot = fixed_step ? combat.load().Slot(collecting_controller) : 0;
 }
 void crackdown_mp16_orb_remote(PPCContext& ctx) {
-  if (crackdown::mp16::collecting_slot > 2) ctx.r8.u64 = ctx.r11.u32;
+  if (crackdown::mp16::collecting_slot > 2) OrbControllerRegister(ctx).u64 = ctx.r11.u32;
 }
 void crackdown_mp16_orb_controller(PPCContext& ctx) {
   using namespace crackdown::mp16;
@@ -2689,9 +2692,13 @@ void crackdown_mp16_orb_controller(PPCContext& ctx) {
 }
 void crackdown_mp16_orb_walk(PPCContext& ctx) {
   using namespace crackdown::mp16;
+  const auto object = crackdown::RunningBuild() == crackdown::content::GuestBuild::kBase ? ctx.r9.u32 : ctx.r30.u32;
+  if (collecting_slot && OrbCollected(object, collecting_slot)) ctx.r11.u64 = 0;
+}
+void crackdown_mp16_orb_drive(PPCContext& ctx) {
+  using namespace crackdown::mp16;
   if (collecting_slot && OrbCollected(ctx.r30.u32, collecting_slot)) ctx.r11.u64 = 0;
 }
-void crackdown_mp16_orb_drive(PPCContext& ctx) { crackdown_mp16_orb_walk(ctx); }
 void crackdown_mp16_orb_visible(PPCContext& ctx) {
   if (crackdown::mp16::OrbCollected(ctx.r8.u32)) ctx.r11.u64 = 0;
 }
@@ -2701,12 +2708,13 @@ void crackdown_mp16_orb_nearby(PPCContext& ctx) {
 void crackdown::hooks::Mp16OrbCollected(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   using namespace mp16;
   const auto object = ctx.r3.u32;
-  if (fixed_step && uint32_t(ctx.lr) == 0x82346DBC && collecting_slot && ctx.r26.u32 <= 1) {
+  const auto bank = RunningBuild() == content::GuestBuild::kBase ? ctx.r28.u32 : ctx.r26.u32;
+  if (fixed_step && uint32_t(ctx.lr) == Layout().orb_return && collecting_slot && bank <= 1) {
     std::lock_guard guard(pickup_mutex);
     auto it = pickups.index.find(object);
     if (pickups.session == epoch && it != pickups.index.end()) {
       // Undo the native two-player clear before effects, XP and autosave.
-      guest::Store8(base, object + 288 + ctx.r26.u32, 1);
+      guest::Store8(base, object + 288 + bank, 1);
       const bool first = pickups.profiles[collecting_slot-1].Collect(it->second);
       CRACKDOWN_ONLINE_EVENT("[MP16]", "orb collected slot={} index={} type={} first={} frame={}",
           collecting_slot, it->second, guest::Load32(base, object + 264), first, AppliedTicks());

@@ -126,6 +126,9 @@ run make_button sub_8240B0B0
 host allocate_action sub_82381650
 run save_agent_skills sub_82504128
 run get_agent_skills sub_822989B8
+run orb_walk sub_824EF6F8
+run orb_drive sub_824EF588
+host orb_cell sub_824EFA08
 run write_bosses sub_8266B7E0
 value kBossStats 0x82DE3F3C
 value kBossTimes 0x1310

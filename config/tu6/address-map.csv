@@ -368,18 +368,19 @@ note,MP16 respawn state,82504940,82568530,,,,,Controller takes respawn transform
 layout,mp16_controller_spawn,4912,5296,,,,,82503788 and 82567020 controller spawn transform
 layout,mp16_member_ready,405,413,,,,,8238982C and 823C99A4 remote data ready
 layout,mp16_member_data,408,416,,,,,remote buffer pointer followed by size
-data,mp16_orbs,,82E7B3D4,,,,,TU6 pickup manager ordered table used by type 12
+data,mp16_orbs,82DE3F34,82E7B3D4,,,,,Pickup manager ordered table used by type 12
+return,mp16_orb_return,82313D50,82346DBC,817A0010,817D0010,,,Bank in r28 on retail and r26 on TU6 after native clear
 fn,MP16 boss presentation,,826C8618,,7D8802A6,,656,TU6 event type 2 boss introduction and death or type 4 dossier
 fn,MP16 boss killed,,824129E8,,7D8802A6,,804,TU6 cBossInfo OnKilled updates controller stats and gang state
 fn,MP16 reveal boss,,824126A8,,7D8802A6,,188,TU6 discovery flag and campaign save before intro camera
-fn,MP16 orb collected,,8254F710,,7D8802A6,,196,TU6 pickup effect after a successful collision
-site,crackdown_mp16_orb_owner,,82346A54,,7F085840,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_remote,,82346A80,,7F085840,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_walk,,8254E330,,7D7BF0AE,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_drive,,8254E17C,,7D7DF0AE,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_controller,,8254E384,,816309D4,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_visible,,8254E040,,7D6540AE,,,TU6 per-agent pickup filter
-site,crackdown_mp16_orb_nearby,,8254E4F4,,7D4858AE,,,TU6 per-agent pickup filter
+fn,MP16 orb collected,824F0490,8254F710,7D8802A6,7D8802A6,184,196,Pickup effect following native bank clear at object+288; ratio 0.44
+site,crackdown_mp16_orb_owner,82313A08,82346A54,7F0A5840,7F085840,,,Per-agent pickup filter
+site,crackdown_mp16_orb_remote,82313A44,82346A80,7F0A5840,7F085840,,,Per-agent pickup filter
+site,crackdown_mp16_orb_walk,824EF7C0,8254E330,7D6648AE,7D7BF0AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_drive,824EF65C,8254E17C,7D7DF0AE,7D7DF0AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_controller,824EF814,8254E384,816309D4,816309D4,,,Per-agent pickup filter
+site,crackdown_mp16_orb_visible,824EF3F0,8254E040,7D6540AE,7D6540AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_nearby,824EF95C,8254E4F4,7D4858AE,7D4858AE,,,Per-agent pickup filter
 data,mp16_level,82DE2674,82E79AD0,,,,,82503900 and 82567198 level virtual +372
 data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and walk two 160-byte trackers at +288
 data,mp16_remote,82DE3F40,82E7B3E0,,,,,825034C8 and 82566D60 remote controller
