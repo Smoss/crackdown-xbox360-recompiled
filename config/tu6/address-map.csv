@@ -406,6 +406,7 @@ layout,mp16_character_skills,9056,7104,,,,,skill component from getter
 data,mp16_water_manager,82DE4338,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,825D44D0,82640AB8,7D8802A6,7D8802A6,688,788,TU6 surface height with optional render texture displacement; ratio 0.93
 site,crackdown_mp16_crowd_view,82345378,8237AA40,3D608207,3D608207,,,Build crowd frustum from simulation pose
+fn,MP16 traffic driver filter,825942F0,825FFA18,3D6082C6,3D6082CF,492,492,AI vehicle link at +276 and previous pedal input at +2536 initialized to zero by 82593988 and 825FF0B0; ratio 1.00
 fn,MP16 vehicle update,824C74F8,82524C40,7D8802A6,7D8802A6,2800,2820,TU6 vehicle update and chassis registration; ratio 0.93
 fn,MP16 crowd nodes,82340268,82375450,7D8802A6,7D8802A6,208,208,Filter spatial results for a crowd cell; ratio 1.00
 fn,MP16 spatial query,82A24880,82AADA80,7D8802A6,7D8802A6,352,352,Query indexed points into descriptor scratch; ratio 1.00

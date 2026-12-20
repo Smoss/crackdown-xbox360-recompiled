@@ -17,6 +17,7 @@ namespace {
 using namespace guest;
 struct Vehicle {
   uint32_t object = 0, body = 0, motion = 0, seen = 0, host = 0, last = 0;
+  uint32_t driver = 0;
   Car state;
 };
 struct Simulation {
@@ -74,6 +75,27 @@ bool ReadVehicle(uint8_t* base, Vehicle& v) {
     c.origin = c.position;
   }
   return c.Valid();
+}
+
+// The game initializes +2536 in the AI constructor, but a reused
+// driver can arrive with a previous pedal sample. Reset only when the
+// driver first controls this tracked vehicle. The guest keeps smoothing
+// the new samples on subsequent ticks.
+void BeginTrafficControl(uint8_t* base, uint32_t driver) {
+  const auto mem = CheckedMemory::ForGuestThread();
+  if (!Plausible(driver) || !mem.Readable(driver, 2540)) return;
+  auto it = sim.vehicles.find(Load32(base, driver + 276));
+  if (it == sim.vehicles.end() || it->second.driver == driver) return;
+
+  const auto previous = Load32(base, driver + 2536);
+  if (previous && !mem.Store32(driver + 2536, 0)) return;
+  it->second.driver = driver;
+  if (previous && Mp16StreamingTest()) {
+    static LogBudget resets(80, 5);
+    WriteOnlineLog(resets, "[WORLD]", std::format(
+        "traffic filter frame={} car={} previous={:08X}", sim.frame, it->second.state.id, previous),
+        OnlineLogKind::kDetail);
+  }
 }
 
 void Observe(uint8_t* base, uint32_t vehicle) {
@@ -585,6 +607,11 @@ void crackdown::hooks::Mp16WaterHeight(PPCContext& ctx, uint8_t* base, GuestFunc
       return;
     }
   }
+  original(ctx, base);
+}
+
+void crackdown::hooks::Mp16TrafficDriver(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::fixed_step && mp16::sim.session) mp16::BeginTrafficControl(base, ctx.r3.u32);
   original(ctx, base);
 }
 

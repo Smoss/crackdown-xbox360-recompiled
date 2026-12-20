@@ -23,6 +23,7 @@ void AudioReleaseHandle(PPCContext&, uint8_t*, GuestFunction original);
 void DamageEntry(PPCContext&, uint8_t*, GuestFunction original);
 void FireWeaponTracked(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16WaterHeight(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16TrafficDriver(PPCContext&, uint8_t*, GuestFunction);
 void Mp16VehicleTick(PPCContext&, uint8_t*, GuestFunction);
 void Mp16CrowdNodes(PPCContext&, uint8_t*, GuestFunction);
 void Mp16SpatialQuery(PPCContext&, uint8_t*, GuestFunction);

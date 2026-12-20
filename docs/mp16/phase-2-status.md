@@ -13,7 +13,7 @@ failed attempts that later runs superseded.
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. The frame 900 restore missed two traffic vehicles, so this path remains offline |
-| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Intermittent traffic divergence in the four-driver test and after combat |
+| 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, two 100-second four-car tie runs with post-finish driving and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Verify the earlier divergence after combat respawns and longer drives |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
@@ -2363,4 +2363,73 @@ This route did not reproduce the earlier combat respawns.
 ```powershell
 $logs = 1365..1368 | ForEach-Object { "build/mp16-evidence/1365/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 100 --road-tie --road-exit @logs
+```
+
+### 2A · Traffic driver history during the four-car race
+
+The same test failed at frame 1350 in three more TU6 rooms. The
+affected seats were 4 in logs 1369 to 1372, 2 and 3 in 1373 to
+1376 and all three guests in 1377 to 1380. Focus alone does not
+explain the results.
+
+In the latter two rooms, the first recorded control update for
+traffic car 109 came from TU6 `82603340` with the world frame
+counter at 1348. Steering, speed and the second float agreed. The
+third float was 0.47022426 on the host and 0.45884135 on the
+affected guests. At 1349 the values were 0.60266817 and 0.594131.
+At 1350 the speed and steering started to differ as well.
+`825FFC08` saves the third float in the AI driver at +2536.
+`825FFA18` blends it into the next update. The previous control
+sample therefore affects the next vehicle checksum and motion.
+
+An experimental reset at vehicle assignment (TU6 `825FEF78`)
+found no nonzero samples to clear. The run in logs 1381 to 1384
+failed at frame 1350 on seats 2 and 4. That hook was removed.
+
+Logs 1385 to 1388 captured the input to the filter directly. For
+car 109 at 1348 the raw value was zero and the saved value was
+0.9404485. The filter halved the saved value. At 1349 it blended
+25% of the new command with 75% of the previous result. This
+diagnostic run passed 70 seconds with all four initial values equal.
+The temporary filter trace was removed.
+
+MP16 now initializes the previous pedal sample to the constructor
+value of zero on the first filter call for each tracked vehicle
+and when the AI driver changes. The guest still calculates and
+smooths the controls. This runs during fixed steps in an MP16
+session on TU6 and retail. The address map records both functions.
+It does not change the packet or checksum comparison.
+
+In logs 1389 to 1392 all four games cleared 40 nonzero samples on
+the same vehicles at the same ticks through 3000. Only car 109 at
+1348 had different starting values. Seat 2 had `3F7C39D3` and the
+other three had `3F73B3A0`. All four agreed at 1350 and every other
+one-second comparison. The four drivers finished at 1846 and
+travelled 16.42, 16.83, 16.77 and 17.52 metres under throttle.
+The three guests matched all 4,437 individual object comparisons.
+
+```powershell
+$logs = 1389..1392 | ForEach-Object { "build/mp16-evidence/1389/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 100 --road-tie --road-exit @logs
+```
+
+Logs 1393 to 1396 repeated the test with all windows left alone.
+This time seats 2 and 3 had `3F7C39D3` for car 109 and the host and
+seat 4 had `3F73B3A0`. The same 100-second check passed, including
+all 4,437 individual comparisons. The four cars moved 16.42, 16.84,
+16.76 and 17.52 metres after the simultaneous finish. Both tests
+used staged gates and ordinary throttle after the finish. Neither
+tested the earlier combat respawn sequence.
+
+Retail smoke logs 1397 to 1402 used `-Base -AutoRoom -StreetLevel
+-AutoSeats 6 -BubbleTest -DocksSlot 6`. All six shared one room.
+All 30 observer paths passed, the six regions regrouped, and the
+five survivors matched through 1530 after seat 4 departed at 1228.
+This run logged no nonzero history resets, so the direct evidence
+for the pedal correction comes from TU6.
+
+```powershell
+$logs = 1397..1402 | ForEach-Object { "build/mp16-evidence/1397/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 38 --bubbles --drop 4 @logs
+python tools/mp16-check-agents.py --presets @logs
 ```
