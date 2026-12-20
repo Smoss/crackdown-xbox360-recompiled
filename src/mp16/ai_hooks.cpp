@@ -1,0 +1,72 @@
+#include "mp16/ai.h"
+#include "mp16/combat.h"
+#include "mp16/input.h"
+#include "guest_checked_memory.h"
+#include "guest_hooks.h"
+#include "guest_layout.h"
+#include "guest_memory.h"
+
+namespace crackdown::hooks {
+namespace {
+using namespace mp16;
+
+Pose Point(uint8_t* base, uint32_t p) {
+  return {guest::LoadFloat(base, p), guest::LoadFloat(base, p+4), guest::LoadFloat(base, p+8)};
+}
+
+AgentDistances Positions(const guest::CheckedMemory& mem, uint8_t* base, const CombatRoster& roster) {
+  AgentDistances result;
+  result.leaders = roster.leaders;
+  for (int i = 0; i < kSeats; ++i) {
+    const auto body = roster.characters[i];
+    if (!body || mem.Load32(roster.controllers[i] + 292) != body + 32 ||
+        !mem.Readable(body, 404) || !(guest::LoadFloat(base, body + 400) > 0)) continue;
+    result.agents[i] = Point(base, body + kCharacterPositionOffset);
+    result.agents[i].health = 1;
+  }
+  return result;
+}
+}  // namespace
+
+void Mp16NearestAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto origin = ctx.r3.u32 & ~15u;  // lvx128
+  if (!roster.HasExternalTracker() || !mem.Readable(origin, 12)) return original(ctx, base);
+  const auto best = Positions(mem, base, roster).Nearest(Point(base, origin));
+  ctx.r3.u64 = best.slot ? roster.controllers[best.slot-1] : 0;
+}
+
+void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto roster = mp16::combat.load();
+  if (!roster.HasExternalTracker()) return original(ctx, base);
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto list = ctx.r3.u32;
+  if (!guest::Plausible(list) || !mem.Readable(list, 32)) return original(ctx, base);
+  const auto first = list + 32;
+  const auto end = guest::Load32(base, list + 16);
+  ctx.r3.u64 = 0;
+  // 82375FB0 starts recycling at 18 entries. The array is inline.
+  if (end <= first || (end-first)%4 || end-first > 18*4 || !mem.Readable(first, end-first)) return;
+  const auto positions = Positions(mem, base, roster);
+  float furthest = 0;
+  uint32_t candidate = guest::Load32(base, first);
+  for (auto entry = first; entry < end; entry += 4) {
+    const auto controller = guest::Load32(base, entry);
+    if (!guest::Plausible(controller) || !mem.Readable(controller, 2690) ||
+        !guest::Load8(base, controller + 2689)) continue;
+    const auto link = guest::Load32(base, controller + 292);
+    if (!guest::Plausible(link) || !mem.Readable(link - 32, kCharacterPositionOffset + 12)) continue;
+    const auto p = Point(base, link - 32 + kCharacterPositionOffset);
+    if (!p.Valid()) continue;
+    const float distance = positions.CrowdDistance(p);
+    if (std::isfinite(distance) && distance > furthest) {
+      candidate = controller;
+      furthest = distance;
+    }
+  }
+  ctx.r3.u64 = candidate;
+}
+}  // namespace crackdown::hooks

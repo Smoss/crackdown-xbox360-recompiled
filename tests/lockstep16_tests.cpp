@@ -1,6 +1,7 @@
 #include "lockstep16/engine.h"
 #include "mp16/lobby.h"
 #include "mp16/combat.h"
+#include "mp16/ai.h"
 #include "mp16/presence.h"
 #include "mp16/world.h"
 
@@ -20,6 +21,30 @@ Pad Sample(int slot, uint32_t tick) {
 }
 
 struct Packet { int source, dest; Bytes data; };
+
+void TestAgentDistances() {
+  AgentDistances scene;
+  CHECK(scene.Nearest({}).slot == 0);
+  scene.agents[0] = {-300, 0, 0, 100};
+  scene.agents[2] = {300, 0, 0, 100};
+  scene.agents[5] = {1, 0, 0, 0};
+  scene.agents[15] = {298, 0, 0, 100};
+  scene.leaders = Bit(1) | Bit(3);
+  CHECK(scene.Nearest({299,0,0}).slot == 3);
+  CHECK(scene.Nearest({299,0,0}, 0xffff, 1).slot == 0);
+  CHECK(scene.Nearest({298,0,0}).slot == 16);
+  CHECK(scene.CrowdDistance({298,0,0}) == 4);
+  CHECK(scene.CrowdDistance({-299,0,0}) == 1);
+  CHECK(scene.CrowdDistance({0,0,0}) == 90000);
+  scene.agents[2] = {};
+  CHECK(scene.Nearest({299,0,0}).slot == 16);
+  scene.agents[0] = {};
+  CHECK(scene.CrowdDistance({298,3,4}) == 25);
+  scene.agents[5].health = 1;
+  CHECK(scene.Nearest({}).slot == 6);
+  scene.agents[5].x = std::numeric_limits<float>::quiet_NaN();
+  CHECK(scene.Nearest({}).slot == 16);
+}
 
 void TestCombat() {
   std::array<RespawnTimer, kSeats> timers{};
@@ -388,6 +413,7 @@ void Corruption() {
 
 int main() {
   TestCombat();
+  TestAgentDistances();
   TestWorld();
   TestLobby();
   TestPoseFeed();

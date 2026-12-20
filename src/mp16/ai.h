@@ -1,0 +1,37 @@
+#pragma once
+
+#include "mp16/presence.h"
+#include <limits>
+
+namespace crackdown::mp16 {
+struct AgentDistances {
+  std::array<Pose, kSeats> agents{};
+  uint16_t leaders = 0;
+
+  struct Match {
+    int slot;
+    float squared;
+  };
+
+  Match Nearest(const Pose& origin, uint16_t mask = 0xffff,
+                float limit = std::numeric_limits<float>::infinity()) const {
+    Match best{0, limit};
+    for (int i = 0; i < kSeats; ++i) {
+      const auto& p = agents[i];
+      if (!(mask & Bit(i + 1)) || !p.health || !p.Valid()) continue;
+      const float x = origin.x - p.x, y = origin.y - p.y, z = origin.z - p.z;
+      const float d = x*x + y*y + z*z;
+      // Keep the earlier slot on ties, regardless of guest allocation order.
+      if (d < best.squared) best = {i + 1, d};
+    }
+    return best;
+  }
+
+  // At capacity TU6 chooses the furthest eligible crowd member. Measure
+  // against its closest loaded region so a distant party keeps its crowd.
+  float CrowdDistance(const Pose& p) const {
+    const auto region = Nearest(p, leaders);
+    return region.slot ? region.squared : Nearest(p).squared;
+  }
+};
+}  // namespace crackdown::mp16

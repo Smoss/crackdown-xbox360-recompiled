@@ -23,6 +23,7 @@ struct CombatRoster {
   bool pvp = false;
   std::array<uint32_t,kSeats> characters{};
   std::array<uint32_t,kSeats> controllers{};
+  uint16_t leaders = 0;
   // Only the first two seats use TU6's embedded player trackers. Evicting
   // a lower seat never renumbers the remaining controllers.
   bool HasExternalTracker() const {

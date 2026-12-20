@@ -213,6 +213,7 @@ list(APPEND CRACKDOWN_SOURCES
     src/lockstep16/engine.cpp
     src/mp16/overlay.cpp
     src/mp16/input.cpp
+    src/mp16/ai_hooks.cpp
     src/mp16/world.cpp
     src/online_bridge.cpp
     src/online_live_hooks.cpp

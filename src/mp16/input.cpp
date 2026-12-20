@@ -958,6 +958,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           s, age, state, flags, guest::Load8(base, body + 187), loaded, guest::Load8(base, body + 892),
           guest::Load32(base, body + 7448), guest::Load32(base, body + 3008));
     }
+    const auto previous = combat.load();
+    uint16_t region_mask = previous.session == wanted ? previous.leaders & f.mask : 0;
     // Build the live set once per slot, including the campaign tracker.
     if (fixed_step && physical_mask && f.tick % 10 == 0) {
       PlayerRegistry16 active;
@@ -977,6 +979,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         invoke(calls.set_streaming, tracker, enabled);
       });
       world.leaders = updated ? std::popcount(leaders) : 0;
+      region_mask = updated ? leaders : 0;
       if (Mp16StreamingTest() && f.tick % 30 == 0) {
         uint16_t streaming = 0;
         for (int s = 1; s <= kSeats; ++s) {
@@ -1047,10 +1050,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           break;
         }
       }
-      const auto previous = combat.load();
       if (previous.session != wanted || previous.pvp != f.pvp)
         CRACKDOWN_ONLINE_EVENT("[MP16]", "combat tick={} pvp={}",f.tick,f.pvp);
       CombatRoster roster{wanted, f.pvp};
+      roster.leaders = region_mask;
       // Until the final controller is created, every machine still
       // controls the campaign Agent. Using the eventual local seat here
       // would omit that seat's body from priority and physics queries.
