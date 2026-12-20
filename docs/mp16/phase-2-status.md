@@ -2720,3 +2720,32 @@ Logs 1484 and 1485 verified the tick 150 control, including all
 `6162DFD075FC9DB2`. All 13 selected tests passed. These are
 offline replays of the four-player recording. Live admission
 continues to replay from launch.
+
+### 2C · Movement, action variation and animation history
+
+TU6 logs 1486 through 1489 compared the full and restored agent
+components. The byte at action 15 +113 accounted for exactly 117
+on seat 2. Restoring it, the movement timers, contact points,
+target, skeleton and blend values brought the four differences to
+−18.337, +5.376, −8.522 and +3.586 in logs 1490 and 1491.
+
+Logs 1492 and 1493 localized the remaining animation differences.
+Logs 1494 and 1495 confirmed that 82239A88 reads the active
+animation clock twice. 82243878 swaps the buffers. Bind each
+40-byte entry to its local owner at +36 and store the two clocks
+in active-first order. Only restore them for the same primary
+clip. Preserve the two prior states from 8223DF68, both blend
+transforms and the shared fallback pose for inactive layers.
+Reject conflicting fallback poses. ANI3 is 930 bytes per seat.
+ANI1 and ANI2 are still accepted. Temporary probes were removed.
+
+Log 1496 matched all 70 samples from logs 1423 through 1426.
+Log 1498 matched all nine cars and seats 3 and 4 bit for bit at
+tick 1500. Seat 1 differed by +2.34668071754 with clip 2013 in
+place of 2001. Seat 2 differed by +1 in the damage history at
+character+2448. The original has an expired source and the two
+16-bit values 1 and 0. The restored list is empty.
+
+Logs 1499 and 1500 exported and restored tick 150. All 943 object
+checks matched through tick 2100. All 13 selected tests passed.
+The rolling checkpoint remains offline pending exact parity.

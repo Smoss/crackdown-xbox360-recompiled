@@ -775,14 +775,65 @@ static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
 
 // The table has a vacant slot before action 12. Its owner is the
 // embedded action controller, not the character itself.
-static uint32_t Action12(uint8_t* base, uint32_t body, bool write) {
+template<unsigned Id>
+static uint32_t AgentAction(uint8_t* base, uint32_t body, bool write) {
+  static_assert(Id == 12 || Id == 15);
+  constexpr auto table = Id == 12 ? kTu6Action12Vtable : kTu6Action15Vtable;
+  constexpr auto size = Id == 12 ? 176u : 114u;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto p = guest::Load32(base, body + 3280);
-  if (!guest::Plausible(p) || !(write ? mem.Writable(p, 176) : mem.Readable(p, 176)) ||
-      guest::Load32(base, p) != kTu6Action12Vtable ||
-      guest::Load32(base, p + 16) != body + 3200 ||
-      (guest::Load32(base, p + 24) >> 16) != 12) return 0;
+  const auto p = guest::Load32(base, body + 3228 + 4*(Id+1));
+  if (!guest::Plausible(p) || !(write ? mem.Writable(p, size) : mem.Readable(p, size)) ||
+      guest::Load32(base, p) != table || guest::Load32(base, p + 16) != body + 3200 ||
+      (guest::Load32(base, p + 24) >> 16) != Id) return 0;
   return p;
+}
+
+constexpr std::array<uint32_t, 3> kBlendOffsets{5768, 5772, 5780};
+
+struct MotionLinks {
+  uint32_t movement, contact, drift, skeleton, action, inactive;
+  std::array<uint32_t, 2> clocks;
+};
+
+static std::optional<MotionLinks> AgentMovement(uint8_t* base, uint32_t body, bool write) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto p = guest::Load32(base, body + Layout().position_body);
+  auto accessible = [&](uint32_t ptr, uint32_t size) {
+    return guest::Plausible(ptr) && (write ? mem.Writable(ptr, size) : mem.Readable(ptr, size));
+  };
+  if (!accessible(p, 644) || guest::Load32(base, p + 304) != body ||
+      !accessible(body, 6976)) return {};
+  const auto contact = guest::Load32(base, p + 460);
+  const auto drift = guest::Load32(base, p + 448);
+  const auto skeleton = guest::Load32(base, body + 4568);
+  const auto action = AgentAction<15>(base, body, write);
+  if (!action || !accessible(contact, 572) || guest::Load32(base, contact + 4) != body ||
+      !accessible(drift, 44) || guest::Load32(base, drift) != kTu6AgentDriftVtable ||
+      !accessible(skeleton, 128)) return {};
+  // The first layer owns the skeleton. Inactive layers share a fallback
+  // pose. Never treat a different active layer's track as the fallback.
+  if (guest::Load32(base, body + 4768) != skeleton) return {};
+  const auto inactive = guest::Load32(base, body + 4944);
+  if (inactive == skeleton || !accessible(inactive, 128)) return {};
+  for (unsigned layer : {1u, 2u, 3u, 5u}) {
+    const auto track = body + 4768 + layer*176;
+    if (guest::Load32(base, track) != inactive || guest::Load32(base, track + 4) != UINT32_MAX) return {};
+  }
+  const auto manager = guest::Load32(base, kTu6AnimationManager);
+  if (!guest::Plausible(manager) || !mem.Readable(manager, 4040)) return {};
+  const auto active = guest::Load32(base, manager + 4032);
+  const auto index = guest::Load32(base, body + 4564);
+  if (active > 1 || index >= 1024) return {};
+  std::array<uint32_t, 2> clocks{};
+  for (unsigned j = 0; j < 2; ++j) {
+    const auto buffer = guest::Load32(base, manager + 364 + 4*(active ^ j));
+    if (!guest::Plausible(buffer) || !accessible(buffer, 40*(index+1))) return {};
+    const auto entry = buffer + index*40;
+    if (guest::Load32(base, entry + 36) != body + 4712) return {};
+    clocks[j] = entry + 8;
+  }
+  if (clocks[0] == clocks[1]) return {};
+  return MotionLinks{p, contact, drift, skeleton, action, inactive, clocks};
 }
 
 constexpr std::array<uint32_t, 4> kActionSamples{48, 128, 144, 160};
@@ -795,7 +846,7 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
       for (int j = 0; j < 3; ++j)
         pose.columns[i][j] = guest::LoadFloat(base, address + 16*i + 4*j);
   };
-  if (const auto p = Action12(base, body, false)) {
+  if (const auto p = AgentAction<12>(base, body, false)) {
     jip::ActionPose action;
     read(action.transform, p + 64);
     for (size_t i = 0; i < action.samples.size(); ++i)
@@ -803,6 +854,32 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
         action.samples[i][j] = guest::LoadFloat(base, p + kActionSamples[i] + 4*j);
     action.height = guest::LoadFloat(base, body + 3604);
     if (action.Valid()) result.action = action;
+  }
+  if (result.action) {
+    if (auto links = AgentMovement(base, body, false)) {
+      const auto [movement, contact, drift, skeleton, action, inactive, clocks] = *links;
+      jip::AgentMotion motion;
+      read(motion.inactive, inactive + 64);
+      for (int j = 0; j < 2; ++j) motion.clocks[j] = guest::LoadFloat(base, clocks[j]);
+      read(motion.skeleton, skeleton + 64);
+      read(motion.from, body + 5792);
+      read(motion.to, body + 5856);
+      motion.prior = {guest::Load8(base, body + 6929), guest::Load8(base, body + 6931)};
+      motion.transition = guest::Load8(base, body + 6972) & 2;
+      motion.contact_flag = guest::Load8(base, movement + 642) & 4;
+      for (int j = 0; j < 3; ++j) {
+        motion.offset[j] = guest::LoadFloat(base, body + 5968 + 4*j);
+        motion.contact[j] = guest::LoadFloat(base, contact + 560 + 4*j);
+        motion.drift[j] = guest::LoadFloat(base, drift + 32 + 4*j);
+        motion.blend[j] = guest::LoadFloat(base, body + kBlendOffsets[j]);
+        motion.target[j] = guest::LoadFloat(base, body + 3088 + 4*j);
+        motion.ground[j] = guest::LoadFloat(base, movement + 592 + 4*j);
+      }
+      motion.previous = guest::LoadFloat(base, movement + 312);
+      motion.elapsed = guest::LoadFloat(base, movement + 316);
+      motion.variant = guest::Load8(base, action + 113);
+      if (motion.Valid()) result.motion = motion;
+    }
   }
   read(result.upper, body + 1184);
   read(result.root, body + 4464);
@@ -830,13 +907,44 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
         guest::StoreFloat(base, address + 16*i + 4*j, pose.columns[i][j]);
   };
   if (saved.action) {
-    const auto p = Action12(base, body, true);
+    const auto p = AgentAction<12>(base, body, true);
     if (!p) return false;
     write(saved.action->transform, p + 64);
     for (size_t i = 0; i < saved.action->samples.size(); ++i)
       for (int j = 0; j < 3; ++j)
         guest::StoreFloat(base, p + kActionSamples[i] + 4*j, saved.action->samples[i][j]);
     guest::StoreFloat(base, body + 3604, saved.action->height);
+  }
+  if (saved.motion) {
+    const auto links = AgentMovement(base, body, true);
+    if (!links) return false;
+    const auto [movement, contact, drift, skeleton, action, inactive, clocks] = *links;
+    const auto& motion = *saved.motion;
+    write(motion.inactive, inactive + 64);
+    if (saved.layers[0].CanResume(guest::Load32(base, body + 4772))) {
+      for (int j = 0; j < 2; ++j) guest::StoreFloat(base, clocks[j], motion.clocks[j]);
+    }
+    write(motion.skeleton, skeleton + 64);
+    write(motion.from, body + 5792);
+    write(motion.to, body + 5856);
+    // The two previous state bytes are updated on a transition. Preserve
+    // the live state and its resource links.
+    guest::Store8(base, body + 6929, motion.prior[0]);
+    guest::Store8(base, body + 6931, motion.prior[1]);
+    guest::Store8(base, body + 6972, (guest::Load8(base, body + 6972) & ~2u) | motion.transition);
+    const auto flags = guest::Load8(base, movement + 642);
+    guest::Store8(base, movement + 642, (flags & ~4u) | motion.contact_flag);
+    for (int j = 0; j < 3; ++j) {
+      guest::StoreFloat(base, body + 5968 + 4*j, motion.offset[j]);
+      guest::StoreFloat(base, contact + 560 + 4*j, motion.contact[j]);
+      guest::StoreFloat(base, drift + 32 + 4*j, motion.drift[j]);
+      guest::StoreFloat(base, body + kBlendOffsets[j], motion.blend[j]);
+      guest::StoreFloat(base, body + 3088 + 4*j, motion.target[j]);
+      guest::StoreFloat(base, movement + 592 + 4*j, motion.ground[j]);
+    }
+    guest::StoreFloat(base, movement + 312, motion.previous);
+    guest::StoreFloat(base, movement + 316, motion.elapsed);
+    guest::Store8(base, action + 113, motion.variant);
   }
   write(saved.upper, body + 1184);
   write(saved.root, body + 4464);

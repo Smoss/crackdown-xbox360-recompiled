@@ -1083,6 +1083,47 @@ void TestReplay() {
       extended.resize(jip::AgentAnimation::bytes);
       CHECK(!jip::AgentAnimation::Decode(extended, 3, 1500, full.hash));
     }
+    auto& motion = saved.motion.emplace();
+    motion.inactive = motion.skeleton = motion.from = motion.to = pose;
+    motion.clocks = {7.96664f, 7.99997f};
+    motion.prior = {2, 4};
+    motion.transition = 2;
+    motion.offset = {.3f, -.8f, .15f};
+    motion.ground = {1894, 10, -1818};
+    motion.target = {1942, 15, -1756};
+    motion.contact = {1891, 11, -1822};
+    motion.drift = {.01f, .02f, .03f};
+    motion.blend = {.1f, .1f, .033f};
+    motion.elapsed = 45.36632f;
+    motion.previous = .0001f;
+    motion.contact_flag = 4;
+    motion.variant = 134;
+    auto shared = full;
+    shared.animations = {{1, saved}, {2, saved}};
+    CHECK(shared.Valid());
+    shared.animations.at(2).motion->inactive.columns[3][0] += 1.f;
+    CHECK(!shared.Valid());
+    auto moving = saved.Encode(3, 1500, full.hash);
+    CHECK(moving.size() == jip::AgentAnimation::motion_bytes);
+    CHECK(jip::AgentAnimation::Decode(moving, 3, 1500, full.hash) == saved);
+    if (moving.size() == jip::AgentAnimation::motion_bytes) {
+      moving.back() = 5;
+      CHECK(!jip::AgentAnimation::Decode(moving, 3, 1500, full.hash));
+      moving.resize(jip::AgentAnimation::extended_bytes);
+      CHECK(!jip::AgentAnimation::Decode(moving, 3, 1500, full.hash));
+    }
+    motion.prior[1] = 32;
+    CHECK(!saved.Valid());
+    motion.prior[1] = 4;
+    motion.clocks[1] = std::numeric_limits<float>::infinity();
+    CHECK(!saved.Valid());
+    motion.clocks[1] = 0;
+    motion.elapsed = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!saved.Valid());
+    motion.elapsed = 0.f;
+    motion.drift[0] = 500.f;
+    CHECK(!saved.Valid());
+    saved.motion.reset();
     action.samples[0][1] = -32768.f;
     CHECK(saved.Encode(3, 1500, full.hash).empty());
     saved.action.reset();

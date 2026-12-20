@@ -132,6 +132,12 @@ struct Checkpoint {
   std::map<int, AgentAnimation> animations{};
   std::optional<Equipment> equipment{};
   bool Valid() const {
+    const AnimationPose* inactive = nullptr;
+    for (const auto& [seat, animation] : animations) {
+      if (!animation.motion) continue;
+      if (inactive && *inactive != animation.motion->inactive) return false;
+      inactive = &animation.motion->inactive;
+    }
     if (!tick || tick % 30 || !resume.settings.HasSkills() ||
         resume.campaign.records.size() != resume.format.WorldBytes() ||
         !resume.campaign.supplies.count || resume.Encode().empty()) return false;
