@@ -338,7 +338,7 @@ if(UNIX AND NOT APPLE)
     # The AppImage's usr/lib holds a fallback C++ runtime that only AppRun may select.
     set_target_properties(crackdown PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif()
-target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem)
+target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem crackdown::rexgpu)
 target_compile_definitions(crackdown PRIVATE
     CRACKDOWN_PORT_VERSION="${PROJECT_VERSION}"
     CRACKDOWN_TRG_VERSION="${CRACKDOWN_TRG_VERSION}"

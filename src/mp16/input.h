@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lockstep16/engine.h"
+#include "mp16/playback.h"
 #include "mp16/supply.h"
 #include "mp16/orbs.h"
 #include <atomic>
@@ -25,9 +26,6 @@ inline std::atomic<uint16_t> physical_mask{0};
 inline thread_local uint32_t routed_provider = 0;
 uint32_t ControllerProvider(uint32_t controller);
 inline std::atomic<bool> fixed_step{false};
-// Highest exclusive input tick paired with an authoritative world packet
-// for local catch-up. Live simulation always leaves this at zero.
-inline std::atomic<uint32_t> replay_ready{0};
 enum class LeaveSave { Idle, Requested, Writing, Serialized, Complete, Failed };
 inline std::atomic<LeaveSave> leave_save{LeaveSave::Idle};
 inline std::atomic<bool> retired_campaign{false};

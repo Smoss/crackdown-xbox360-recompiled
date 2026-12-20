@@ -234,6 +234,13 @@ def check_bubbles(paths, end, quota):
               *(round(size/1048576, 2) for size in row))
 
 
+def check_fast_output(log, tick):
+    events = re.findall(r"replay output restored tick=(\d+) skipped_draws=(\d+) muted_frames=(\d+)", log)
+    if len(events) != 1 or int(events[0][0]) != tick or min(map(int, events[0][1:])) <= 0:
+        raise ValueError(f"expected one accelerated replay ending at {tick} with suppressed video and audio")
+    print(f"Replay skipped {events[0][1]} draws and muted {events[0][2]} mixer frames through tick {tick}.")
+
+
 def check_join(paths, runs, late, end, returning=False):
     """Match the live grant, physical spawn and new agent movement in every game."""
     if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and late != len(paths)):
@@ -1315,7 +1322,10 @@ def main():
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
+    parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
     args = parser.parse_args()
+    if args.fast_output and not (args.replay or args.late_seat or args.reconnect_from):
+        parser.error("--fast-output requires a replay or admission test")
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
         parser.error("--docks-slot requires --streaming or --street-level")
     if args.npc_hits and not args.street_level:
@@ -1348,6 +1358,14 @@ def main():
         expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end)
     if returning:
         expected[returning] = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
+    if args.fast_output and (returning or args.late_seat):
+        seat = returning or args.late_seat
+        for path, run in zip(args.logs, runs):
+            log = path.read_text(encoding="utf8", errors="replace")
+            if run[0] == seat:
+                check_fast_output(log, expected[seat])
+            elif "replay output restored" in log:
+                raise ValueError(f"{path}: live peer unexpectedly entered replay")
     for slot, _, _, spawns in runs:
         if spawns != expected:
             raise ValueError(f"slot {slot} created agents at {spawns}, expected {expected}")
@@ -1372,6 +1390,8 @@ def main():
             if playback[frame] != host[frame]:
                 raise ValueError(f"replay differs from the recorded host at frame {frame}")
         log = args.replay.read_text(encoding="utf8", errors="replace")
+        if args.fast_output:
+            check_fast_output(log, end + 1)
         marker = f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} elapsed="
         if log.count(marker) != 1 or "party joined slot=" in log:
             raise ValueError("expected a completed independent replay with the same final input hash")

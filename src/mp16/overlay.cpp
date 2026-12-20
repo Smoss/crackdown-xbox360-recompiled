@@ -1,6 +1,7 @@
 #include "mp16/overlay.h"
 
 #include <algorithm>
+#include <rex/gpu/replay.h>
 #include <bit>
 #include <string>
 #include <cstdio>
@@ -22,6 +23,23 @@
 #include "orb_map.h"
 
 namespace crackdown::mp16 {
+// Only the lobby pump changes playback mode. Keep presenting the overlay
+// because it supplies both the next replay window and the admission tick.
+void SetReplayReady(uint32_t tick) {
+  const auto previous = replay_ready.exchange(tick);
+  if (bool(previous) == bool(tick)) return;
+  auto& drawing = rex::gpu::GetReplayDrawing();
+  if (tick) {
+    drawing.skipped = 0;
+    muted_frames = 0;
+    drawing.suppress = true;
+  } else {
+    drawing.suppress = false;
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "replay output restored tick={} skipped_draws={} muted_frames={}",
+                           previous, drawing.skipped.load(), muted_frames.load());
+  }
+}
+
 namespace {
 // Pair the applied physics packets with the original host bundles, even
 // when the network is several ticks ahead of the game thread.
@@ -153,7 +171,7 @@ struct Session {
   }
   void FailJoin(const char* reason) {
     failed = true;
-    replay_ready = 0;
+    SetReplayReady(0);
     CRACKDOWN_ONLINE_EVENT("[MP16]", "join failed reason={} tick={}", reason, AppliedTicks());
   }
   void CatchUp(double now, const LockstepEngine16::Send& send) {
@@ -197,7 +215,7 @@ struct Session {
       if (checked != ((applied-1)/30)*30 || world.verified != checked || world.mismatch)
         return FailJoin("incomplete");
       if (cursor.mask != (start.settings.mask & ~Bit(slot))) return FailJoin("roster");
-      replay_ready = 0;
+      SetReplayReady(0);
       Adopt(start.settings, start.orbs);
       input_hash = cursor.hash;
       engine.emplace(lobby.settings, slot, uint64_t(now*1000), applied);
@@ -217,7 +235,7 @@ struct Session {
         world.incoming.emplace(t, std::move(w.mapped()));
       }
       if (!QueueInputFrame(f.mapped())) return FailJoin("overflow");
-      replay_ready = cursor.tick;
+      SetReplayReady(cursor.tick);
     }
     if (cursor.tick >= requested_until || now >= pull_at) {
       send(1, jip::Header(jip::pull, cursor.epoch, cursor.tick));
@@ -498,7 +516,7 @@ struct ReplayTest {
   bool done = false;
   void Finish(const char* result) {
     done = true;
-    replay_ready = 0;
+    SetReplayReady(0);
     file.close();
     CRACKDOWN_ONLINE_EVENT("[MP16]", "replay result={} applied={} verified={} hash={:016X} elapsed={:.2f}",
         result, AppliedTicks(), checked, cursor ? cursor->hash : 0, began ? OnlineNowSeconds()-began : 0.);
@@ -561,7 +579,7 @@ struct ReplayTest {
         world.incoming.emplace(frame->tick, std::move(*sample));
       }
       if (!QueueInputFrame(*frame)) return Finish("overflow");
-      if (Mp16FastReplay()) replay_ready = cursor->tick;
+      if (Mp16FastReplay()) SetReplayReady(cursor->tick);
     }
   }
 };

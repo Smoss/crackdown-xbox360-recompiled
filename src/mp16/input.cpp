@@ -562,7 +562,7 @@ void SetInputSession(uint32_t next, int seat) {
   if (!next) {
     staged_join.reset();
     catching_up = false;
-    replay_ready = 0;
+    SetReplayReady(0);
     launching = false;
     prepared_controller = 0;
     campaign_controller = 0;

@@ -743,7 +743,40 @@ movement, the spawn schedule and hash 6FF516526E524FF2 in 3.21 seconds.
 Use `--seconds 10 --drop 6 --replay <log>` with the six live logs.
 Only the live games ran the dropout portion.
 
-The file path tests replay from launch. Rendering remains enabled.
+#### Accelerated replay output
+
+On TU6, `-FastReplay` and live catch-up now skip Xenos draw commands
+and silence the six-channel mixer buffer before submission. The game
+still executes the complete frame loop. The graphics thread processes
+packets, fences and swaps so the overlay can display progress, pump
+the network and feed the next window of inputs. The last picture may
+stay on screen until admission. Ending replay, leaving or failing the
+join clears suppression without changing the user's audio settings.
+The counter measures skipped draw commands, including copies. It does
+not imply the GPU is idle. Use this only for simulations independent
+of GPU readback. The Windows runtime needs the patched rexgpu import
+library in addition to the Xenos modules.
+
+Add `--fast-output` to a parity check with `--replay`, `--late-seat`
+or `--reconnect-from` to require nonzero skipped draw and muted mixer
+counts, and restoration at the exact end of the replay. Log 961
+replayed the recording from 654–657 in 8.59 seconds, matching all 60
+samples, spawn ticks and the final input hash. It skipped 8,395,952
+draws and muted 1,610 mixer frames. Timing excludes campaign load.
+
+Four live games (962–965) agreed on admission at 1,636. The fourth
+client spent 8.15 seconds catching up, skipped 8,837,370 draws and
+muted 1,179 mixer frames. The overlay continued updating and the
+game view returned at admission. All four matched through 2,250 and
+observed movement. Seat 4 left at 2,507 and the three remaining
+clients matched through 2,820.
+
+In the six-seat smoke run (966–971), slot 6 caught up in 6.44 seconds
+after loading, skipped 4,807,161 draws and muted 1,201 mixer frames.
+All six agreed on tick 822 and hash 56C335120DE3A11C and observed
+the late Agent move. The logs matched through tick 1,500. The five
+survivors removed the controller at 1,543 and matched through 1,860.
+These are short loopback tests with different history lengths.
 The ten-minute, six-agent live recording is still outstanding.
 
 ### 2C — one late seat from launch history (experimental)

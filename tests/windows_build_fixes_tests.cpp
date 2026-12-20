@@ -100,13 +100,13 @@ void TestEveryProductionSourceIsRegistered() {
 
 void TestSdlUsersLinkSdl3() {
   const std::string cmake = ReadText(kRoot / "CMakeLists.txt");
-  CHECK(Has(cmake, "target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem)"));
+  CHECK(Has(cmake, "target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem crackdown::rexgpu)"));
   const std::string pregenerated = ReadText(kRoot / "cmake/rexglue_pregenerated.cmake");
-  for (const char* module : {"hid", "ui", "filesystem"}) {
+  for (const char* module : {"hid", "ui", "filesystem", "gpu"}) {
     CHECK(Has(pregenerated, (std::string("crackdown_add_sdk_import(") + module + ")").c_str()));
   }
   const std::string baseline = ReadText(std::filesystem::path(CRACKDOWN_PATCH_DIR) / "baseline.env");
-  CHECK(Has(baseline, "SDK_WINDOWS_PATCHED_IMPORT_LIBS=rexfilesystem,rexapu,rexhid,rexui"));
+  CHECK(Has(baseline, "SDK_WINDOWS_PATCHED_IMPORT_LIBS=rexfilesystem,rexapu,rexhid,rexui,rexgpu"));
 }
 
 }  // namespace
