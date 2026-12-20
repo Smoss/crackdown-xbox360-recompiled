@@ -1304,3 +1304,22 @@ traffic, not the entire city.
 The same release build passed the Road 14 repeat (922â€“925) through
 frame 1,200, including all three driver credits, movement, wreck and
 on-foot recovery. The nine focused headless tests also passed.
+
+### 2E · Base game streaming trackers
+
+The base registration routine at 825034C8 loads the streaming manager
+at 82DE2338. Like TU6 it iterates two 160-byte records from manager
+offset 288. The shared hooks now select that global and the fade
+constants by build. Eleven paired functions have identical instruction
+skeletons. The base constructor at 82134BB0 uses dedicated allocation
+helpers for its two 24-byte tree heads. Its transform, trees and flags
+still start at offsets 48, 112, 124 and 136.
+
+Run `./tools/test.ps1 -Filter "mp16_guest|guest_layout|guest_isolation"`
+after generating both builds. The base guest test runs the original
+tracker constructor, registration, activation, release, destructor,
+proximity and fade routines. It exercises all 16 membership bits on
+one sector and checks the controller lists and tree allocations after
+teardown. The node allocators, free callbacks and work queue are test
+doubles. These are isolated guest tests. The base game still has no
+live MP16 launch path.

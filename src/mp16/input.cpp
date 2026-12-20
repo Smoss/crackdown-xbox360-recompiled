@@ -323,7 +323,7 @@ void RegisterExtra(PPCContext& ctx, uint8_t* base, Remote& r) {
   Call(ctx, base, calls.make_tracker, tracker);
   // The streaming manager installs its derived vtable after the base
   // constructor. Its sector query at +24 is pure on the base tracker.
-  const auto streaming = guest::Load32(base, kTu6Streaming);
+  const auto streaming = guest::Load32(base, Layout().streaming);
   ConfigureTracker(base, streaming, tracker, r.index);
   std::memset(base + r.grid(), 0, Remote::kGridBytes);
   Call(ctx, base, calls.bind_tracker, tracker, controller, 0, 0);
@@ -1057,7 +1057,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const auto mem = guest::CheckedMemory::ForGuestThread();
     const auto network = guest::Load32(base, kTu6Network);
     const auto level = guest::Load32(base, kTu6Level);
-    const auto streaming = guest::Load32(base, kTu6Streaming);
+    const auto streaming = guest::Load32(base, Layout().streaming);
     const auto player = remotes[0].session == wanted ? remotes[0].controller :
         guest::Load32(base, kLayoutTitleUpdate6.player_controller);
     const auto character = guest::Load32(base, player + 292) - 32;
@@ -2188,7 +2188,7 @@ void crackdown_mp16_stream_step(PPCContext& ctx) {
   if (!mp16::fixed_step) return;
   auto* base = guest::Membase();
   const auto session = mp16::epoch.load();
-  if (!base || !session || ctx.r28.u32 != guest::Load32(base, kTu6Streaming)) return;
+  if (!base || !session || ctx.r28.u32 != guest::Load32(base, Layout().streaming)) return;
   const auto end = guest::Load32(base, ctx.r28.u32 + 276);
   for (const auto& r : mp16::remotes) {
     if (r.session != session || !r.tracking) continue;
@@ -2277,7 +2277,7 @@ namespace {
 void StreamContains(PPCContext& ctx, uint8_t* base, hooks::GuestFunction original, uint32_t except) {
   const auto list = ctx.r3.u32, point = ctx.r4.u32;
   original(ctx, base);
-  if (ctx.r3.u8 || !fixed_step || list != guest::Load32(base, kTu6Streaming) + 288) return;
+  if (ctx.r3.u8 || !fixed_step || list != guest::Load32(base, Layout().streaming) + 288) return;
   const auto session = epoch.load();
   if (!session) return;
   for (const auto& r : remotes) {
@@ -2324,7 +2324,7 @@ void crackdown::hooks::Mp16StreamFade(PPCContext& ctx, uint8_t* base, GuestFunct
   // directly. Extend only this distance cap. The caller still applies
   // its own character fade and updates the correct render buffer.
   if (ctx.f1.f64 >= 1 || !mp16::fixed_step ||
-      list != guest::Load32(base, kTu6Streaming) + 288) return;
+      list != guest::Load32(base, Layout().streaming) + 288) return;
   const auto session = mp16::epoch.load();
   if (!session) return;
   const auto x = guest::LoadFloat(base, point), z = guest::LoadFloat(base, point + 8);
@@ -2336,8 +2336,8 @@ void crackdown::hooks::Mp16StreamFade(PPCContext& ctx, uint8_t* base, GuestFunct
     nearest = std::min(nearest, std::fma(dz, dz, dx * dx));
   }
   if (nearest != std::numeric_limits<float>::max()) {
-    const auto fade = mp16::TrackerFade(nearest, guest::LoadFloat(base, kTu6FadeRadius),
-                                       guest::LoadFloat(base, kTu6FadeScale));
+    const auto fade = mp16::TrackerFade(nearest, guest::LoadFloat(base, Layout().fade_radius),
+                                       guest::LoadFloat(base, Layout().fade_scale));
     if (fade > ctx.f1.f64) ctx.f1.f64 = fade;
   }
 }

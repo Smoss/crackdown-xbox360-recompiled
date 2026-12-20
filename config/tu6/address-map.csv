@@ -332,7 +332,7 @@ site,crackdown_mp16_orb_visible,,8254E040,,7D6540AE,,,TU6 per-agent pickup filte
 site,crackdown_mp16_orb_nearby,,8254E4F4,,7D4858AE,,,TU6 per-agent pickup filter
 data,mp16_armory,,835FB7EC,,,,,TU6 Agency weapon catalog singleton from 82574C80
 data,mp16_level,,82E79AD0,,,,,TU6 824C3198 level instance
-data,mp16_streaming,,82E79778,,,,,TU6 82566D60 streaming manager
+data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and walk two 160-byte trackers at +288
 data,mp16_remote,,82E7B3E0,,,,,TU6 823CAB90 second controller
 data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
 fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
@@ -366,14 +366,14 @@ data,mp16_district_manager,,82E7B9F0,,,,,TU6 district map owner
 fn,MP16 district spawn,,82579350,,7D8802A6,,460,TU6 spawn selection by tracker
 call,MP16 district_at,,8272CBF8,,3D40835D,,424,TU6 district lookup by XZ
 fn,MP16 unregister entity,,823D9AF8,,7D8802A6,,436,TU6 removes both embedded tracker memberships before resetting the entity
-call,MP16 forget_tracked_entity,,821400D0,,7D8802A6,,264,TU6 erase entity by key from tracker tree at +112
-fn,MP16 stream contains,,82146FE0,,7D8802A6,,116,TU6 tracker list proximity query
-fn,MP16 stream contains other,,82146F60,,7D8802A6,,128,TU6 tracker list excluding one tracker
-call,MP16 tracker_contains,,82140258,,C1A30060,,64,TU6 XZ tracker proximity virtual
-data,mp16_fade_scale,,82C3972C,,,,,TU6 distance fade scale
-data,mp16_fade_radius,,82C3B438,,,,,TU6 streaming radius
-fn,MP16 stream fade,,82147058,,3D6082C4,,204,TU6 tracker proximity opacity
-fn,MP16 stream priority,,821456E8,,3D408207,,300,TU6 nearest player object priority
+call,MP16 forget_tracked_entity,821300D0,821400D0,7D8802A6,7D8802A6,264,264,ratio 1.00; erase entity by key from tracker tree at +112
+fn,MP16 stream contains,82136200,82146FE0,7D8802A6,7D8802A6,116,116,ratio 1.00; tracker list proximity query
+fn,MP16 stream contains other,82136180,82146F60,7D8802A6,7D8802A6,128,128,ratio 1.00; tracker list excluding one tracker
+call,MP16 tracker_contains,82130258,82140258,C1A30060,C1A30060,64,64,ratio 1.00; XZ tracker proximity virtual
+data,mp16_fade_scale,82BA9054,82C3972C,,,,,82136278 and 82147058 first float load before scale squared
+data,mp16_fade_radius,82BAAC08,82C3B438,,,,,82136278 and 82147058 second float load before radius squared
+fn,MP16 stream fade,82136278,82147058,3D6082BB,3D6082C4,204,204,ratio 1.00; tracker proximity opacity
+fn,MP16 stream priority,821349D8,821456E8,3D408207,3D408207,300,300,ratio 1.00; nearest player object priority
 fn,MP16 nearest agent,,82567A18,,7D8802A6,,292,TU6 nearest controller by squared distance from aligned r3 vector
 fn,MP16 indexed agent,,82215298,,2B030001,,76,TU6 zero-based controller lookup via network members
 return,mp16_district_owner_return,,82577144,,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number
@@ -408,11 +408,11 @@ call,MP16 insert_event,,825BD038,,7D8802A6,,452,TU6 controller lifecycle
 call,MP16 make_camera,,822AADA8,,7D8802A6,,116,TU6 allocate and construct player camera
 call,MP16 dispatch_member,,825B87B0,,7D8802A6,,472,TU6 remote member event dispatch
 call,MP16 link_camera,,822BF8E8,,7D8802A6,,240,TU6 camera list insertion
-call,MP16 tick_tracker,,82146288,,7D8802A6,,560,TU6 update external tracker
-call,MP16 make_tracker,,821458E0,,7D8802A6,,464,TU6 controller lifecycle
-call,MP16 bind_tracker,,82145BA8,,7D8802A6,,364,TU6 controller lifecycle
-call,MP16 release_tracker,,82145D18,,7D8802A6,,368,TU6 controller lifecycle
-call,MP16 destroy_tracker,,82145B18,,7D8802A6,,140,TU6 controller lifecycle
+call,MP16 tick_tracker,821354C0,82146288,7D8802A6,7D8802A6,560,560,ratio 1.00; update external tracker
+call,MP16 make_tracker,82134BB0,821458E0,7D8802A6,7D8802A6,360,464,ratio 0.47; identical +112 and +124 tree heads and +136 flags; base uses two node helpers
+call,MP16 bind_tracker,82134E10,82145BA8,7D8802A6,7D8802A6,364,364,ratio 1.00; controller lifecycle
+call,MP16 release_tracker,82134F80,82145D18,7D8802A6,7D8802A6,368,368,ratio 1.00; controller lifecycle
+call,MP16 destroy_tracker,82134D80,82145B18,7D8802A6,7D8802A6,140,140,ratio 1.00; controller lifecycle
 call,MP16 destroy_tree,,8249D4F8,,7D8802A6,,104,TU6 controller lifecycle
 call,MP16 allocate_node,,823C03C0,,7D8802A6,,164,TU6 controller lifecycle
 call,MP16 set_skill,,825ADE28,,7D8802A6,,188,TU6 controller lifecycle
@@ -425,7 +425,7 @@ call,MP16 destroy_save_stream,,825B7E20,,7D8802A6,,364,TU6 release buffer and sc
 call,MP16 close_save_record,,825B8048,,80C30050,,152,TU6 finalize record length and XOR after the registered save writer
 call,MP16 write_campaign_bytes,,825B8130,,7D8802A6,,252,TU6 bounded byte writer
 fn,MP16 save agent skills,,825679B8,,7D8802A6,,84,TU6 skill chunk writer from controller+2724
-call,MP16 set_streaming,,82145E88,,7D8802A6,,440,TU6 controller lifecycle
+call,MP16 set_streaming,821350F0,82145E88,7D8802A6,7D8802A6,440,440,ratio 1.00; controller lifecycle
 call,MP16 shared_listener,,825976F0,,7D8802A6,,196,TU6 controller lifecycle
 call,MP16 activate_agent,,822CA540,,7D8802A6,,512,TU6 agent activation after loading
 call,MP16 display_agent,,822CA860,,7D8802A6,,84,TU6 enable agent display

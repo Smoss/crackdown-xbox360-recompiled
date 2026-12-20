@@ -1,0 +1,129 @@
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+
+#include "be_bytes.h"
+#include "check.h"
+#include "guest/guest_world.h"
+#include "guest_layout.h"
+#include "mp16/players.h"
+
+using namespace crackdown;
+using namespace crackdown::mp16;
+using namespace guest_test;
+
+static constexpr auto manager = kHeap + 4096, sector = kHeap + 8192;
+static uint32_t next_node = kHeap + 0x200000;
+static std::set<uint32_t> nodes;
+static unsigned queued = 0;
+
+// TU0 allocates the two 24-byte sentinels through distinct helpers.
+// The second helper initializes the red-black tree flags itself.
+static uint32_t Allocate() {
+  const auto node = next_node;
+  next_node += 32;
+  CHECK(nodes.insert(node).second);
+  return node;
+}
+REX_EXTERN(new_sector_node) { ctx.r3.u64 = Allocate(); }
+REX_EXTERN(new_reference_node) {
+  ctx.r3.u64 = Allocate();
+  base[ctx.r3.u32 + 20] = 1;
+}
+REX_EXTERN(begin_free) { CHECK(nodes.erase(ctx.r4.u32) == 1); }
+REX_EXTERN(end_free) {}
+REX_EXTERN(queue_sector) {
+  CHECK(ctx.r3.u32 == manager && ctx.r4.u32 == sector);
+  ++queued;
+}
+
+void GuestIndirectCall(PPCContext&, uint8_t*, uint32_t target) {
+  std::fprintf(stderr, "unexpected guest virtual call %08x\n", target);
+  std::exit(1);
+}
+void GuestUnexpected(const char* name) {
+  std::fprintf(stderr, "unexpected %s\n", name);
+  std::exit(1);
+}
+
+int main() {
+  auto* base = ReserveGuestMemory();
+  if (!base) return 1;
+  auto call = [&](auto fn, auto... args) {
+    auto ctx = Registers(args...);
+    fn(ctx, base);
+    return ctx.r3.u32;
+  };
+  auto word = [&](uint32_t address, uint32_t value) { StoreBE32(base + address, 0, value); };
+  auto number = [&](uint32_t address, float value) { word(address, std::bit_cast<uint32_t>(value)); };
+  word(kLayoutBase.streaming, manager);
+  word(manager + 276, manager + 1024);
+  word(manager + 288, kPlayerTrackerVtable);
+  constexpr auto point = sector + 1024;
+  number(kTrackerRadiusSquared, 25.f);
+  number(point + 4, 500.f);
+  constexpr auto first = kHeap + 16384;
+  for (int i = 0; i < kSeats; ++i) {
+    const auto tracker = first + 160*i, controller = first + 4096 + 128*i;
+    word(controller + 40, controller + 36);
+    word(controller + 44, controller + 36);
+    call(make_tracker, tracker);
+    CHECK(LoadBE32(base + tracker, 8) == tracker + 4);
+    ConfigureTracker(base, manager, tracker, i);
+    call(register_tracker, tracker, controller, 0, 0);
+    CHECK(LoadBE32(base + tracker, 36) == controller + 32);
+    CHECK(base[tracker + 136] == 9);
+    number(tracker + 96, float(i));
+    number(point, float(i + 3));
+    for (float z : {4.f, 5.f}) {
+      number(point + 8, z);
+      CHECK(call(tracker_contains, tracker, point) == (z == 4.f));
+    }
+    const auto sentinel = LoadBE32(base + tracker, 116);
+    CHECK(nodes.count(sentinel) == 1 && LoadBE32(base + sentinel, 0) == sentinel);
+    const auto node = Allocate();
+    for (int offset : {0, 4, 8}) {
+      word(sentinel + offset, node);
+      word(node + offset, sentinel);
+    }
+    word(tracker + 120, 1);
+    word(node + 12, 42);
+    word(node + 16, sector);
+    base[node + 20] = 1;
+    call(sector_member, sector, tracker, 1);
+    call(set_streaming, tracker, 1);
+    CHECK(LoadBE32(base + sector, 240) == (2u << i) - 1);
+  }
+  CHECK(queued == kSeats && nodes.size() == 3*kSeats);
+  CHECK(LoadBE32(base + sector, 244) == 0xffff && base[sector + 248] == kSeats);
+  for (int i = kSeats - 1; i >= 0; --i) {
+    const auto tracker = first + 160*i, controller = first + 4096 + 128*i;
+    call(set_streaming, tracker, 0);
+    call(release_tracker, tracker);
+    call(destroy_tracker, tracker);
+    CHECK(LoadBE32(base + sector, 240) == (1u << i) - 1);
+    CHECK(LoadBE32(base + sector, 244) == (1u << i) - 1);
+    CHECK(LoadBE32(base + controller, 40) == controller + 36);
+    CHECK(LoadBE32(base + controller, 44) == controller + 36);
+  }
+  CHECK(nodes.empty() && base[sector + 248] == 0 && base[manager + 616] == 0);
+
+  // Constants read by the actual base-game fade function.
+  number(0x820722CC, 1.f);
+  number(0x8207288C, 10.f);
+  StoreBE64(base + 0x820ED510, 0, std::bit_cast<uint64_t>(1.));
+  base[manager + 616] = 1;
+  number(point + 8, 0.f);
+  number(kLayoutBase.fade_radius, 100.f);
+  for (float scale : {.5f, 1.f, 1.5f}) {
+    number(kLayoutBase.fade_scale, scale);
+    for (float x : {0.f, 75.f, 90.f, 95.f, 99.f, 100.f, 101.f}) {
+      number(point, x);
+      auto ctx = Registers(manager + 288, point);
+      tracker_fade(ctx, base);
+      CHECK(std::abs(ctx.f1.f64 - TrackerFade(x*x, 100.f, scale)) < .00001);
+    }
+  }
+  return check::Finish("mp16_guest_base_tests");
+}

@@ -79,6 +79,9 @@ using Accessor = std::function<uint32_t(const GuestLayout&)>;
 // Every layout field the record carries, by its record name.
 std::map<std::string, Accessor> Accessors() {
   std::map<std::string, Accessor> a;
+  a["mp16_streaming"] = [](const GuestLayout& l) { return l.streaming; };
+  a["mp16_fade_radius"] = [](const GuestLayout& l) { return l.fade_radius; };
+  a["mp16_fade_scale"] = [](const GuestLayout& l) { return l.fade_scale; };
   a["camera_aspect"] = [](const GuestLayout& l) { return l.camera_aspect; };
   a["time_scale"] = [](const GuestLayout& l) { return l.time_scale; };
   a["timing_object"] = [](const GuestLayout& l) { return l.timing_object; };
@@ -182,10 +185,8 @@ void TestRecordMatchesTheLayout() {
       {"mp16_action_count", crackdown::kTu6ActionCount}, {"mp16_network", crackdown::kTu6Network},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
-      {"mp16_level", crackdown::kTu6Level}, {"mp16_streaming", crackdown::kTu6Streaming},
+      {"mp16_level", crackdown::kTu6Level},
       {"mp16_water_manager", crackdown::kTu6WaterManager},
-      {"mp16_fade_scale", crackdown::kTu6FadeScale},
-      {"mp16_fade_radius", crackdown::kTu6FadeRadius},
       {"mp16_district_manager", crackdown::kTu6DistrictManager},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_district_owner_return", crackdown::kTu6DistrictOwnerReturn},
