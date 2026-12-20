@@ -308,6 +308,9 @@ fn,online mute list query,829297D0,829B28A0,,,80,80,XUserMuteListQuery: XMsgInPr
 fn,online network error raised,823C49A0,82406A78,,,152,168,sets the network manager error byte; TU6 adds error states; ratio 0.80
 data,mp16_network,,82E79C44,,,,,TU6 82406CC8 network member table owner
 data,mp16_orbs,,82E7B3D4,,,,,TU6 pickup manager ordered table used by type 12
+fn,MP16 boss presentation,,826C8618,,7D8802A6,,656,TU6 event type 2 boss introduction and death or type 4 dossier
+fn,MP16 boss killed,,824129E8,,7D8802A6,,804,TU6 cBossInfo OnKilled updates controller stats and gang state
+fn,MP16 reveal boss,,824126A8,,7D8802A6,,188,TU6 discovery flag and campaign save before intro camera
 fn,MP16 orb collected,,8254F710,,7D8802A6,,196,TU6 pickup effect after a successful collision
 site,crackdown_mp16_orb_owner,,82346A54,,7F085840,,,TU6 per-agent pickup filter
 site,crackdown_mp16_orb_remote,,82346A80,,7F085840,,,TU6 per-agent pickup filter

@@ -263,6 +263,11 @@ bool Mp16SupplyTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+bool Mp16BossTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BOSS_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
 bool Mp16GangTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_GANG_TEST") == "1";
   return enabled && Mp16StreetTest() && Mp16AutoRoom();

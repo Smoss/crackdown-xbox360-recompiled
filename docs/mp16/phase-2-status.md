@@ -409,7 +409,7 @@ directories, made before the lobby could distribute the records.
 The host now reads the selected TU6 campaign at launch and sends only
 records 4, 5, 6, 15, 19 and 8 in native order. This is the group
 retained by the stock guest save loop. Type 6 lobby packets carry
-the initial settings and up to 714 bytes of records. Each guest echoes
+the initial settings and up to 682 bytes of records. Each guest echoes
 them with its skill row. The host rejects a different reply. The final
 skill manifest uses a separate packet. All peers need the new protocol.
 
@@ -661,3 +661,39 @@ type 3 and type 12 contents on replay.
 These routes exercise on-foot collection. Vehicle pickup, visible
 effects, lifetime statistics and the achievement UI remain unverified.
 The session uses per-player collection with no shared-mode toggle.
+
+### 2B · Boss discovery, credit and presentation (TU6)
+
+The TU6 script registration for `cBossInfo.OnKilled` leads to 824129E8.
+Its native path updates two controllers, changes gang state, marks the
+boss dead and calls 826C88E8. MP16 keeps that path and credits the
+active roster's discovery and defeat words. Each peer queues the same
+defeat notice from its simulated event. The HUD consumes the queue
+without stopping input.
+
+With an extra tracker active, 826C8618 skips boss presentation types
+2 and 4 for known bosses. Discovery still calls 824126A8 for the
+campaign flag and autosave. Gang and finale presentation stay native.
+
+Logs 642–645 used `-AutoRoom -StreetLevel -EndRoomTest -BossTest` on
+four fresh profiles. The probe invokes the boss introduction dispatcher
+at frame 180 and the native defeat handler at 300. Every peer credited
+all four controllers and unlocked First Blood once. Seat 4 displayed
+the toast while gameplay continued. Only the host saved discovery and
+defeat in type 15. All 17 world samples through frame 510 matched
+with `--skills --boss --seconds 17`. The verifier also rejected logs
+638–641, where the probe failed to locate a boss.
+
+The first reload (646–649) rejected a legitimate type 19 record.
+82688338 registers the reader 826883D0 and writer 82688468 for this
+record. It contains a defeated-boss count and a finale flag. The old
+validator treated those bytes as a string length. With the corrected
+validator, logs 650–653 loaded the same saves from 642–645. Each peer
+saw boss zero revealed and dead at both frames 180 and 300. No encounter
+replayed. The host kept the two flags and a count of one. The guests
+retained their personal saves without records 15 or 19. All 17 samples
+matched with `--skills --boss-reload --seconds 17`.
+
+Natural encounter triggers and simultaneous defeats remain untested.
+WASAPI failed to initialize on the test machine, so the Agency Director
+voiceover is unverified.

@@ -402,6 +402,10 @@ CampaignWorld TestWorldRecords() {
     crackdown::StoreBE32(header, 4, 6);
     crackdown::StoreBE32(header, 8, world.types[i]);
     crackdown::StoreBE32(header, 16, uint32_t(lengths[i]));
+    // First Blood. TU6 saves both flags for boss zero and a separate
+    // count byte in type 19, including in the lobby's world prefix.
+    if (world.types[i] == 15) header[20] = header[21] = 1;
+    if (world.types[i] == 19) header[15] = header[20] = 1;
   }
   world.records[15] = world.records[20] = 1;
   CHECK(world.Valid() && world.records.size() == 682);
@@ -447,9 +451,11 @@ void TestCampaignWorld() {
     corrupt.records[i] ^= 1;
     CHECK(!corrupt.Valid());
   }
-  CHECK(!CampaignWorld::ValidRecord(19, Bytes{0, 1}));
+  CHECK(CampaignWorld::ValidRecord(19, Bytes{1, 0}));
+  CHECK(CampaignWorld::ValidRecord(19, Bytes{21, 1}));
+  CHECK(!CampaignWorld::ValidRecord(19, Bytes{22, 0}));
   CHECK(!CampaignWorld::ValidRecord(19, Bytes{0, 17}));
-  CHECK(CampaignWorld::ValidRecord(19, Bytes{0, 1, 0, 4}));
+  CHECK(!CampaignWorld::ValidRecord(19, Bytes{0, 1, 0, 4}));
   CHECK(!CampaignWorld::ValidRecord(3, skills.data));
   Bytes bosses(399);
   bosses[378] = 2;

@@ -40,4 +40,5 @@ void SetInputSession(uint32_t epoch, int seat = 0);
 bool ReadLocalPad(Pad& pad);
 bool QueueInputFrame(const Frame& frame);
 uint32_t AppliedTicks();
+inline std::atomic<uint32_t> defeated_bosses{0};
 }  // namespace crackdown::mp16

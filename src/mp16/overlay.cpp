@@ -54,6 +54,8 @@ struct Session {
   uint8_t respawn_choice = 0;
   PoseFeed feed;
   uint16_t ready_before = 0;
+  uint32_t boss_queue = 0, boss_until = 0;
+  int boss_number = 0;
   std::array<uint8_t, kSeats> presets_before{};
 
   void Pump(const online::Party& party, double now) {
@@ -519,6 +521,26 @@ void DrawLobby() {
       ImGui::End();
     } else state.respawn_choice = 0;
     state.Pump(*party, OnlineNowSeconds());
+    if (state.engine && fixed_step) {
+      state.boss_queue |= defeated_bosses.exchange(0);
+      const auto tick = AppliedTicks();
+      if (state.boss_queue && tick >= state.boss_until) {
+        state.boss_number = std::countr_zero(state.boss_queue) + 1;
+        state.boss_queue &= state.boss_queue - 1;
+        state.boss_until = tick + 120;
+      }
+      if (tick < state.boss_until) {
+        const auto screen = ImGui::GetIO().DisplaySize;
+        const float anchor = visible ? 1.f : .5f;
+        ImGui::SetNextWindowPos({screen.x * anchor - (visible ? 12.f : 0.f), screen.y * .14f},
+                                ImGuiCond_Always, {anchor, 0});
+        ImGui::SetNextWindowBgAlpha(.9f);
+        if (ImGui::Begin("##MP16Boss", nullptr, ImGuiWindowFlags_NoDecoration |
+            ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings))
+          ImGui::Text("Agency   /   Gang boss %02d defeated", state.boss_number);
+        ImGui::End();
+      }
+    }
     if (state.engine && !state.leaving) {
       if (((Mp16LeaveTest() && slot == 4) || (Mp16EndRoomTest() && slot == 1)) &&
           AppliedTicks() >= 420 && !state.leave_started)

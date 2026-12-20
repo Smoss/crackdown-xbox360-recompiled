@@ -38,6 +38,7 @@ bool Mp16StreamingTest();
 char Mp16AutoRoom();
 bool Mp16StreetTest();
 bool Mp16GangTest();
+bool Mp16BossTest();
 bool Mp16SupplyTest();
 bool Mp16LeaveTest();
 bool Mp16EndRoomTest();

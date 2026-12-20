@@ -277,6 +277,36 @@ PickupTable pickups;
 thread_local int collecting_slot = 0;
 thread_local uint32_t collecting_controller = 0;
 
+uint32_t BossInfo(unsigned id) {
+  if (id >= 21) return 0;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto manager = mem.Load32(kTu6GangManager).value_or(0);
+  // RetBossInfoByID indexes the fixed global table at word 52.
+  // The count at +204 belongs to an individual gang, not the manager.
+  if (!guest::Plausible(manager)) return 0;
+  const auto boss = mem.Load32(manager + 208 + 4*id).value_or(0);
+  if (!guest::Plausible(boss) || !mem.Readable(boss, 164) || mem.Load32(boss + 32) != id) return 0;
+  return boss;
+}
+
+// TU6 updates the discovery word at controller+4492 and the low word
+// of the 64-bit defeat mask in the stats object at controller+5248.
+uint16_t CreditBoss(uint8_t* base, const CombatRoster& roster, unsigned id, bool killed) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  uint16_t credited = 0;
+  for (int i = 0; i < kSeats; ++i) {
+    const auto controller = roster.controllers[i];
+    if (!controller) continue;
+    const auto stats = killed ? mem.Load32(controller + 5248).value_or(0) : controller;
+    if (!guest::Plausible(stats)) continue;
+    const auto word = stats + (killed ? 364 : 4492);
+    if (!mem.Writable(word, 4)) continue;
+    guest::Store32(base, word, guest::Load32(base, word) | (1u << id));
+    credited |= Bit(i+1);
+  }
+  return credited;
+}
+
 bool BindPickups(uint8_t* base, uint32_t session) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
   const auto manager = guest::Load32(base, kTu6Orbs);
@@ -444,6 +474,7 @@ void SetInputSession(uint32_t next, int seat) {
     planned.reset();
   }
   if (epoch == next) return;
+  defeated_bosses = 0;
   if (!next && applied) retired_campaign = true;
   fixed_step = false;
   leave_save = LeaveSave::Idle;
@@ -1472,6 +1503,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (Mp16BossTest() && f.mask == 15 && (f.tick == 180 || f.tick == 300)) {
+        const auto boss = BossInfo(0);
+        const auto hud = boss ? guest::Load32(base, boss + 156) : 0;
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "boss probe frame={} found={} hud={} revealed={} dead={}",
+            f.tick, bool(boss), bool(hud), boss ? guest::Load8(base, boss + 144) : 0,
+            boss ? guest::Load8(base, boss + 148) : 0);
+        if (boss && !guest::Load8(base, boss + 148)) {
+          if (f.tick == 180) invoke(calls.boss_presentation, 0, 2, 0, 0);
+          else if (guest::Plausible(hud) && guest::CheckedMemory::ForGuestThread().Readable(hud, 4))
+            invoke(calls.boss_killed, boss, 0, roster.characters[2]);
+        }
+      }
       PublishRegions(base, roster);
       if (Mp16StreamingTest() && f.mask == 15 && (f.tick == 30 || f.tick == 300 || f.tick == 1800)) {
         for (int i = 0; i < 4; ++i) {
@@ -2094,6 +2137,43 @@ void crackdown::hooks::Mp16Input(PPCContext& ctx, uint8_t* base, GuestFunction o
   const auto manager = ctx.r3.u32;
   original(ctx, base);
   if (Mp16Enabled()) mp16::AfterInput(ctx, base, manager);
+}
+
+void crackdown::hooks::Mp16BossPresentation(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  const unsigned type = ctx.r4.u32, phase = ctx.r5.u32, id = ctx.r6.u8;
+  if (!fixed_step || (type != 2 && type != 4) || phase > 1)
+    return original(ctx, base);
+  const auto roster = combat.load();
+  const auto boss = BossInfo(id);
+  if (!roster.HasExternalTracker() || !boss) return original(ctx, base);
+  // Preserve the discovery/save call. Never put the shared camera into
+  // the dossier or ceremony state. Gang and finale events stay native.
+  if (type == 2 && !phase) {
+    const auto mask = CreditBoss(base, roster, id, false);
+    Call(ctx, base, SelectedGuest().calls->reveal_boss, boss);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "boss discovered id={} credit={} revealed={}",
+        unsigned(id), mask, guest::Load8(base, boss + 144));
+  }
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "boss camera skipped id={} type={} phase={}", unsigned(id), type, phase);
+}
+
+void crackdown::hooks::Mp16BossKilled(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  if (!fixed_step) return original(ctx, base);
+  const auto roster = combat.load();
+  const auto boss = ctx.r3.u32;
+  if (!roster.HasExternalTracker() || !boss) return original(ctx, base);
+  const auto id = guest::Load32(base, boss + 32);
+  if (BossInfo(id) != boss || guest::Load8(base, boss + 148)) return original(ctx, base);
+  // Leave the native gang progression, announcements and cleanup intact.
+  original(ctx, base);
+  if (guest::Load8(base, boss + 148)) {
+    CreditBoss(base, roster, id, false);
+    const auto mask = CreditBoss(base, roster, id, true);
+    defeated_bosses.fetch_or(1u << id);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "boss defeated id={} credit={} frame={}", id, mask, AppliedTicks());
+  }
 }
 
 // The native pickup update computes a two-bank index by comparing the

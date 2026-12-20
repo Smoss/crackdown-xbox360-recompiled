@@ -32,7 +32,7 @@ struct CampaignWorld {
   Bytes records;
   SupplyPoints supplies;
   bool operator==(const CampaignWorld&) const = default;
-  static constexpr size_t max_bytes = 714;
+  static constexpr size_t max_bytes = 682;
   static constexpr std::array<unsigned, 6> types{4, 5, 6, 15, 19, 8};
 
   static bool ValidRecord(unsigned type, std::span<const uint8_t> value) {
@@ -47,8 +47,8 @@ struct CampaignWorld {
         for (size_t i = 0; i < 21; ++i)
           if (value[18*i] > 1 || value[18*i+1] > 1 || value[378+i] > 1) return false;
         return true;
-      case 19: // 82469AB8 reads at most sixteen big-endian shorts.
-        return value.size() >= 2 && !value[0] && value[1] <= 16 && value.size() == 2u + 2u*value[1];
+      case 19: // 82688338 registers 826883D0 / 82688468 for this record.
+        return value.size() == 2 && value[0] <= 21 && value[1] <= 1;
       case 8: return value.size() == 1 && value[0] <= 1;
       default: return false;
     }
