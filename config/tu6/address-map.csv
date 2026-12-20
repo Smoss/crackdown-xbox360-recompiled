@@ -366,7 +366,7 @@ call,MP16 vehicle destruction,,8253C228,,7D8802A6,,320,TU6 vehicle destruction a
 call,MP16 recompute sync checksum,,8234F5B8,,7D8802A6,,236,TU6 checksum manager recompute called from type 8 check
 call,MP16 point explosion,,823B3A08,,7D8802A6,,152,TU6 explosion manager point dispatch
 fn,MP16 controller update,,825646A0,,7D8802A6,,4500,TU6 controller tick calls both 825591D0 and 8255A3B8
-fn,MP16 controller provider,,82558858,,3D6082E8,,76,TU6 local and remote provider selection
+fn,MP16 controller provider,824F78A8,82558858,3D6082DE,3D6082E8,72,72,Paired input instruction skeleton ratio 1.00
 fn,MP16 controller release,,82557408,,7D8802A6,,608,TU6 controller deregistration and tracker release
 call,MP16 construct member,,82407DB8,,7D8802A6,,192,TU6 offline member construction in 82405B00
 call,MP16 reset member,,82407F30,,7D8802A6,,224,TU6 offline member initialization in 82405B00
@@ -453,14 +453,14 @@ data,mp16_explosion_manager,,82E79A9C,,,,,Global manager used for point explosio
 data,mp16_motion_transform,,82A11A00,,,,,Motion virtual at +80
 data,mp16_motion_linear,,82A11A20,,,,,Motion virtual at +84
 data,mp16_motion_angular,,82A11A30,,,,,Motion virtual at +88
-data,mp16_action_count,,82E79D98,,,,,TU6 action loop bound in 82461318
-fn,MP16 input pump,,8245CE80,,7D8802A6,,868,TU6 action capture and independent network input banks
-fn,MP16 local provider,,8245D328,,3D6082E8,,100,TU6 action capture and independent network input banks
-call,MP16 read action,,8245B420,,7D8802A6,,164,TU6 action capture and independent network input banks
-call,MP16 provider constructor,,8245B9F8,,3D60820B,,96,TU6 action capture and independent network input banks
-call,MP16 state constructor,,8245AB60,,7D8802A6,,104,TU6 action capture and independent network input banks
-call,MP16 state binding,,8245B5F0,,98A30005,,12,TU6 action capture and independent network input banks
-call,MP16 apply pad,,82461318,,7D8802A6,,332,TU6 action capture and independent network input banks
+data,mp16_action_count,82DE2920,82E79D98,,,,,Native apply pad action loop bound
+fn,MP16 input pump,8240E518,8245CE80,7D8802A6,7D8802A6,868,868,Paired input instruction skeleton ratio 1.00
+fn,MP16 local provider,8240E880,8245D328,3D6082DE,3D6082E8,100,100,Paired input instruction skeleton ratio 1.00
+call,MP16 read action,8240CB30,8245B420,7D8802A6,7D8802A6,164,164,Paired input instruction skeleton ratio 1.00
+call,MP16 provider constructor,8240D128,8245B9F8,3D60820B,3D60820B,96,96,Paired input instruction skeleton ratio 1.00
+call,MP16 state constructor,8240C300,8245AB60,7D8802A6,7D8802A6,104,104,Paired input instruction skeleton ratio 1.00
+call,MP16 state binding,8240CD00,8245B5F0,98A30005,98A30005,12,12,Paired input instruction skeleton ratio 1.00
+call,MP16 apply pad,82412638,82461318,7D8802A6,7D8802A6,332,332,Paired input instruction skeleton ratio 1.00
 call,MP16 save manager,,827167A8,,7D8802A6,,260,TU6 save coordinator with busy byte at +4
 fn,MP16 request save,,826EEFA8,,7D8802A6,,380,TU6 mode 2 campaign autosave
 call,MP16 save reason,,827120A8,,7D8802A6,,196,TU6 pending save action

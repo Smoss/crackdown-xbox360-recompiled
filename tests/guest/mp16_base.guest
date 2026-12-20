@@ -1,3 +1,10 @@
+run make_provider sub_8240D128
+run make_state sub_8240C300
+run bind_state sub_8240CD00
+run apply_pad sub_82412638
+run action_step sub_8240B5B8
+run guest_memset sub_82ABDE40
+host fixed_delta sub_8254C568
 run tracker_fade sub_82136278
 run tracker_contains sub_82130258
 run make_tracker sub_82134BB0

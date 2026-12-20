@@ -27,6 +27,7 @@ static uint32_t Allocate() {
   CHECK(nodes.insert(node).second);
   return node;
 }
+REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 REX_EXTERN(new_sector_node) { ctx.r3.u64 = Allocate(); }
 REX_EXTERN(new_reference_node) {
   ctx.r3.u64 = Allocate();
@@ -58,6 +59,31 @@ int main() {
   };
   auto word = [&](uint32_t address, uint32_t value) { StoreBE32(base + address, 0, value); };
   auto number = [&](uint32_t address, float value) { word(address, std::bit_cast<uint32_t>(value)); };
+  InputPool pool;
+  CHECK(pool.Bind(kHeap + 0x100000));
+  word(kLayoutBase.action_count, kActions);
+  pool.Initialize([&](auto p) { call(make_provider, p); }, [&](auto p) { call(make_state, p); },
+                  [&](auto... args) { call(bind_state, args...); });
+  Frame frame{};
+  frame.mask = 0xffff;
+  for (int s = 1; s <= kSeats; ++s) frame.pads[s - 1][kActions - s] = uint8_t(-s);
+  auto apply = [&](auto... args) { call(apply_pad, args...); };
+  CHECK(pool.Apply(base, frame, apply));
+  frame.mask = 0x5555;
+  frame.pads = {};
+  CHECK(pool.Apply(base, frame, apply));
+  for (int s = 1; s <= kSeats; ++s) {
+    const auto p = pool.At(s);
+    CHECK(LoadBE32(base + p.address, 8) == p.state[0]);
+    for (size_t j = 0; j < kActions; ++j) {
+      const auto action = base + p.address + 12 + 24 * j;
+      const bool active = j == kActions - s;
+      const bool released = active && (frame.mask & Bit(s));
+      CHECK(LoadBE32(action, 8) == (active && !released ? uint32_t(-s) : 0));
+      CHECK(action[4] == (active && !released));
+      CHECK(action[5] == released);
+    }
+  }
   word(kLayoutBase.streaming, manager);
   word(manager + 276, manager + 1024);
   word(manager + 288, kPlayerTrackerVtable);

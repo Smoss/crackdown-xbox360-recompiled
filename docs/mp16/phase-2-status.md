@@ -1367,3 +1367,17 @@ race driven between gates remains open.
 
 The Release build, 12 focused tests, 451 address checks and all
 517 Worker tests (Node 24) passed. The Worker was tested locally.
+
+### Base-game input banks
+
+Eight paired input routines have identical instruction skeletons.
+The native apply-pad loop reads its bound from 82DE2920 on the base
+game and 82E79D98 on TU6. The verifier checks both addresses against
+the instructions in the pinned images.
+
+The base guest test constructs all 16 providers with two banks each.
+It passes a distinct negative action to each seat, then releases the
+odd seats while skipping the even ones. It checks all 80 action values
+and both edge flags per seat. This covers native playback in guest
+memory. Physical input capture and controller routing still need a
+live base-game session.

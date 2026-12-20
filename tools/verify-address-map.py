@@ -127,6 +127,14 @@ def main():
     for column, image in [('tu0', base), ('tu6', tu6)]:
         failures += check_registration(image, column, records)
         checked += 6
+        start = int(records['MP16 apply pad'][column], 16)
+        high = image.word(start + 11 * 4)
+        low = image.word(start + 14 * 4)
+        count = ((high & 65535) << 16) + (low & 65535) - (low & 32768) * 2
+        if count != int(records['mp16_action_count'][column], 16):
+            print('MISMATCH %s: input action count at %08X' % (column, count))
+            failures += 1
+        checked += 1
     print('checked %d entries, %d mismatches' % (checked, failures))
     return 1 if failures else 0
 

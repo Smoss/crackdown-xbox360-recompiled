@@ -91,6 +91,7 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
   a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
   a["mp16_skill_defaults"] = [](const GuestLayout& l) { return l.skill_defaults; };
+  a["mp16_action_count"] = [](const GuestLayout& l) { return l.action_count; };
   a["mp16_register_result"] = [](const GuestLayout& l) { return l.register_result; };
   a["mp16_get_skills"] = [](const GuestLayout& l) { return l.get_skills; };
   a["mp16_skill_virtual"] = [](const GuestLayout& l) { return l.skill_virtual; };
@@ -198,7 +199,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_listener_position", crackdown::kTu6AudioListenerPosition},
-      {"mp16_action_count", crackdown::kTu6ActionCount},
       {"mp16_orbs", crackdown::kTu6Orbs},
       {"mp16_armory", crackdown::kTu6Armory},
       {"mp16_level", crackdown::kTu6Level},

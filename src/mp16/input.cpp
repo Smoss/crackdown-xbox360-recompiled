@@ -898,7 +898,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     return;
   }
-  const uint32_t count = guest::Load32(base, kTu6ActionCount);
+  const uint32_t count = guest::Load32(base, Layout().action_count);
   if (!count || count > kActions) return;
   const auto& calls = *SelectedGuest().calls;
   auto invoke = [&](hooks::GuestFunction fn, auto... args) {

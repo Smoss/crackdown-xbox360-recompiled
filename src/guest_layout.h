@@ -35,6 +35,7 @@ struct GuestLayout {
   uint32_t remote;
   uint32_t skill_defaults;
   uint32_t register_result;
+  uint32_t action_count;
   uint32_t get_skills;
   uint32_t skill_virtual;
   uint32_t character_skills;
@@ -137,6 +138,7 @@ inline constexpr GuestLayout kLayoutBase = {
     .remote = 0x82DE3F40,
     .skill_defaults = 0x82BA84E8,
     .register_result = 0x830A18A4,
+    .action_count = 0x82DE2920,
     .get_skills = 0x822989B8,
     .skill_virtual = 1220,
     .character_skills = 6368,
@@ -224,7 +226,6 @@ inline constexpr uint32_t kTu6MotionTransform = 0x82A11A00;
 inline constexpr uint32_t kTu6MotionLinear = 0x82A11A20;
 inline constexpr uint32_t kTu6MotionAngular = 0x82A11A30;
 inline constexpr uint32_t kTu6AudioListenerPosition = 0x82DC72B0;
-inline constexpr uint32_t kTu6ActionCount = 0x82E79D98;
 
 inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .camera_aspect = 0x82C3ACB8,
@@ -250,6 +251,7 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .remote = 0x82E7B3E0,
     .skill_defaults = 0x82C38AFC,
     .register_result = 0x830C88BC,
+    .action_count = 0x82E79D98,
     .get_skills = 0x822C1B10,
     .skill_virtual = 1240,
     .character_skills = 7104,
