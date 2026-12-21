@@ -83,6 +83,7 @@ bool Mp16EncounterTest();
 bool Mp16ProvokeTest();
 bool Mp16SwapTest();
 bool Mp16DriverTest();
+bool Mp16TwoDriverJoinTest();
 uint32_t Mp16DriverApproachTick();
 bool Mp16TunnelTest();
 

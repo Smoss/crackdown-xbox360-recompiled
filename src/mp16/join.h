@@ -463,42 +463,54 @@ struct History {
   // A PAR4 boundary can survive a suspension wake. Compare every packet
   // to the original pose so slow drift cannot accumulate unnoticed.
   std::optional<WorldFrame> garage;
-  uint32_t driven_id = 0;
-  int driver_seat = 0;
+  std::array<uint32_t, kSeats> driven_ids{};
+  uint32_t settle_until = 0;
+  uint16_t wake_mask = 0;  // indexed by the captured order, not packet order
   bool TrackGarage(const WorldFrame& current, const std::array<uint32_t, kSeats>& occupied) {
     const auto& parked = *garage;
     if (!current.blasts.empty() || current.cars.size() != parked.cars.size()) return false;
-    // Replay entry from the on-foot boundary. Allow one continuous
-    // driver near the garage only while that original car stays intact.
+    // Each seat can enter one distinct captured car. Keep its assignment
+    // until the next snapshot so an exit or swap invalidates this replay.
+    int remaining = 0;
     for (int i = 0; i < kSeats; ++i) {
+      if (driven_ids[i] && driven_ids[i] != occupied[i]) return false;
       if (!occupied[i]) continue;
       if (occupied[i] == UINT32_MAX || !(cursor.mask & Bit(i+1)) ||
-          (driven_id && (driven_id != occupied[i] || driver_seat != i+1)))
+          std::find(occupied.begin(), occupied.begin()+i, occupied[i]) != occupied.begin()+i)
         return false;
-      driven_id = occupied[i];
-      driver_seat = i+1;
+      ++remaining;
     }
-    if (driven_id && occupied[driver_seat-1] != driven_id) return false;
-    bool matched = false;
     for (const auto& car : current.cars) {
       const auto it = std::find_if(parked.cars.begin(), parked.cars.end(),
           [&](const Car& prior) { return prior.id == car.id; });
       if (it == parked.cars.end() || car.type != ParkedCar::type || it->type != car.type ||
           it->origin != car.origin || car.wreck || it->health != car.health) return false;
-      if (car.id == driven_id) {
+      if (car.id && std::find(occupied.begin(), occupied.end(), car.id) != occupied.end()) {
         if (Distance(car.position, it->position) > 32.f) return false;
-        matched = true;
+        --remaining;
         continue;
       }
-      if (Distance(car.position, it->position) > .1f || Distance(car.velocity, {}) > .25f ||
-          Distance(car.spin, {}) > .1f) return false;
+      const float speed = Distance(car.velocity, {}), spin = Distance(car.spin, {});
+      // Garage cars wake together when an agent approaches. Only a car
+      // observed waking inside the original tolerance can settle farther
+      // away. Never rebase the position or let slow drift earn this margin.
+      static_assert(WorldFrame::kCars <= 16);
+      const auto bit = uint16_t(1u << (it - parked.cars.begin()));
+      const auto offset = Distance(car.position, it->position);
+      if (offset > ((wake_mask & bit) ? .2f : .1f) || speed > .8f || spin > .16f) return false;
+      if (speed > .25f || spin > .1f) {
+        wake_mask |= bit;
+        settle_until = current.frame + 30;
+      }
       for (int axis = 0; axis < 3; ++axis)
         if (Distance(car.basis[axis], it->basis[axis]) > .02f) return false;
     }
-    return !driven_id || matched;
+    if (remaining) return false;
+    driven_ids = occupied;
+    return true;
   }
   bool CanReplayVehicles(uint32_t tick) const {
-    return tick > last_vehicle_motion || (garage && garage->frame == tick);
+    return tick > last_vehicle_motion || (garage && garage->frame == tick && cursor.tick > settle_until);
   }
   SetupInputs prefix;
   uint32_t End() const { return first_tick + uint32_t(frames.size()); }

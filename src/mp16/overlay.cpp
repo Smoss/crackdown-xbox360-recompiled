@@ -576,7 +576,14 @@ struct Session {
                          !Mp16TagTest() || tick >= 1800, standings);
         for (const auto& [packet, occupied] : updates) {
           const bool recording = recorder.cursor && recorder.target && recorder.cursor->tick == recorder.target;
-          if (history && (!admission || !closed || history->End() < admission->tick)) history->World(packet, occupied);
+          if (history && (!admission || !closed || history->End() < admission->tick)) {
+            const auto before = checkpoint_sender.tick && history->CanReplayVehicles(checkpoint_sender.tick);
+            history->World(packet, occupied);
+            if (!before && history->garage && history->settle_until && Mp16TwoDriverJoinTest() &&
+                history->CanReplayVehicles(checkpoint_sender.tick))
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "garage settled tick={} capture={} wake={}",
+                                     history->End()-1, checkpoint_sender.tick, history->wake_mask);
+          }
           if (checkpoint_sender.tick && history && !history->Find(checkpoint_sender.tick)) {
             checkpoint_sender = {};
             checkpoint_recipient = 0;
@@ -671,7 +678,7 @@ struct Session {
         if (admission && admission->tick == f->tick)
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join boundary local={} tick={} mask={} hash={:016X}",
               slot, f->tick, f->mask, f->checksum);
-        if (Mp16DriverTest() && Mp16AutoRoom() && (slot == 3 || Mp16RoadTie())) {
+        if (Mp16DriverTest() && Mp16AutoRoom() && (slot == 3 || Mp16RoadTie() || (slot == 2 && Mp16TwoDriverJoinTest()))) {
           if (f->tick == Mp16DriverApproachTick() + 60) menu_pad.Press(0x5803, 32768);
           if (Mp16RoadTie() && f->tick == (Mp16RoadCombat() ? 2880 : 1950))
             menu_pad.Move(MenuPad::Accelerate, Mp16RoadCombat() ? 2000 : 1500);

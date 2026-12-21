@@ -759,28 +759,31 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   sim.prior_centers = traffic.centers;
   sim.prior_leaders = traffic.leaders;
   replay_streaming = catching_up && frame < sim.stream_until;
-  if (Mp16DriverTest() && Mp16JoinTest() && frame >= 300 && (slot == 3 || frame % 30 == 0)) {
-    const auto it = sim.vehicles.find(occupied[2]);
-    if (it != sim.vehicles.end()) {
-      auto vehicle = it->second;
-      if (vehicle.state.id && ReadVehicle(base, vehicle)) {
-        const auto& car = vehicle.state;
-        // Drive back and forth in the open garage lane. Only the owner
-        // supplies pedal inputs. Everyone else consumes the recorded pads.
-        if (slot == 3 && !catching_up && frame >= Mp16DriverApproachTick() + 390) {
-          const float ahead = car.position[2] + .4f * car.velocity[2];
-          if (ahead > -1766.f) sim.reversing = true;
-          if (ahead < -1778.f) sim.reversing = false;
-          const float speed = sim.reversing ? -car.velocity[2] : car.velocity[2];
-          const auto pedal = sim.reversing ? MenuPad::Brake : MenuPad::Accelerate;
-          menu_pad.Move(speed < 5.f ? pedal : 0u, 250);
-        }
-        if (frame % 30 == 0) {
-          static LogBudget driver_samples(600, 0);
-          WriteOnlineLog(driver_samples, "[MP16]", std::format(
-              "join driver frame={} seat=3 car={} xyz={},{},{} speed={} wreck={}",
-              frame, slot == 1 && !catching_up ? car.id : vehicle.host, car.position[0], car.position[1],
-              car.position[2], Distance(car.velocity, {}), car.wreck), OnlineLogKind::kDetail);
+  if (Mp16DriverTest() && Mp16JoinTest() && frame >= 300) {
+    for (int driver = Mp16TwoDriverJoinTest() ? 2 : 3; driver <= 3; ++driver) {
+      if (slot != driver && frame % 30) continue;
+      const auto it = sim.vehicles.find(occupied[driver-1]);
+      if (it != sim.vehicles.end()) {
+        auto vehicle = it->second;
+        if (vehicle.state.id && ReadVehicle(base, vehicle)) {
+          const auto& car = vehicle.state;
+          // Drive back and forth in the open garage lane. Only the owner
+          // supplies pedal inputs. Everyone else consumes the recorded pads.
+          if (slot == driver && !catching_up && frame >= Mp16DriverApproachTick() + 390) {
+            const float ahead = car.position[2] + .4f * car.velocity[2];
+            if (ahead > -1766.f) sim.reversing = true;
+            if (ahead < -1778.f) sim.reversing = false;
+            const float speed = sim.reversing ? -car.velocity[2] : car.velocity[2];
+            const auto pedal = sim.reversing ? MenuPad::Brake : MenuPad::Accelerate;
+            menu_pad.Move(speed < 5.f ? pedal : 0u, 250);
+          }
+          if (frame % 30 == 0) {
+            static LogBudget driver_samples(600, 0);
+            WriteOnlineLog(driver_samples, "[MP16]", std::format(
+                "join driver frame={} seat={} car={} xyz={},{},{} speed={} wreck={}",
+                frame, driver, slot == 1 && !catching_up ? car.id : vehicle.host, car.position[0], car.position[1],
+                car.position[2], Distance(car.velocity, {}), car.wreck), OnlineLogKind::kDetail);
+          }
         }
       }
     }

@@ -361,13 +361,13 @@ def check_parked_wake(source, comparison, first, end, offered_to=None):
         print(f"Car {car} woke at {tick} and matched host position and speed at {after}.")
 
 
-def check_driver_join(logs, admission, end, checkpoint=None):
-    """Compare the actual vehicle attached to seat three on every machine."""
+def check_driver_join(logs, admission, end, checkpoint=None, driver=3):
+    """Compare the car attached to the selected seat on every machine."""
     reference = None
     for slot, log in logs.items():
         rows = {}
         for frame, car, xyz, speed, wreck in re.findall(
-                r"\[MP16\] join driver frame=(\d+) seat=3 car=(\d+) xyz=(\S+) speed=(\S+) wreck=(\w+)", log):
+                rf"\[MP16\] join driver frame=(\d+) seat={driver} car=(\d+) xyz=(\S+) speed=(\S+) wreck=(\w+)", log):
             frame = int(frame)
             if frame > end:
                 continue
@@ -382,9 +382,9 @@ def check_driver_join(logs, admission, end, checkpoint=None):
             raise ValueError(f"slot {slot}: driver changed cars")
         if reference is not None and rows != reference:
             raise ValueError(f"slot {slot}: occupied vehicle or trajectory differs")
-        if slot != 3:
+        if slot != driver:
             reports = [(float(error), driving, local, remote) for tick, error, driving, local, remote in
-                       re.findall(r"slot=3 applied=(\d+) error=(\S+)m driving=(\S+) hp=(\d+)/(\d+)", log)
+                       re.findall(rf"slot={driver} applied=(\d+) error=(\S+)m driving=(\S+) hp=(\d+)/(\d+)", log)
                        if admission <= int(tick) <= end]
             if not reports or any(not 0 <= error <= .01 or driving != "true/true" or
                                   local != remote or not int(local) for error, driving, local, remote in reports):
@@ -403,8 +403,9 @@ def check_driver_join(logs, admission, end, checkpoint=None):
         if (len(samples) != 10 or sum(speed > 1 for _, _, speed in samples) < 3 or
                 max(math.dist(samples[0][1], point) for _, point, _ in samples) < 5):
             raise ValueError(f"insufficient driving between {start} and {stop}")
-    print(f"Seat three drove car {samples[0][0]} through admission at {admission}. "
+    print(f"Seat {driver} drove car {samples[0][0]} through admission at {admission}. "
           f"All four machines matched {len(reference)} occupied vehicle samples.")
+    return samples[0][0]
 
 
 def check_docks_join(logs, host, admission, end, restored=None):
@@ -549,7 +550,7 @@ def check_occupied_pad(paths, third, fourth):
     print(f"All four games placed seat four at {offsets.pop()} mm from seat three.")
 
 
-def check_join(paths, runs, late, end, returning=False, successive=False, driver=False, fourth=None):
+def check_join(paths, runs, late, end, returning=False, successive=False, driver_mask=0, fourth=None):
     """Match the live grant, physical spawn and new agent movement in every game."""
     if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and not successive and late != len(paths)):
         raise ValueError("expected a four- or six-seat join or reconnect test")
@@ -576,20 +577,20 @@ def check_join(paths, runs, late, end, returning=False, successive=False, driver
         if grants != ([] if replayed else [str(tick)]) or len(hashes) != 1 or boundary not in (None, (tick, hashes[0])):
             raise ValueError(f"{path}: inconsistent admission tick or hash")
         boundary = tick, hashes[0]
-        # The driver's forward-looking tracker can cross the district
+        # Drivers' forward-looking trackers can cross the district
         # boundary. Compare the full membership timeline and require
         # all four trackers to cover the late agent together as well.
         visible = [(int(t), int(m), tuple(map(float, xyz.split(",")))) for t, m, xyz in
                    re.findall(rf"sector slot={late} frame=(\d+) flags=\w+ display=1 members=(\d+) xyz=(\S+)", log)
                    if tick <= int(t) <= end]
-        if driver:
+        if driver_mask:
             timeline = [(t, m) for t, m, _ in visible]
-            if (mask not in {m for _, m in timeline} or any(m not in (mask, mask ^ 4) for _, m in timeline)
+            if (mask not in {m for _, m in timeline} or any((m ^ mask) & ~driver_mask for _, m in timeline)
                     or (memberships is not None and timeline != memberships)):
                 raise ValueError(f"{path}: inconsistent driver sector coverage")
             memberships = timeline
         points = {t: xyz for t, m, xyz in visible
-                  if driver or m == (15 if fourth and t >= fourth else mask)}
+                  if driver_mask or m == (15 if fourth and t >= fourth else mask)}
         if fourth:
             before = [xyz for t, xyz in points.items() if t < fourth]
             after = [xyz for t, xyz in points.items() if t >= fourth + 160]
@@ -2304,6 +2305,8 @@ def main():
     parser.add_argument("--occupied-pad", action="store_true", help="verify successive arrivals with seat three waiting on the pad")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
+    parser.add_argument("--driver-setup", type=int, choices=(330, 900), help="expected checkpoint setup ticks for two drivers")
+    parser.add_argument("--two-driver-join", action="store_true", help="require two separate cars during checkpoint admission")
     parser.add_argument("--driver-join", action="store_true", help="require seat three driving across a four-player admission")
     parser.add_argument("--docks-join", action="store_true", help="require docks traffic, regeneration and full object parity")
     parser.add_argument("--offer-after-wake", action="store_true", help="require a new live offer after a parked car starts moving")
@@ -2328,6 +2331,12 @@ def main():
         parser.error("--resume-from requires --replay without --checkpoints")
     if args.stagger_supply:
         args.supply_join = True
+    if args.two_driver_join != (args.driver_setup is not None):
+        parser.error("use --two-driver-join with --driver-setup 330 or 900")
+    if args.two_driver_join:
+        if not args.checkpoint_join:
+            parser.error("--two-driver-join requires --checkpoint-join")
+        args.driver_join = True
     if args.supply_join:
         if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
                 args.reconnect_from or args.docks_join or args.driver_join):
@@ -2411,6 +2420,8 @@ def main():
         first = int(tick)
         log = logs[resumed]
         setup = 900 if first == 900 and "checkpoint restored tick=900 setup=900 " in log else 330
+        if args.two_driver_join and setup != args.driver_setup:
+            raise ValueError(f"expected driver setup {args.driver_setup}, got {setup}")
         if (not 330 < first < end or first % 30 or not 0 < int(size) <= 256*1024 or
                 log.count(f"checkpoint restored tick={first} setup={setup} mask={launch_mask} hash={digest}") != 1 or
                 log.count(f"checkpoint campaign tick={first} matched=true") != 1):
@@ -2427,6 +2438,14 @@ def main():
                 not re.search(rf"checkpoint capture tick={first} mask={launch_mask} bytes=682 supplies=\d+ valid=true hash={digest}", log) or
                 f"checkpoint tick={first} retained=true" not in log):
             raise ValueError("checkpoint does not match host capture and offer")
+        if args.two_driver_join and setup == 330:
+            offered = log.index(f"join checkpoint offer seat={recipient} tick={first} bytes={size}")
+            settled = re.findall(rf"garage settled tick=(\d+) capture={first} wake=(\d+)", log[:offered])
+            approach = re.search(r"stream move slot=2 frame=(\d+)", log[:offered])
+            entry = re.search(r"join driver frame=(\d+) seat=[23] ", log[:offered])
+            if not (approach and entry and any(int(approach[1]) + 30 <= int(t) < int(entry[1])
+                                               and int(wake) for t, wake in settled)):
+                raise ValueError("missing suspension recovery between approach and entry")
         if args.rolling_join:
             offered = log.index(f"join checkpoint offer seat={recipient} tick={first} bytes={size}")
             ready = [tuple(map(int, row)) for row in re.findall(
@@ -2447,7 +2466,8 @@ def main():
     late_seats = set()
     if args.late_seat:
         late_seats.add(args.late_seat)
-        expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end, successive=args.successive, driver=args.driver_join)
+        expected[args.late_seat] = check_join(args.logs, runs, args.late_seat, end, successive=args.successive,
+                                             driver_mask=6 if args.two_driver_join else 4 if args.driver_join else 0)
         if args.successive:
             first = args.late_seat - 1
             late_seats.add(first)
@@ -2507,7 +2527,9 @@ def main():
         if args.supply_join:
             check_supply_join(drivers, expected[4], end, first if resumed else None, args.stagger_supply)
         else:
-            check_driver_join(drivers, expected[4], end, first if resumed else None)
+            car = check_driver_join(drivers, expected[4], end, first if resumed else None)
+            if args.two_driver_join and car == check_driver_join(drivers, expected[4], end, first, 2):
+                raise ValueError("two drivers reported the same car")
         if not resumed:
             boundary = (expected[4] - 1) // 30 * 30
             for seat in sorted(slots - {1}):

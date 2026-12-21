@@ -235,6 +235,11 @@ bool Mp16DriverTest() {
   return driver && Mp16StreamingTest();
 }
 
+bool Mp16TwoDriverJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TWO_DRIVERS") == "1";
+  return enabled && Mp16DriverTest() && Mp16CheckpointJoinTest() && Mp16JoinTest();
+}
+
 uint32_t Mp16DriverApproachTick() {
   // Leave the driver standing through the chosen on-foot capture.
   static const bool rolling = EnvironmentValue("CRACKDOWN_MP16_DRIVER_ROLLING") == "1";

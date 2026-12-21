@@ -1868,6 +1868,37 @@ void TestJoin() {
       reject([](auto& w) { w.cars[0].position[1] += .06f; });
       reject([](auto& w) { w.cars[0].velocity[0] = 1; });
       reject([](auto& w) { w.cars[0].spin[2] = 1; });
+      {
+        auto settling = garage;
+        auto bounce = next;
+        bounce.cars[0].velocity[1] = .75f;
+        bounce.cars[0].spin[0] = .15f;
+        auto settled = next;
+        settled.cars[0].position[1] = .195f;
+        std::swap(settled.cars[0], settled.cars[1]);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+          append(settling, bounce);
+          CHECK(!transfer.CanOffer(settling));
+          for (int t = 1; t < 30; ++t) {
+            auto quiet = settled;
+            if (settling.End() % 30 == 0) {
+              quiet.counted = boundary.counted;
+              quiet.checksum = boundary.checksum;
+            }
+            append(settling, quiet);
+          }
+          CHECK(!transfer.CanOffer(settling));
+        }
+        append(settling, settled);
+        CHECK(transfer.CanOffer(settling));
+        for (int i : {0, 1}) {
+          auto invalid = settling;
+          auto drift = settled;
+          drift.cars[i].position[1] = i ? .201f : .11f;
+          append(invalid, drift);
+          CHECK(!invalid.garage && !transfer.CanOffer(invalid));
+        }
+      }
       reject([](auto& w) { w.cars[0].health -= 1; });
       reject([](auto& w) { w.cars[0].wreck = true; });
       {
@@ -1898,6 +1929,27 @@ void TestJoin() {
         disqualify([](auto&, auto& w) { w.cars[1].health -= 1; });
         disqualify([](auto&, auto& w) { w.cars[1].position[2] = 33; });
         disqualify([](auto&, auto& w) { w.cars[0].velocity[2] = 2; });
+        auto both = occupied;
+        both[1] = moved.cars[0].id;
+        auto pair = moved;
+        pair.cars[0].position[0] += 12;
+        pair.cars[0].velocity[0] = 4;
+        for (auto two : {garage, driving}) {
+          append(two, pair, both);
+          CHECK(two.CanReplayVehicles(saved.tick) && transfer.CanOffer(two));
+          auto swapped = two;
+          auto reversed = both;
+          std::swap(reversed[1], reversed[2]);
+          append(swapped, pair, reversed);
+          CHECK(!transfer.CanOffer(swapped));
+          auto exited = two;
+          append(exited, moved, occupied);
+          CHECK(!transfer.CanOffer(exited));
+          auto far = pair;
+          far.cars[0].position[0] = 33;
+          append(two, far, both);
+          CHECK(!transfer.CanOffer(two));
+        }
         auto unknown = garage;
         append(unknown, moved, {0, 0, UINT32_MAX});
         CHECK(!transfer.CanOffer(unknown));

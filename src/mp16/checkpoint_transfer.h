@@ -123,7 +123,9 @@ struct CheckpointSender {
     // the last usable export. A delayed capture may have missed motion.
     if (current_garage) {
       history.garage = *sample;
-      history.driven_id = history.driver_seat = 0;
+      history.driven_ids = {};
+      history.settle_until = 0;
+      history.wake_mask = 0;
     }
     data = std::move(next);
     traffic_data.clear();

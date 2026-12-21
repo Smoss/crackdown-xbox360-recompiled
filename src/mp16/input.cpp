@@ -2231,7 +2231,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if ((docks_join && s != 2) || (rooftop_seat && s != rooftop_seat)) continue;
         } else if (approach) {
           if (s != docks && !withdraw && !bystander) continue;
-        } else if ((driver || tunnel) ? (!road_tie && s != 3) : (!returning && order != 1 + int(f.tick / interval))) continue;
+        } else if (driver || tunnel) {
+          if (!road_tie && s != 3 && !(s == 2 && Mp16TwoDriverJoinTest())) continue;
+        } else if (!returning && order != 1 + int(f.tick / interval)) continue;
         const auto controller = supply_join ? combat.load().controllers[s-1] :
             s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
@@ -2264,7 +2266,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           target->x = 2732.f;
           target->y = 20.f;
           target->z = -187.f;
-        } else if (road_tie) {
+        } else if (road_tie || (s == 2 && Mp16TwoDriverJoinTest())) {
           constexpr Point doors[] = {{1928.f,10.92f,-1783.f}, {1932.6f,10.92f,-1784.2f},
                                      {1936.9f,10.92f,-1786.1f}, {1940.4f,10.92f,-1789.8f}};
           const auto& door = doors[s-1];
