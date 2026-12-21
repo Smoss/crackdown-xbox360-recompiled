@@ -660,7 +660,8 @@ struct Session {
           if (f->tick == 360) menu_pad.Press(0x5803, 32768);
           if (Mp16RoadTie() && f->tick == (Mp16RoadCombat() ? 2880 : 1950))
             menu_pad.Move(MenuPad::Accelerate, Mp16RoadCombat() ? 2000 : 1500);
-          if (!Mp16RoadTest() && !Mp16RoadTie() && f->tick == 690) menu_pad.Move(MenuPad::Accelerate, 2400);
+          if (!Mp16JoinTest() && !Mp16RoadTest() && !Mp16RoadTie() && f->tick == 690)
+            menu_pad.Move(MenuPad::Accelerate, 2400);
         }
         if (Mp16KeysSmoke() && slot == 2 && f->tick == 180) menu_pad.Move(MenuPad::Forward, 1200);
         if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {

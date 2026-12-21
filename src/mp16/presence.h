@@ -34,6 +34,20 @@ inline bool CanPlacePeer(const Pose& self, const Pose& peer) {
   // Adjacent seats on a 3.5 m ring are 1.37 m apart at 16 seats.
   return distance >= 1.25f && distance <= 50 && std::abs(self.y - peer.y) <= 6;
 }
+// A late spawn uses the center of the original ring. All peers have
+// the same simulated agents but different local controllers. A seated
+// agent can keep the district loaded without being the one we spawn.
+inline bool CanPlaceAdmission(const std::array<Pose, kSeats>& agents, const Pose& target) {
+  bool nearby = false;
+  for (auto agent : agents) {
+    if (!agent.health || !agent.Valid()) continue;
+    if (std::abs(agent.y - target.y) <= 6 && std::hypot(agent.x-target.x, agent.z-target.z) < 1.25f)
+      return false;
+    agent.driving = false;
+    nearby |= CanPlacePeer(agent, target);
+  }
+  return nearby;
+}
 // A peer may be ahead while this instance constructs cameras. Retain
 // early reports until our matching frame instead of overwriting them
 // with an even newer report on each network update.

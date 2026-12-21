@@ -1270,6 +1270,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   static int seat = 0;
   static bool placed = false;
   static uint32_t next_spawn_frame = 0;
+  static uint16_t admissions = 0;
   static std::array<Spawn, kSeats> ring{};
   const uint32_t wanted = epoch;
   auto* runtime = REX_RUNTIME();
@@ -1288,6 +1289,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     seat = 0;
     placed = false;
     next_spawn_frame = 0;
+    admissions = 0;
     ring = {};
     respawns = {};
   }
@@ -1443,6 +1445,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         local_slot = seat = a.slot;
         catching_up = false;
       }
+      admissions |= Bit(a.slot);
       preview_slot.fetch_or(Bit(a.slot));
       staged_join.reset();
     }
@@ -1461,12 +1464,28 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     queued &= ~Bit(request);
     next_spawn_frame = applied.load() + 1;
     const auto& point = ring[request - 1];
-    const auto self = SamplePose(base);
-    if (!self || point.slot != request) return;
+    if (point.slot != request) return;
     spawn_pose = origin;
     spawn_pose.x += point.x_mm / 1000.f;
     spawn_pose.z += point.z_mm / 1000.f;
-    if (!CanPlacePeer(*self, spawn_pose)) return;
+    if (admissions & Bit(request)) {
+      admissions &= ~Bit(request);
+      const auto roster = combat.load();
+      std::array<Pose, kSeats> agents{};
+      if (roster.session == wanted) {
+        for (int i = 0; i < kSeats; ++i) {
+          if (i+1 == request || !roster.controllers[i]) continue;
+          if (auto p = SamplePose(base, roster.controllers[i])) agents[i] = *p;
+        }
+      }
+      if (!CanPlaceAdmission(agents, spawn_pose)) {
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement unavailable slot={} frame={}", request, applied.load());
+        return;
+      }
+    } else {
+      const auto self = SamplePose(base);
+      if (!self || !CanPlacePeer(*self, spawn_pose)) return;
+    }
     if (wanted != epoch) return;
     const auto preset = point.preset;
     const auto mem = guest::CheckedMemory::ForGuestThread();
@@ -2154,7 +2173,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool stream_move = !settling && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) &&
         !supply_test && !Mp16OrbTest() && f.tick >= interval && f.tick <= regroup && move_agent;
-    if (fixed_step && placed && (docks_join || stream_move)) {
+    // Replay the same door approach on the late machine before the
+    // ordinary vehicle-entry actions in the recorded input stream.
+    const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 && f.tick == 300;
+    if (fixed_step && placed && (docks_join || driver_join || stream_move)) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();
       const int docks = swap && f.tick < 480 ? 2 : Mp16DocksSlot();
@@ -2272,7 +2294,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           pose->health = 0;
           CRACKDOWN_ONLINE_EVENT("[MP16]", "supply test down slot={} frame={}", i+1, f.tick);
         }
-        if (driver && !road_tie && !Mp16RoadTest() && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
+        if (driver && !Mp16JoinTest() && !road_tie && !Mp16RoadTest() && f.mask == 15 && f.tick == 900 && i == 2 && pose && pose->driving) {
           // Local fixture only. Reproduce a dead Agent still seated in a wreck.
           const auto body = guest::Load32(base, controller + 292) - 32;
           const auto car = guest::Load32(base, body + Layout().character_vehicle);
