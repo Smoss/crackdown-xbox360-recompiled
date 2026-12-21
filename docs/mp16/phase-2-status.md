@@ -3798,3 +3798,18 @@ foreach ($first in 1941, 1945) {
     python tools/mp16-check-parity.py --seconds 105 --late-seat 4 --supply-join --drop 4 @logs
 }
 ```
+
+### 2A · Combat threat without injected gang events
+
+Launch four TU6 profiles with `-AutoRoom -StreetLevel -RetaliationTest`
+on the loopback Worker. Deploy at The Keep. The route uses Keys to
+keep seat 3 alive on the docks landing and requests 25 aim and fire
+bursts with the local pad. It leaves the gang threshold, threat
+and event generation to the game. Check the four logs with
+`--retaliation --seconds 70`.
+
+Logs 1949 to 1952 matched through 2100. All four recorded gang 5
+rating increases for seat 3 at 643 and 799, from zero to one and
+then two. The checker rejected altered copies with a different
+seat, gang or frame. This tests attribution below the alert threshold
+of 30. It does not demonstrate a dispatched squad.

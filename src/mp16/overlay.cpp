@@ -633,7 +633,7 @@ struct Session {
         if (Mp16KeysXp())
           MenuPad::ApplyKeys(pad, MenuPad::KeysXpButtons(engine->tick(), slot));
         if (Mp16KeysSmoke())
-          MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats(), Mp16KeysDamage()));
+          MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats(), Mp16KeysDamage() && !Mp16RetaliationTest()));
       }
       // A wall-clock hold varies by one sample with render pacing.
       // Reproduce the docks recording's three forward action bytes on
@@ -664,6 +664,10 @@ struct Session {
             menu_pad.Move(MenuPad::Accelerate, 2400);
         }
         if (Mp16KeysSmoke() && slot == 2 && f->tick == 180) menu_pad.Move(MenuPad::Forward, 1200);
+        if (Mp16RetaliationTest() && slot == 3 && f->tick >= 600 && f->tick < 2100 && f->tick % 60 == 0) {
+          menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 1300);
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "retaliation fire slot={} frame={}", slot, f->tick);
+        }
         if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {
           menu_pad.Move(MenuPad::Accelerate, 150);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "guard fire input slot={} frame={}", slot, f->tick);

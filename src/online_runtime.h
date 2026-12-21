@@ -53,6 +53,7 @@ bool Mp16RoadCombat();
 bool Mp16KeysTest();
 bool Mp16KeysSmoke();
 bool Mp16KeysDamage();
+bool Mp16RetaliationTest();
 bool Mp16KeysXp();
 bool Mp16TagTest();
 bool Mp16GangTest();

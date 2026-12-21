@@ -169,7 +169,12 @@ void Mp16GangEvent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   changing_gang = false;
   for (size_t i = 0; i < gang_table.count; ++i) {
     auto& g = gang_table.gangs[i];
+    const float before = g.agents[seat - 1].rating;
     g.End(base + g.address, seat - 1, flags[i]);
+    const float after = g.agents[seat - 1].rating;
+    if (Mp16RetaliationTest() && after != before)
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "retaliation rating frame={} gang={} seat={} before={} after={} limit={}",
+          AppliedTicks(), i, seat, before, after, guest::Load32(base, g.address + 56));
   }
 }
 
@@ -236,7 +241,7 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   for (size_t i = 0; i < gang_table.count; ++i) {
     auto& g = gang_table.gangs[i];
     g.Route(base + g.address, regions, remote);
-    if (Mp16GangTest() && elapsed > 0 && AppliedTicks() % 30 == 0 && (g.owners[0] || g.owners[1])) {
+    if ((Mp16GangTest() || Mp16RetaliationTest()) && elapsed > 0 && AppliedTicks() % 30 == 0 && (g.owners[0] || g.owners[1])) {
       static LogBudget budgets[GangTable::capacity];
       WriteOnlineLog(budgets[i], "[MP16]",
           std::format("gang district frame={} gang={} home={} remote={} tracker={}",

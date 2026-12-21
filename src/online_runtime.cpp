@@ -300,6 +300,11 @@ bool Mp16KeysDamage() {
   return enabled && Mp16KeysSmoke() && Mp16AutoSeats() == 4 && Mp16DocksSlot() == 3;
 }
 
+bool Mp16RetaliationTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RETALIATION") == "1";
+  return enabled && Mp16KeysDamage();
+}
+
 bool Mp16RoadTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "2";
   return enabled && Mp16DriverTest() && Mp16AutoRoom();

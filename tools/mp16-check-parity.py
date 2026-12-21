@@ -1605,6 +1605,30 @@ def check_keys_xp(paths, runs, end):
     print("All four games awarded 20 raw agility XP to slots 2 and 3 only. Compare the two HUDs for progress.")
 
 
+def check_retaliation(paths, runs, end):
+    """Check ordinary combat credit independently of the scripted gang probes."""
+    reference = None
+    for path, (slot, _, _, _) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        if "guard approach slot=3 frame=480 " not in log or "gang probe frame=" in log:
+            raise ValueError(f"{path}: expected the docks route without scripted gang events")
+        fire = [(int(s), int(t)) for s, t in re.findall(r"retaliation fire slot=(\d+) frame=(\d+)", log)]
+        if fire != ([(3, t) for t in range(600, 2100, 60)] if slot == 3 else []):
+            raise ValueError(f"{path}: wrong firing seat or incomplete bursts")
+        ratings = [(int(t), int(g), int(s), float(a), float(b), int(limit))
+                   for t, g, s, a, b, limit in re.findall(
+                       r"retaliation rating frame=(\d+) gang=(\d+) seat=(\d+) before=(\S+) after=(\S+) limit=(\d+)", log)
+                   if int(t) <= end]
+        if (len(ratings) < 2 or ratings[0][3] != 0 or
+                any(t <= 600 or (g, s, limit) != (5, 3, 30) or not 0 <= a < b <= limit
+                    for t, g, s, a, b, limit in ratings)):
+            raise ValueError(f"{path}: expected repeated gang 5 threat gains by seat 3")
+        if reference is not None and ratings != reference:
+            raise ValueError(f"{path}: gang threat event history differs")
+        reference = ratings
+    print(f"Seat 3 earned {len(reference)} matching gang 5 threat increases. Peak {max(r[4] for r in reference)}/30.")
+
+
 def keys_damage(log, path, slot, end):
     if "guard approach slot=3 frame=480 " not in log:
         raise ValueError(f"{path}: missing dock guards")
@@ -2030,6 +2054,7 @@ def main():
                         help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
     parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
     parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
+    parser.add_argument("--retaliation", action="store_true", help="verify combat threat on the TU6 docks route")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
     parser.add_argument("--road-combat", action="store_true", help="verify post-race NPC damage, respawns and delayed throttle")
     parser.add_argument("--road-exit", action="store_true", help="also require all four drivers moving after a RoadTie finish")
@@ -2398,7 +2423,11 @@ def main():
         check_keys_xp(args.logs, runs, end)
     if args.keys_damage and (slots != {1, 2, 3, 4} or end < 1350):
         parser.error("--keys-damage requires four seats and at least 45 seconds")
-    if args.keys_smoke or args.keys_damage:
+    if args.retaliation:
+        if slots != {1, 2, 3, 4} or end < 2100 or args.keys_damage or args.keys_xp:
+            parser.error("--retaliation requires a four-seat Keys run of at least 70 seconds without damage or XP tests")
+        check_retaliation(args.logs, runs, end)
+    if args.keys_smoke or args.keys_damage or args.retaliation:
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
         check_keys(args.logs, runs, end, args.keys_damage)

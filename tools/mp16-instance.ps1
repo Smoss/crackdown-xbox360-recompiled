@@ -33,6 +33,7 @@ param(
     [switch]$KeysTest,
     [switch]$KeysSmoke,
     [switch]$KeysDamage,
+    [switch]$RetaliationTest,
     [switch]$KeysXp,
     [switch]$TagTest,
     [switch]$GangTest,
@@ -85,6 +86,7 @@ if ($KeysXp) {
     if ($AutoSeats -ne 4 -or $KeysDamage -or $KeysSmoke) { throw 'KeysXp needs four seats and its own menu route.' }
     $KeysTest = [switch]$true
 }
+if ($RetaliationTest) { $KeysDamage = [switch]$true }
 if ($KeysDamage) {
     if ($AutoSeats -ne 4 -or $DocksSlot -notin 2,3) { throw 'KeysDamage requires four seats with slot 3 at the docks.' }
     $DocksSlot = 3
@@ -360,6 +362,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
+    $start.Environment['CRACKDOWN_MP16_RETALIATION'] = [string][int]$RetaliationTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
     $start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadCombat) { '5' } elseif ($RoadTie) { '4' } elseif ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
