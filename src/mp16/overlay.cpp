@@ -433,6 +433,8 @@ struct Session {
             } else if (kind == jip::proof && !admission && history->cursor.mask == engine->mask() &&
                        engine->tick()+45 < AdmissionLimit() && !shutdown.active) {
               if (auto a = history->Verify(from, std::move(d.data))) {
+                if (launch_roster.initial == full && ResumeAgent(lobby.settings, lobby.Orbs(), *a))
+                  CRACKDOWN_ONLINE_EVENT("[MP16]", "reconnect restored profile seat={} frame={}", from, engine->tick());
                 a->tick = engine->tick()+45;
                 Schedule(*a);
                 if (admission && launch_roster.initial != full) history->RecordJoin(*a);

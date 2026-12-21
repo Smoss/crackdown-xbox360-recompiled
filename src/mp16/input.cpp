@@ -573,6 +573,27 @@ void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs, in
   });
 }
 
+static jip::DepartedAgent departed_agent;
+
+static void TraceReconnection(uint8_t* base, uint32_t controller, int seat, bool departing) {
+  if (!Mp16ReconnectTest() || !Mp16OrbTest()) return;
+  const auto skills = SkillsOf(controller);
+  if (!skills) return;
+  const auto profile = AgentSkills::Read(base + skills);
+  std::lock_guard guard(pickup_mutex);
+  const auto& orbs = pickups.profiles[seat-1];
+  std::string state;
+  for (auto b : profile.data) state += std::format("{:02X}", b);
+  for (auto b : orbs.bits) state += std::format("{:02X}", b);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "reconnect agent seat={} departing={} frame={} state={}",
+      seat, departing, AppliedTicks(), state);
+}
+
+bool ResumeAgent(const Start& launch, const OrbProfiles& original, jip::Admission& admission) {
+  std::lock_guard lock(mutex);
+  return epoch == launch.epoch && departed_agent.Resume(launch, original, admission);
+}
+
 static std::optional<jip::Admission> staged_join;
 static bool joining_owner = false;
 void StageAdmission(const jip::Admission& admission, bool owner) {
@@ -615,6 +636,7 @@ void SetInputSession(uint32_t next, int seat) {
     planned.reset();
   }
   if (epoch == next) return;
+  departed_agent = {};
   boss_notices.Reset();
   if (!next && applied) retired_campaign = true;
   fixed_step = false;
@@ -1678,6 +1700,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               profile = launch_skills[request - 1];
             }
             ApplySkills(ctx, base, controller, request, profile);
+            TraceReconnection(base, controller, request, false);
             if (request != seat) physical_mask.fetch_or(Bit(request));
             preview_status = 1;
             CRACKDOWN_ONLINE_EVENT("[MP16]", "slot={} camera={:08X} private events={}", request,
@@ -2078,6 +2101,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (s > 1 && s != current_slot && controller != local_controller && r.storage &&
           registry.Slot(controller) == s && mem.Load32(controller + Layout().controller_member) == r.member() &&
           mem.Load32(r.member() + Layout().member_controller) == controller) {
+        TraceReconnection(base, controller, s, true);
+        // Save before the guest destroys the character. Only the host
+        // issues grants, after the directory has verified the identity.
+        if (current_slot == 1 && !catching_up) {
+          const auto skills = SkillsOf(controller);
+          std::lock_guard lock(mutex);
+          if (skills && epoch == wanted && checkpoint_start && checkpoint_start->late_join) {
+            std::lock_guard guard(pickup_mutex);
+            if (pickups.session == wanted)
+              departed_agent = {wanted, s, AgentSkills::Read(base + skills), pickups.profiles[s-1]};
+          }
+        }
         invoke(calls.remove_entity, controller);
       }
       CRACKDOWN_ONLINE_EVENT("[MP16]", "departure slot={} frame={} detached={} tracking={} bound={}",

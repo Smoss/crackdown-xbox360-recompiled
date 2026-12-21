@@ -88,6 +88,28 @@ struct Admission {
   }
 };
 
+// One reconnect per full room. A newer local save takes precedence if
+// either half of its XP / pickup state differs from the launch profile.
+// Preset and weapon unlocks always come from the returning player.
+struct DepartedAgent {
+  uint32_t epoch = 0;
+  int slot = 0;
+  AgentSkills skills;
+  OrbProfile orbs;
+
+  bool Resume(const Start& launch, const OrbProfiles& original, Admission& a) const {
+    if (!epoch || epoch != launch.epoch || !launch.late_join || launch.keys ||
+        slot <= 1 || !(launch.mask & Bit(slot)) || slot != a.slot || !skills.Valid()) return false;
+    const auto i = slot - 1;
+    if (a.skills != launch.skills[i] || a.orbs != original[i]) return false;
+    for (size_t j = 0; j < orbs.bits.size(); ++j)
+      if (original[i].bits[j] & ~orbs.bits[j]) return false;
+    a.skills = skills;
+    a.orbs = orbs;
+    return true;
+  }
+};
+
 inline Bytes Proof(uint32_t epoch, Admission a, WorldCheck check, uint64_t hash) {
   a.tick = check.frame;
   auto b = a.Encode(epoch);

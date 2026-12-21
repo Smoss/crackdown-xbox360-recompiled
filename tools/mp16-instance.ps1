@@ -222,7 +222,8 @@ if ($BubbleTest -and ($AutoSeats -ne 6 -or $JoinTest -or $RecordTicks -or $Repla
     throw 'BubbleTest requires the six-seat street smoke route without another test.'
 }
 if ($JoinTest -and (-not $AutoRoom -or -not $StreetLevel -or $Worker -or
-        $BossTest -or $SupplyTest -or $GangTest -or $OrbTest -or $HiddenOrbTest -or $EndRoomTest -or
+        $BossTest -or $SupplyTest -or $GangTest -or $EndRoomTest -or
+        (($OrbTest -or $HiddenOrbTest) -and !$ReconnectTest) -or
         $LeaveTest -or $DriverTest -or $TunnelTest -or ($RecordTicks -and -not $CheckpointJoinTest) -or $ReplayRun)) {
     throw 'JoinTest requires the loopback AutoRoom street route without another test.'
 }

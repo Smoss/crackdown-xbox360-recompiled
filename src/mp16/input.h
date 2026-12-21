@@ -41,6 +41,7 @@ inline SupplyPoints AvailableSupplies() {
   return {flags & ((uint64_t{1} << 40) - 1), uint8_t(flags >> 40)};
 }
 namespace jip { struct Admission; }
+bool ResumeAgent(const Start& launch, const OrbProfiles& original, jip::Admission& admission);
 void StageAdmission(const jip::Admission& admission, bool owner);
 inline std::atomic<bool> catching_up{false};
 void SetInputSession(uint32_t epoch, int seat = 0);

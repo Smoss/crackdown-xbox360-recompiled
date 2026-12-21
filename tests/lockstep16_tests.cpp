@@ -1388,6 +1388,38 @@ void TestReconnect() {
   CHECK(!roster.Allows(4, 11, 17, "original"));
   CHECK(!roster.Allows(4, 13, 2, ""));
   CHECK(jip::LaunchRoster::Full(16) == 65535);
+  for (int seat = 2; seat <= kSeats; ++seat) {
+    Start launch{733, 912, 65535};
+    launch.late_join = true;
+    launch.skills[seat-1] = TestSkills(seat);
+    OrbProfiles original{};
+    original[seat-1].Collect(799);
+    jip::DepartedAgent saved{733, seat, TestSkills(seat+1), original[seat-1]};
+    saved.orbs.Collect(42);
+    jip::Admission disk{1000, seat, 4, TestSkills(seat), {1,2,3}, original[seat-1]};
+    auto grant = disk;
+    CHECK(saved.Resume(launch, original, grant));
+    CHECK(grant.skills == saved.skills && grant.orbs == saved.orbs);
+    CHECK(grant.weapons == disk.weapons && grant.preset == disk.preset && grant.tick == disk.tick);
+    CHECK(jip::Admission::Decode(733, grant.Encode(733)) == grant);
+    auto changed = disk;
+    changed.skills = TestSkills(seat+2);
+    CHECK(!saved.Resume(launch, original, changed) && changed.orbs == disk.orbs);
+    changed = disk;
+    changed.orbs.Collect(43);
+    CHECK(!saved.Resume(launch, original, changed) && changed.skills == disk.skills);
+    changed = disk;
+    changed.slot = seat == 2 ? 3 : 2;
+    CHECK(!saved.Resume(launch, original, changed));
+    launch.keys = true;
+    CHECK(!saved.Resume(launch, original, disk));
+    launch.keys = false;
+    saved.epoch++;
+    CHECK(!saved.Resume(launch, original, disk));
+    saved.epoch--;
+    saved.orbs = {};
+    CHECK(!saved.Resume(launch, original, disk));
+  }
   roster.initial = 7;
   CHECK(roster.Allows(4, 7, 4, "newcomer"));
   CHECK(!roster.Allows(4, 3, 3, "original"));

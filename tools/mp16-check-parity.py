@@ -1287,14 +1287,49 @@ def check_boss(paths, runs, reload, pair=False, end=510):
     print("All four peers matched the boss state. Only the host saved the world progression.")
 
 
-def check_orbs(paths, runs, reload, hidden):
+def check_orb_reconnect(path, log, slot, returning, index, skills):
+    # Catch-up creates the original character and removes it before
+    # spawning the local owner. Compare the whole live profile both times.
+    events = [(flag == "true", int(t), bytes.fromhex(data)) for flag, t, data in re.findall(
+        rf"reconnect agent seat={returning} departing=(true|false) frame=(\d+) state=([A-F0-9]+)", log)]
+    initial = bytearray(1) + bytearray.fromhex("01010000000000000000") * 5 + bytearray(100)
+    resumed = skills + bytearray(100)
+    resumed[51 + index // 8] = 1 << (index % 8)
+    drops = re.findall(rf"departure slot={returning} frame=(\d+) detached=true", log)
+    joins = re.findall(rf"join boundary local={slot} tick=(\d+) mask=15 ", log)
+    if (not drops or len(joins) != 1 or
+            events[:3] != [(False, 13 + returning, initial), (True, int(drops[0]), resumed),
+                           (False, int(joins[0]), resumed)]):
+        raise ValueError(f"{path}: skill or orb state changed across the reconnect")
+    # On fresh TU6 profiles an agility orb has no autosave. A hidden
+    # orb writes one before departure and the host must respect it.
+    if slot == 1:
+        restores = re.findall(r"reconnect restored profile seat=(\d+) frame=(\d+)", log)
+        if restores != ([] if index == 793 else [(str(returning), str(int(joins[0])-45))]):
+            raise ValueError(f"{path}: unexpected host profile recovery")
+    if slot == returning:
+        loads = re.findall(r"campaign load local=(\d+) world=0 combined=\d+ staged=(\w+)", log)
+        if len(loads) != 1:
+            raise ValueError(f"{path}: expected one local campaign load")
+        size, staged = loads[0]
+        if (index == 793 and (int(size) <= 20 or staged != "true")) or (index != 793 and loads[0] != ("20", "false")):
+            raise ValueError(f"{path}: unexpected reconnect save source")
+
+
+def check_orbs(paths, runs, reload, hidden, returning=None):
     index, kind = (793, 4) if hidden else (496, 1)
+    if returning and (returning not in (3, 4) or reload):
+        raise ValueError("orb reconnect requires a fresh collector in seat 3 or 4")
+    initial = bytearray(1) + bytearray.fromhex("01010000000000000000") * 5
+    earned = initial.copy()
+    for offset in ((3, 17, 27, 37, 47) if hidden else (3,)):
+        struct.pack_into(">f", earned, offset, 10.0 if hidden else 20.0)
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
         approaches = re.findall(r"orb approach slot=(\d+) frame=(\d+) object=([0-9A-Fa-f]+)", log)
         if ([(s, f) for s, f, _ in approaches] != [("3", "180"), ("4", "270"), ("3", "360")]
                 or len({obj for _, _, obj in approaches}) != 1
-                or f"orb catalog bound=true slot={slot}" not in log):
+                or f"orb catalog bound=true slot={1 if slot == returning else slot}" not in log):
             raise ValueError(f"{path}: missing orb catalog or inconsistent pickup route")
         collected = re.findall(r"orb collected slot=(\d+) index=(\d+) type=(\d+) first=(\w+) frame=(\d+)", log)
         expected = [] if reload else [(s, str(index), str(kind), "true", f) for s, f in (("3", "182"), ("4", "272"))]
@@ -1308,13 +1343,9 @@ def check_orbs(paths, runs, reload, hidden):
             words[index] = 0
         if [d for _, d in campaign_records(path, data, 12, save_version(log))] != [struct.pack(">800I", *words)]:
             raise ValueError(f"{path}: incorrect personal orb availability")
-        skills = bytearray(1) + bytearray.fromhex("01010000000000000000") * 5
-        if slot in (3, 4):
-            if hidden:
-                for offset in (3, 17, 27, 37, 47):
-                    struct.pack_into(">f", skills, offset, 10.0)
-            else:
-                struct.pack_into(">f", skills, 3, 20.0)
+        if returning:
+            check_orb_reconnect(path, log, slot, returning, index, earned)
+        skills = earned if slot in (3, 4) else initial
         if [d for _, d in campaign_records(path, data, 3, save_version(log))] != [skills]:
             raise ValueError(f"{path}: incorrect personal orb XP")
     print("All four peers matched the orb route, personal availability and XP.")
@@ -2848,7 +2879,7 @@ def main():
     if args.orbs or args.orb_reload or args.hidden:
         if slots != {1, 2, 3, 4} or args.orbs == args.orb_reload:
             parser.error("choose one orb test with four seats")
-        check_orbs(args.logs, runs, args.orb_reload, args.hidden)
+        check_orbs(args.logs, runs, args.orb_reload, args.hidden, returning)
     if args.weapons:
         if slots != {1, 2, 3, 4} or not args.room_save:
             parser.error("--weapons requires four agents and --room-save")
