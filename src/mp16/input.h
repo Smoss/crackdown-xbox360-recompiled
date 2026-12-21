@@ -14,6 +14,9 @@ namespace crackdown::mp16 {
 // lobby continue running while the gameplay simulation waits for peers.
 inline std::atomic<bool> launching{false};
 inline std::atomic<bool> keys_active{false};
+// Stop the diagnostic's travel and firing after the first earned alert.
+inline std::atomic<unsigned> patrol_alert{0};
+inline constexpr unsigned kRapidPatrolEnd = 42000;
 inline std::atomic<uint32_t> campaign_controller{0};
 inline std::atomic<unsigned> hud_frames{0};
 void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs = nullptr, int room_slots = 0,

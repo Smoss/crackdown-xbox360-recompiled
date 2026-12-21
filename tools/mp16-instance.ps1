@@ -35,6 +35,7 @@ param(
     [switch]$KeysDamage,
     [switch]$RetaliationTest,
     [switch]$PatrolTest,
+    [switch]$RapidPatrolTest,
     [switch]$AlertTest,
     [switch]$BystanderTest,
     [switch]$KeysXp,
@@ -99,6 +100,7 @@ if ($KeysXp) {
     $KeysTest = [switch]$true
 }
 if ($BystanderTest) { $AlertTest = [switch]$true }
+if ($RapidPatrolTest) { $PatrolTest = [switch]$true }
 if ($PatrolTest) {
     if ($Base -or $AlertTest -or $GangTest) { throw 'PatrolTest needs TU6 without staged gang events.' }
     $RetaliationTest = [switch]$true
@@ -406,7 +408,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
     $start.Environment['CRACKDOWN_MP16_BYSTANDER'] = [string][int]$BystanderTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_ALERT'] = [string][int]$AlertTest.IsPresent
-    $start.Environment['CRACKDOWN_MP16_PATROL'] = [string][int]$PatrolTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_PATROL'] = if ($RapidPatrolTest) { '2' } else { [string][int]$PatrolTest.IsPresent }
     $start.Environment['CRACKDOWN_MP16_RETALIATION'] = [string][int]$RetaliationTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent

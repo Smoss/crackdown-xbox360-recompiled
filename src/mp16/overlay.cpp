@@ -665,6 +665,8 @@ struct Session {
         MenuPad::ApplyKeys(pad, menu_pad.Buttons());
         if (Mp16KeysXp())
           MenuPad::ApplyKeys(pad, MenuPad::KeysXpButtons(engine->tick(), slot));
+        if (Mp16RapidPatrolTest() && Mp16PatrolTest())
+          MenuPad::ApplyKeys(pad, MenuPad::PatrolButtons(engine->tick(), slot));
         if (Mp16KeysSmoke())
           MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats(), Mp16KeysDamage() && !Mp16RetaliationTest()));
       }
@@ -707,8 +709,10 @@ struct Session {
         if (retail_alert && slot == 3 && f->tick == 540)
           menu_pad.Move(MenuPad::Brake, 2300);
         // In the staged alert test, leave the arriving crew unprovoked.
-        const bool patrol_fire = Mp16PatrolTest() && f->tick < 6000 &&
-                                 (f->tick % 780 >= 600 || f->tick % 780 < 120);
+        const bool patrol_fire = Mp16RapidPatrolTest()
+            ? !patrol_alert && f->tick < kRapidPatrolEnd &&
+              (f->tick < 780 || (f->tick >= 1080 && (f->tick - 1080) % 420 < 120))
+            : f->tick < 6000 && (f->tick % 780 >= 600 || f->tick % 780 < 120);
         if (Mp16RetaliationTest() && slot == 3 && f->tick >= 600 && f->tick % 60 == 0 &&
             (Mp16PatrolTest() ? patrol_fire : f->tick < 2100 && (!Mp16AlertTest() || f->tick == 600))) {
           menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, retail_alert ? 2750 : 1300);

@@ -30,6 +30,15 @@ class MenuPad {
     constexpr uint16_t actions[] = {32, 2, 32768, 32};
     return actions[(tick - 240) / 15];
   }
+  // Seat three revisits Keys after the other player's smoke sequence.
+  // Raise Firearms four times and enable Infinite Ammo for long patrols.
+  static uint16_t PatrolButtons(unsigned tick, int slot) {
+    if (slot != 3 || tick < 2070 || tick >= 2310 || tick % 15 >= 4) return 0;
+    const unsigned step = (tick - 2070) / 15;
+    if (step == 0 || step == 15) return 32;
+    if ((step >= 7 && step <= 10) || step == 14) return 32768;
+    return 2;
+  }
   static uint16_t KeysSmokeButtons(unsigned tick, int slot, int seats, bool damage = false) {
     // Repeat the same menu action under fire to turn God Mode back off.
     if (damage && slot == 3 && tick >= 1200) tick -= 1080;

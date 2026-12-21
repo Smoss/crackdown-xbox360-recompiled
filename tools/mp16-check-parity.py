@@ -1799,11 +1799,7 @@ def campaign_respawn(log, path, clear, end):
     return revived, health
 
 
-def alert_crew(log, path, activation, end, spawns, sustained, bystander, roadside, until):
-    """Resolve process-local object references before comparing the four runs."""
-    z = -221 if roadside == 690 else -215
-    if f"guard approach slot=3 frame={roadside} xyz=2732,16,{z}" not in log:
-        raise ValueError(f"{path}: missing roadside move")
+def alert_members(log, path, activation, end, spawns):
     cars = [(int(t), car) for t, car in re.findall(
         r"district spawn frame=(\d+) gang=5 bank=1 owner=3 car=([0-9A-F]{8})", log)
         if activation < int(t) <= end]
@@ -1825,6 +1821,15 @@ def alert_crew(log, path, activation, end, spawns, sustained, bystander, roadsid
     seats = set(members.values())
     if len(seats) != len(members) or any((i, 0) not in seats for i in range(len(cars))):
         raise ValueError(f"{path}: missing driver or duplicate vehicle seat")
+    return members
+
+
+def alert_crew(log, path, activation, end, spawns, sustained, bystander, roadside, until):
+    """Resolve process-local object references before comparing the four runs."""
+    z = -221 if roadside == 690 else -215
+    if f"guard approach slot=3 frame={roadside} xyz=2732,16,{z}" not in log:
+        raise ValueError(f"{path}: missing roadside move")
+    members = alert_members(log, path, activation, end, spawns)
     hits = []
     shooters = set()
     for t, npc, body, serial, target, kind, amount, focus in re.findall(
@@ -1856,15 +1861,55 @@ def alert_crew(log, path, activation, end, spawns, sustained, bystander, roadsid
     elif not (any(index == 0 and spawns[car][0] < 900 for car, index in shooters)
               and any(index > 0 and spawns[car][0] > 900 for car, index in shooters)):
         raise ValueError(f"{path}: missing attacks from a prior driver and a newly arriving passenger")
-    return sorted(seats), hits
+    return sorted(members.values()), hits
 
 
-def check_patrol(log, path, end, ratings):
+def earned_dispatch(log, path, end, ratings, activation):
+    if not activation or activation + 300 > end:
+        raise ValueError(f"{path}: need ten seconds after an earned alert")
+    gains = [r for r in ratings if r[0] <= activation]
+    if (len(gains) < 30 or gains[-1][4] != 30 or activation - gains[-1][0] not in (0, 1) or
+            any(after > before + 1.00001 for _, _, _, before, after, _ in gains) or
+            any(b[3] > a[4] or b[0] < a[0] for a, b in zip(gains, gains[1:]))):
+        raise ValueError(f"{path}: alert not explained by combat gains from zero")
+    # Active decay is one point every 240 passes after a 30-second
+    # delay. Both passes run even on a single 33 ms simulation tick.
+    clear = gains[-1][0] + 30000 // 33 + 30 * 240 // 2 + 1
+    changes = [(int(t), int(bank), int(owner), flag) for t, bank, owner, flag in re.findall(
+        r"gang change frame=(\d+) gang=5 bank=(\d+) owner=(\d+) active=(true|false)", log)
+        if int(t) <= end]
+    expected = [(activation, 1, 3, 'true')]
+    if end >= clear:
+        expected.append((clear, 1, 0, 'false'))
+    if changes != expected:
+        raise ValueError(f"{path}: unexpected earned alert transitions {changes}")
+    until = min(end, clear - 1)
+    districts = [tuple(map(int, row)) for row in re.findall(
+        r"gang district frame=(\d+) gang=5 home=(\d+) remote=(\d+) tracker=(\d+)", log)
+        if activation <= int(row[0]) <= until]
+    if districts != [(t, 0, 3, 3) for t in range((activation + 29) // 30 * 30, until + 1, 30)]:
+        raise ValueError(f"{path}: missing owner or wrong tracker after earned alert")
+    spawns = [tuple(map(int, row)) for row in re.findall(
+        r"district spawn frame=(\d+) gang=5 bank=(\d+) owner=(\d+)", log)
+        if activation < int(row[0]) <= until]
+    if not spawns or any((bank, owner) != (1, 3) for _, bank, owner in spawns):
+        raise ValueError(f"{path}: missing or misdirected earned dispatch")
+    members = alert_members(log, path, activation, until, spawns)
+    return activation, districts, spawns, sorted(members.values()), changes
+
+
+def check_patrol(log, path, end, ratings, rapid=False, activation=0):
     moves = [(name, int(slot), int(t), xyz) for name, slot, t, xyz in re.findall(
         r"(guard approach|guard withdrawal|stream move) slot=(\d+) frame=(\d+) xyz=(\S+)", log) if int(t) <= end]
-    expected = sorted((t, name) for start, name in
-                      [(300, 'stream move'), (480, 'guard approach'), (900, 'guard withdrawal')]
-                      for t in range(start, min(end + 1, 6000), 780))
+    if rapid:
+        expected = [(300, 'stream move'), (480, 'guard approach')]
+        expected.extend((t, name) for t in range(780, min(end + 1, activation or 42000), 60)
+                        for offset, name in [(0, 'guard withdrawal'), (120, 'stream move'), (240, 'guard approach')]
+                        if (t - 780) % 420 == offset)
+    else:
+        expected = sorted((t, name) for start, name in
+                          [(300, 'stream move'), (480, 'guard approach'), (900, 'guard withdrawal')]
+                          for t in range(start, min(end + 1, 6000), 780))
     if ([(t, name) for name, _, t, _ in moves] != expected or
             any(slot != 3 or (name == 'guard approach' and xyz != '2732,20,-187')
                 for name, slot, _, xyz in moves)):
@@ -1887,27 +1932,36 @@ def check_patrol(log, path, end, ratings):
     # values across peers separately from this float estimate.
     for t, r, ms, delay, decay, active, _ in samples:
         last = next((row for row in reversed(ratings) if row[0] < t), None)
-        if not last or active == "true":
+        if not last:
             continue
         age = t - last[0]
         passes = max(0, 2 * (age - delay * 1000 // 33) - 1)
-        if (delay != 30 or decay != 15 or ms != age * 33 or
-                abs(r - max(0, last[4] - passes / (30 * decay))) > .001):
+        # After a full alert the inactive rate resumes only at zero.
+        rate = 8 if last[4] == 30 else 15
+        expected = max(0, last[4] - passes / (30 * rate))
+        # Rounding the 7,200 single-precision subtractions at full
+        # alert introduces up to 0.003 points of accumulated error.
+        tolerance = .004 if rate == 8 else .001
+        if (delay != 30 or decay != (8 if active == 'true' else 15) or ms != age * 33 or
+                (active == 'true') != (rate == 8 and passes <= 30 * 240) or abs(r - expected) > tolerance):
             raise ValueError(f"{path}: gang threat timer or decay differs at {t}")
     # Require a full cooldown followed by another combat gain on a
     # different visit. Two hits on the original landing are insufficient.
-    if not any(r == 0 and ratings[0][0] < t < ratings[-1][0] and
-               any(frame > t and before == 0 for frame, _, _, before, _, _ in ratings)
-               for t, r, *_ in samples):
+    if not rapid and not any(
+            r == 0 and ratings[0][0] < t < ratings[-1][0] and
+            any(frame > t and before == 0 for frame, _, _, before, _, _ in ratings)
+            for t, r, *_ in samples):
         raise ValueError(f"{path}: no renewed combat threat after the first cooldown")
     health = [(int(t), float(h), god) for t, h, god in re.findall(
         r"Keys health tick=(\d+) local=\d+ seat=3 hp=(\S+) god=(\w+)", log) if 480 <= int(t) <= end]
-    if health != [(t, 100, 'true') for t in range(480, end + 1, 30)]:
+    # The first scripted Firearms promotion raises the health ceiling.
+    upgrade = 2190 if rapid else end + 1
+    if health != [(t, 100 if t < upgrade else 125, 'true') for t in range(480, end + 1, 30)]:
         raise ValueError(f"{path}: incomplete patrol health or God Mode interrupted")
     return moves, samples
 
 
-def check_retaliation(paths, runs, end, staged=False, sustained=False, bystander=False, retail=False, patrol=False):
+def check_retaliation(paths, runs, end, staged=False, sustained=False, bystander=False, retail=False, patrol=False, rapid=False, earned=False):
     """Check ordinary combat credit independently of the scripted gang probes."""
     reference = None
     for path, (slot, _, _, _) in zip(paths, runs):
@@ -1921,8 +1975,15 @@ def check_retaliation(paths, runs, end, staged=False, sustained=False, bystander
             raise ValueError(f"{path}: expected a dormant alert one point below the threshold")
         fire = [(int(s), int(t)) for s, t in re.findall(r"retaliation fire slot=(\d+) frame=(\d+)", log)]
         bursts = [600] if staged and not sustained else range(600, 2100, 60)
+        activation = 0
+        if rapid:
+            activation = next((int(t) for t in re.findall(
+                r"gang change frame=(\d+) gang=5 bank=1 owner=3 active=true", log) if int(t) <= end), 0)
         if patrol:
             bursts = [t for t in range(600, min(end + 1, 6000), 60) if (t - 600) % 780 < 300]
+            if rapid:
+                bursts = [600, 660, 720] + [t for t in range(1080, min(end + 1, activation or 42000), 60)
+                                             if (t - 1080) % 420 < 120]
             fire = [(s, t) for s, t in fire if t <= end]
         if fire != ([(3, t) for t in bursts] if slot == 3 else []):
             raise ValueError(f"{path}: wrong firing seat or incomplete bursts")
@@ -1974,11 +2035,18 @@ def check_retaliation(paths, runs, end, staged=False, sustained=False, bystander
                 if retail:
                     crew += (until, campaign_respawn(log, path, until, end))
         observation = (ratings, changes, districts, spawns, crew) if staged else (ratings,)
+        if earned:
+            dispatch = earned_dispatch(log, path, end, ratings, activation)
+            observation += (dispatch,)
         if patrol:
-            observation += (check_patrol(log, path, end, ratings),)
+            observation += (check_patrol(log, path, end, ratings, rapid, activation),)
         if reference is not None and observation != reference:
             raise ValueError(f"{path}: gang threat or district event history differs")
         reference = observation
+    if earned:
+        print(f"Earned gang 5 alert at {dispatch[0]} with {len(dispatch[2])} vehicles and {len(dispatch[3])} occupants.")
+        if len(dispatch[4]) == 2:
+            print(f"Alert cleared on all peers at {dispatch[4][1][0]}.")
     if patrol:
         moves, samples = observation[-1]
         check_npc_hits(paths, 3, end + 1)
@@ -2020,12 +2088,14 @@ def keys_damage(log, path, slot, end):
     return health, hits, respawns[0]
 
 
-def check_keys(paths, runs, end, damage=False):
+def check_keys(paths, runs, end, damage=False, rapid=False):
     """Check the TU6 KeysSmoke selections, stat effects, car and movement."""
     seats = len(paths)
     mask = (1 << seats) - 1
     expected = [(3, 0), (seats, 1), (seats, 13), (seats, 20)]
     reference = None
+    if rapid:
+        expected.extend([(3, 6)] * 4 + [(3, 9)])
     if damage:
         expected.append((3, 0))
     car = None
@@ -2034,7 +2104,7 @@ def check_keys(paths, runs, end, damage=False):
         if "Keys load ready=1 bytes=10453 version=4" not in log:
             raise ValueError(f"{path}: missing stock Keys save")
         actions = [(int(s), int(i)) for s, i in re.findall(r"Keys activate slot=(\d+) index=(\d+)", log)]
-        if actions[:len(expected)] != expected:
+        if (actions if rapid else actions[:len(expected)]) != expected:
             raise ValueError(f"{path}: unexpected Keys actions {actions}")
         samples = {int(t): tuple(map(int, state)) for t, local, *state in re.findall(
             r"Keys tick=(\d+) local=(\d+) valid=(\d+) open=(\d+) god=(\d+) fast=(\d+) menu_god=(\d+) menu_fast=(\d+)",
@@ -2046,6 +2116,8 @@ def check_keys(paths, runs, end, damage=False):
             last = 1 << (seats - 1) if active else 0
             god = 4 if active and (not damage or tick <= 1200) else 0
             opened = 4 if damage and tick == 1230 else last if tick <= 480 else 0
+            if rapid and 2100 <= tick <= 2280:
+                opened = 4
             state = (mask, opened, god, int(active), god, last)
             if samples.get(tick) != state:
                 raise ValueError(f"{path}: Keys frame {tick} expected {state}, saw {samples.get(tick)}")
@@ -2423,6 +2495,8 @@ def main():
     parser.add_argument("--sustained-fire", action="store_true", help="check the earlier 25-burst roadside alert recording")
     parser.add_argument("--retail-alert", action="store_true", help="use retail campaign for --alert --bystander")
     parser.add_argument("--alert", action="store_true", help="verify the staged TU6 alert threshold crossing")
+    parser.add_argument("--earned-alert", action="store_true", help="require combat to earn a gang 5 vehicle dispatch")
+    parser.add_argument("--rapid-patrol", action="store_true", help="check repeated 14-second combat visits")
     parser.add_argument("--patrol", action="store_true", help="compare unstaged gang threat on the landing and road")
     parser.add_argument("--retaliation", action="store_true", help="verify combat threat on the TU6 docks route")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
@@ -2846,8 +2920,16 @@ def main():
         parser.error("--bystander requires --alert without --sustained-fire")
     if args.sustained_fire and not args.alert:
         parser.error("--sustained-fire requires --alert")
+    if args.earned_alert:
+        args.rapid_patrol = True
+    if args.rapid_patrol:
+        if end < 2400:
+            parser.error("the rapid patrol requires at least 80 seconds to verify the Keys sequence")
+        if args.patrol:
+            parser.error("select one patrol route")
+        args.patrol = True
     if args.patrol:
-        if end < 4200:
+        if not args.rapid_patrol and end < 4200:
             parser.error("--patrol requires at least 140 seconds to check renewed threat after cooldown")
         args.retaliation = True
     if args.retaliation and args.alert:
@@ -2855,11 +2937,12 @@ def main():
     if args.retaliation or args.alert:
         if slots != {1, 2, 3, 4} or end < 2100 or args.keys_damage or args.keys_xp:
             parser.error("Combat validation requires a four-seat run of at least 70 seconds without damage or XP tests")
-        check_retaliation(args.logs, runs, end, args.alert, args.sustained_fire, args.bystander, args.retail_alert, args.patrol)
+        check_retaliation(args.logs, runs, end, args.alert, args.sustained_fire, args.bystander,
+                          args.retail_alert, args.patrol, args.rapid_patrol, args.earned_alert)
     if args.keys_smoke or args.keys_damage or args.retaliation or (args.alert and not args.retail_alert):
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")
-        check_keys(args.logs, runs, end, args.keys_damage)
+        check_keys(args.logs, runs, end, args.keys_damage, args.rapid_patrol)
     if args.road_combat and (not args.road_tie or args.road_exit or end < 3300):
         parser.error("--road-combat requires --road-tie, no --road-exit and at least 110 seconds")
     if args.road_exit and (not args.road_tie or end < 2010):

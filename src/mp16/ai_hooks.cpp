@@ -233,6 +233,8 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
         call.r4.u64 = bank;
         call.r5.u64 = active;
         transition(call, base);
+        if (active && owner == 3 && Mp16PatrolTest() && Mp16RapidPatrolTest() && !patrol_alert)
+          patrol_alert = AppliedTicks();
         if (Mp16StreamingTest())
           CRACKDOWN_ONLINE_EVENT("[MP16]", "gang change frame={} gang={} bank={} owner={} active={}",
               AppliedTicks(), guest::Load32(base, gang + Layout().gang_id), bank, owner, active);
@@ -294,7 +296,7 @@ void Mp16SquadCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
 }
 
 void Mp16TrafficOccupant(PPCContext& ctx, uint8_t* base, GuestFunction original) {
-  if (!mp16::fixed_step || !Mp16AlertTest()) return original(ctx, base);
+  if (!mp16::fixed_step || (!Mp16AlertTest() && !mp16::patrol_alert)) return original(ctx, base);
   const auto car = ctx.r3.u32;
   const auto index = ctx.r8.u8;
   const auto ordinary = ctx.r9.u8;
@@ -504,6 +506,7 @@ void PublishRegions(uint8_t* base, const CombatRoster& roster) {
     std::lock_guard lock(hooks::gang_mutex);
     hooks::gang_table = {};
     hooks::gang_session = 0;
+    patrol_alert = 0;
   }
   AgentDistances snapshot;
   if (base && roster.leaders && roster.HasExternalTracker())

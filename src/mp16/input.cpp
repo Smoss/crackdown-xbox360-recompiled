@@ -2156,12 +2156,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const unsigned roadside_tick = keys_damage ? 900 : 690;
     const bool patrol = Mp16PatrolTest();
     const bool roadside = f.tick == roadside_tick && Mp16AlertTest();
-    // Leave the district between firefights. Give streaming six seconds
-    // at home, then another six on the roof before approaching the guards.
-    const auto patrol_tick = f.tick % 780;
-    const bool retreat = patrol && f.tick >= 900 && patrol_tick == 120;
-    const bool roof = patrol && patrol_tick == 300;
-    const bool approach = roadside || retreat || roof || (patrol && patrol_tick == 480) ||
+    // Keep the first encounter identical. On the shorter route the
+    // district unloads for four seconds and the roof loads for four.
+    const bool rapid = patrol && Mp16RapidPatrolTest();
+    const auto patrol_tick = rapid ? f.tick % 420 : f.tick % 780;
+    const bool retreat = patrol && (rapid ? f.tick >= 780 && patrol_tick == 360
+                                          : f.tick >= 900 && patrol_tick == 120);
+    const bool roof = patrol && (rapid ? f.tick == 300 || (f.tick >= 900 && patrol_tick == 60)
+                                       : patrol_tick == 300);
+    const bool landing = patrol && (rapid ? f.tick >= 1020 && patrol_tick == 180 : patrol_tick == 480);
+    const bool approach = roadside || retreat || roof || landing ||
                           (f.tick == 480 && (Mp16EncounterTest() || keys_damage));
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
@@ -2274,7 +2278,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool docks_join = f.tick == 1050 && f.mask == 7 && Mp16DocksJoinTest();
     const bool stream_move = !settling && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) &&
-        !supply_test && !Mp16OrbTest() && f.tick >= interval && (f.tick <= regroup || (patrol && approach && f.tick < 6000)) && move_agent;
+        !supply_test && !Mp16OrbTest() && f.tick >= interval && move_agent &&
+        (f.tick <= regroup || (patrol && approach && !patrol_alert && f.tick < (rapid ? kRapidPatrolEnd : 6000u)));
     // Replay the same door approach on the late machine before the
     // ordinary vehicle-entry actions in the recorded input stream.
     const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 &&

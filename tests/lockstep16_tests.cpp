@@ -153,6 +153,19 @@ void TestKeys() {
     if (tick < 240 || tick >= 300 || tick % 15 >= 4) CHECK(!button);
     else CHECK(button == (tick < 255 || tick >= 285 ? 32 : tick < 270 ? 2 : 32768));
   }
+  unsigned row = 0;
+  std::vector<unsigned> selections;
+  for (unsigned tick = 0; tick < 2400; ++tick) {
+    const auto action = MenuPad::PatrolButtons(tick, 3);
+    CHECK(!MenuPad::PatrolButtons(tick, 1) && !MenuPad::PatrolButtons(tick, 4));
+    if (tick < 2070 || tick >= 2310 || tick % 15 >= 4) CHECK(!action);
+    else if (tick % 15 == 0) {
+      if (action == 2) ++row;
+      else if (action == 32768) selections.push_back(row);
+      else CHECK(action == 32 && (tick == 2070 || tick == 2295));
+    }
+  }
+  CHECK(selections == std::vector<unsigned>({6, 6, 6, 6, 9}));
   for (unsigned tick = 1200; tick <= 1260; ++tick) {
     CHECK(!MenuPad::KeysSmokeButtons(tick, 3, 4));
     CHECK(MenuPad::KeysSmokeButtons(tick, 3, 4, true) == MenuPad::KeysSmokeButtons(tick-1080, 3, 4));
