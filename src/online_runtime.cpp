@@ -305,6 +305,11 @@ bool Mp16RetaliationTest() {
   return enabled && Mp16KeysDamage();
 }
 
+bool Mp16AlertTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_ALERT") == "1";
+  return enabled && Mp16RetaliationTest();
+}
+
 bool Mp16RoadTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "2";
   return enabled && Mp16DriverTest() && Mp16AutoRoom();

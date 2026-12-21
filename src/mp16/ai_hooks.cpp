@@ -50,8 +50,11 @@ bool SyncGangs(uint8_t* base, const CombatRoster& roster) {
 void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster) {
   const auto tick = AppliedTicks();
   const auto report = SelectedGuest().calls->gang_event;
-  if (!report || gang_table.count < 7 || tick < 1830 || tick > 2100 || tick % 30) return;
+  const bool staged = Mp16AlertTest();
+  if (!report || gang_table.count < 7 ||
+      (staged ? tick != 570 : tick < 1830 || tick > 2100 || tick % 30)) return;
   for (int seat = 2; seat <= 4; ++seat) {
+    if (staged && seat != 3) continue;
     const auto controller = roster.controllers[seat - 1];
     if (!controller || !guest::CheckedMemory::ForGuestThread().Readable(controller, Layout().controller_bank + 4)) return;
     const auto bank = guest::Load32(base, controller + crackdown::Layout().controller_bank);
@@ -60,8 +63,9 @@ void ProbeGangEvents(PPCContext& ctx, uint8_t* base, const CombatRoster& roster)
     auto& g = gang_table.gangs[gang];
     const auto limit = guest::Load32(base, g.address + 56);
     if (!limit || limit > 100) continue;
-    if (tick == 1830) {
-      for (unsigned n = 0; n < limit; ++n) {
+    if (staged || tick == 1830) {
+      // Leave the last point for an actual combat event.
+      for (unsigned n = 0; n < limit - unsigned(staged); ++n) {
         auto call = ctx;
         call.lr = Layout().enforcer_event_return;
         call.r25.u64 = controller;
@@ -218,7 +222,7 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   const auto now = guest::Load32(base, Layout().gang_clock);
   const int32_t elapsed = int32_t(now - guest::Load32(base, timer + 12));
   guest::Store32(base, timer + 12, now);
-  if (Mp16GangTest() && elapsed > 0) ProbeGangEvents(ctx, base, roster);
+  if ((Mp16GangTest() || Mp16AlertTest()) && elapsed > 0) ProbeGangEvents(ctx, base, roster);
   if (Mp16StreamingTest() && AppliedTicks() % 30 == 0 && elapsed > 0)
     CRACKDOWN_ONLINE_EVENT("[MP16]", "gang decay frame={} gangs={} elapsed={}",
         AppliedTicks(), gang_table.count, elapsed);
@@ -247,6 +251,21 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
           std::format("gang district frame={} gang={} home={} remote={} tracker={}",
               AppliedTicks(), i, g.owners[0], g.owners[1], remote), OnlineLogKind::kDetail);
     }
+  }
+}
+
+void Mp16GangVehicle(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step || !Mp16RetaliationTest()) return original(ctx, base);
+  const auto gang = ctx.r5.u32;
+  const auto bank = ctx.r4.u8;
+  original(ctx, base);
+  if (!ctx.r3.u32 || bank > 1) return;
+  std::lock_guard lock(gang_mutex);
+  for (size_t i = 0; i < gang_table.count; ++i) {
+    const auto& g = gang_table.gangs[i];
+    if (gang == g.address)
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "district spawn frame={} gang={} bank={} owner={}",
+          AppliedTicks(), i, bank, g.owners[bank]);
   }
 }
 

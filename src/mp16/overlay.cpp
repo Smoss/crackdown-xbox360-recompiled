@@ -156,6 +156,7 @@ struct Session {
   bool game_input = false, overflow = false;
   double launch_time = 0;
   double confirm_at = 0;
+  double deploy_at = 0;
   int launch_attempts = 0;
   bool unreadable_campaign = false;
   double leave_started = 0;
@@ -196,6 +197,12 @@ struct Session {
       menu_pad.Press(0x5800, 4096);
       confirm_at = now + .55;
       ++launch_attempts;
+    }
+    // In the isolated docks test, accept The Keep and the default loadout.
+    if (Mp16RetaliationTest() && settings.keys && campaign_controller && !hud_frames &&
+        !(lobby.loaded & Bit(slot)) && now >= deploy_at) {
+      menu_pad.Press(0x5800, 4096);
+      deploy_at = now + 1;
     }
     if (confirm_at && now >= confirm_at) {
       if (!campaign_controller && now - confirm_at < 1) menu_pad.Press(0x5800, 4096);

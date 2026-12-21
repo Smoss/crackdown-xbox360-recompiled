@@ -10,7 +10,7 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and gang vehicle requests after a staged alert | Fully natural hit-squad buildup and pursuit |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
@@ -3802,7 +3802,8 @@ foreach ($first in 1941, 1945) {
 ### 2A · Combat threat without injected gang events
 
 Launch four TU6 profiles with `-AutoRoom -StreetLevel -RetaliationTest`
-on the loopback Worker. Deploy at The Keep. The route uses Keys to
+on the loopback Worker. The test now accepts The Keep and the default
+loadout automatically. The route uses Keys to
 keep seat 3 alive on the docks landing and requests 25 aim and fire
 bursts with the local pad. It leaves the gang threshold, threat
 and event generation to the game. Check the four logs with
@@ -3813,3 +3814,25 @@ rating increases for seat 3 at 643 and 799, from zero to one and
 then two. The checker rejected altered copies with a different
 seat, gang or frame. This tests attribution below the alert threshold
 of 30. It does not demonstrate a dispatched squad.
+
+### 2A · Combat crossing a staged gang alert threshold
+
+Use `-AlertTest` instead of `-RetaliationTest` with the same four
+TU6 launches. The probe calls the game event routine 29 times at
+570 for seat 3 and gang 5. The setup must end at 29 of 30 with no
+active alerts. The event log may throttle individual setup lines.
+The separate probe records the resulting rating and alert mask.
+
+Logs 1953 to 1956 passed `--alert --seconds 70`. Seat 3 earned
+the last point at 643. At 644 the game activated gang 5 for seat 3.
+All 49 district samples from 660 through 2100 selected tracker 3
+and remote owner 3 with no home owner. The four processes agreed
+on 11 successful gang 5 vehicle requests after activation, starting
+at 660. The checker rejected changes to the staged rating, activation
+tick, district tracker or vehicle owner.
+
+TU6 82579650 returns a nonzero result on a successful district
+vehicle request. Ordinary traffic uses this routine too. The owner
+in this log is the gang alert owner at request time. The test does
+not identify the vehicle occupants or establish pursuit by a hit
+squad. A buildup from zero to 30 through combat remains unverified.
