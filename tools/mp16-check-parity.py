@@ -648,6 +648,23 @@ def check_join(paths, runs, late, end, returning=False, successive=False, driver
     return boundary[0]
 
 
+def check_reconnect_animation(paths, seat, tick):
+    reference = None
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        samples = [(int(t), int(age), bound, int(clip)) for t, age, bound, clip in re.findall(
+            rf"reconnect animation seat={seat} frame=(\d+) age=(\d+) bound=(\w+) clip=(\d+)", log)]
+        if ([(t, age, bound) for t, age, bound, _ in samples] !=
+                [(tick + age, age, "true") for age in (150, 180, 300)] or
+                any(clip in (0, 0xffffffff) for *_, clip in samples)):
+            raise ValueError(f"{path}: missing animation or detached render object")
+        idle, moving, stopped = (clip for *_, clip in samples)
+        if moving in (idle, stopped) or (reference is not None and samples != reference):
+            raise ValueError(f"{path}: frozen or divergent reconnect animation")
+        reference = samples
+    print(f"Seat {seat} animation matched before, during and after movement ({idle}, {moving}, {stopped}).")
+
+
 def check_reconnect_run(paths, runs, seat, tick):
     """Require the initial local pad hold to move the same agent on all peers."""
     reference = None
@@ -2428,6 +2445,7 @@ def main():
     parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
+    parser.add_argument("--reconnect-animation", action="store_true", help="also verify TU6 render binding and animation changes")
     parser.add_argument("--reconnect-run", action="store_true", help="verify the returning player's first forward input")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--stagger-supply", action="store_true", help="verify staggered rooftop arrivals before a supply join")
@@ -2524,6 +2542,8 @@ def main():
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
         check_race(args.logs, args.driver, args.race_tie)
     returning = None
+    if args.reconnect_animation and not args.reconnect_run:
+        parser.error("--reconnect-animation requires --reconnect-run")
     if args.reconnect_run and not args.reconnect_from:
         parser.error("--reconnect-run requires --reconnect-from")
     if args.reconnect_from:
@@ -2612,6 +2632,8 @@ def main():
         expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
         if args.reconnect_run:
             check_reconnect_run(args.logs, runs, returning, expected[returning])
+            if args.reconnect_animation:
+                check_reconnect_animation(args.logs, returning, expected[returning])
     if args.checkpoints and args.late_seat:
         path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
         source = path.read_text(encoding="utf8", errors="replace")

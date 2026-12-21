@@ -1493,7 +1493,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     spawn_pose = origin;
     spawn_pose.x += point.x_mm / 1000.f;
     spawn_pose.z += point.z_mm / 1000.f;
-    if (admissions & Bit(request)) {
+    const bool joining = admissions & Bit(request);
+    if (joining) {
       admissions &= ~Bit(request);
       const auto roster = combat.load();
       std::array<Pose, kSeats> agents{};
@@ -1694,6 +1695,18 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             CRACKDOWN_ONLINE_EVENT("[MP16]", "costume slot={} selected={} actual={} info={:08X}", request,
                 preset, guest::Load8(base, controller + Layout().controller_preset), guest::Load32(base, link - 32 + 152));
             if (extra) DispatchMember(ctx, base, remote);
+            // A controller built after level startup can have a skeleton
+            // and render object but no animation maps. Finish the native
+            // character setup before the first action is evaluated.
+            const auto body = link - 32;
+            if (joining && calls.bind_agent_animation && AnimationOwner(base, body, true) &&
+                guest::Plausible(guest::Load32(base, body + 4568)) &&
+                mem.Writable(body, 6248) && !guest::Load32(base, body + 6240) &&
+                !guest::Load32(base, body + 6244) && guest::Plausible(guest::Load32(base, body + 368))) {
+              invoke(calls.bind_agent_animation, body);
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "join animation slot={} frame={} maps={:08X}/{:08X}",
+                  request, remote.spawned, guest::Load32(base, body + 6240), guest::Load32(base, body + 6244));
+            }
             AgentSkills profile;
             {
               std::lock_guard lock(mutex);
@@ -2633,6 +2646,20 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           const auto start = remotes[i].spawned;
           const auto age = f.tick - start;
           if (!roster.controllers[i] || start <= 30 || age < 150 || age > 300 || age % 5) continue;
+          const auto body = roster.characters[i];
+          if ((age == 150 || age == 180 || age == 300) && AnimationOwner(base, body, false)) {
+            const auto mem = guest::CheckedMemory::ForGuestThread();
+            const auto animation_manager = guest::Load32(base, kTu6AnimationManager);
+            const auto index = guest::Load32(base, body + 4564);
+            const auto objects = mem.Load32(animation_manager + 4020).value_or(0);
+            const auto render = guest::Load32(base, body + 368);
+            const bool bound = guest::Plausible(render) && guest::Plausible(objects) &&
+                index < 1024 && mem.Load32(objects + index * 4) == render;
+            static LogBudget animation(16, 1);
+            WriteOnlineLog(animation, "[MP16]", std::format(
+                "reconnect animation seat={} frame={} age={} bound={} clip={}",
+                i+1, f.tick, age, bound, guest::Load32(base, body + 4772)), OnlineLogKind::kDetail);
+          }
           const auto pose = SamplePose(base, roster.controllers[i]);
           const auto& pad = f.pads[i];
           static LogBudget movement(64, 1);

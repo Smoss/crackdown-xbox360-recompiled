@@ -544,6 +544,7 @@ call,MP16 write_campaign_bytes,8254D638,825B8130,7D8802A6,7D8802A6,252,252,Bound
 fn,MP16 save agent skills,82504128,825679B8,7D8802A6,7D8802A6,84,84,Skill chunk writer from controller+2740 on base and +2724 on TU6; ratio 1.00
 call,MP16 set_streaming,821350F0,82145E88,7D8802A6,7D8802A6,440,440,ratio 1.00; controller lifecycle
 call,MP16 shared_listener,,825976F0,,7D8802A6,,196,TU6 controller lifecycle
+call,MP16 bind agent animation,,822CB320,,7D8802A6,,176,TU6 character animation and render registration used by 822C8A10 and 822C5D50
 call,MP16 activate_agent,822A1728,822CA540,7D8802A6,7D8802A6,624,512,TU6 agent activation after loading; ratio 0.82
 call,MP16 display_agent,822A1AC8,822CA860,7D8802A6,7D8802A6,116,84,TU6 enable agent display; ratio 0.60; TU0 resolves link +5148 minus 32 before virtual +120
 call,MP16 character position,822A2738,822CB3D0,7D8802A6,7D8802A6,92,92,TU6 character virtual method at offset 164 updates physics and transform history; ratio 0.96

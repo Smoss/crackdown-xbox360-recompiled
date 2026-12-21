@@ -1,5 +1,8 @@
 run make_costume_pool sub_825A4498
 host render_pool_tag sub_825A3D68
+run bind_agent_animation sub_822CB320
+host reset_animation_state sub_8230EC40
+host select_animation_map sub_822395E0
 run position_agent sub_822CB3D0
 run move_character sub_822E81F8
 run bind_member sub_82556C10

@@ -288,6 +288,7 @@ struct GuestCalls {
   GuestFunction insert_damage_entry = nullptr;
   GuestFunction set_parked_transform = nullptr;
   GuestFunction wake_body = nullptr;
+  GuestFunction bind_agent_animation = nullptr;
 };
 
 }  // namespace crackdown::hooks

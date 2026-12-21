@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat, cooldown and renewed threat after repeated district changes, and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | First movement can stall after reconnecting with an agility orb. Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
+| 2C · Joining in progress | Confirmed first movement and animation after reconnecting with agility and hidden orbs in TU6. Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -4313,5 +4313,45 @@ Logs 2141–2145 passed with 11.92 metres of movement and all four
 saves checked. The experimental original ring position failed on
 repeat in 2146–2150. Changing spawn height, refreshing floor contact
 and using the native respawn event also failed either movement or
-visibility checks. These experiments were reverted. The stall remains
-open. A successful manual recovery alone does not verify the fix.
+visibility checks. These experiments were reverted. The later animation registration test below resolved the stall on
+these routes. A manual recovery alone does not verify a fix.
+
+### 2C · Register TU6 animations after level startup
+
+The stall in logs 2186–2190 was a missing part of character setup.
+The new controller owned its skeleton, but both animation maps at
+character offsets 6240 and 6244 were null. The animation manager
+had no render object at index 152. Action 8 stayed active despite
+forward input. In 2181–2185 a different action allowed the player to
+move with a frozen pose, so displacement alone was insufficient.
+
+TU6 calls 822CB320 during character setup in 822C8A10 and 822C5D50.
+Use that routine on late admission when the character owns its
+animation controller, has a skeleton and render object, and lacks
+both maps. Leave initial launch, populated maps and retail alone.
+The TU6 guest test runs the extracted routine with stubbed map and
+render calls. It checks setup order, the two map fields and the
+render object passed to the animation controller.
+
+In 2191–2195 seat three rejoined at 1986, the same boundary as the
+failed height experiment in 2171–2175. The manager now held the
+correct object. Clip 7007 progressed to running clip 5001 and then
+idle clip 2013. The first run covered 11.88 metres. In 2196–2200
+seat three returned at 2133 and ran 11.58 metres. All four peers
+matched 31 input and position samples, render registration and the
+three animation samples. The room saved at 3155. Only seats three
+and four retained the agility orb and XP.
+
+In 2201–2205 the player disconnected at 565 after the hidden orb
+autosave, returned at 1978 and ran 11.58 metres. Clips 2001, 5001
+and 2013 matched on all four peers. All four saves passed after
+shutdown at 2605. The two final runs used the following checks.
+
+```powershell
+$dir = "build/mp16-evidence/2196"
+$logs = 2196,2197,2199,2200 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 105 --fast-output --reconnect-from "$dir/crackdown_2198.log" --orbs --reconnect-run --reconnect-animation @logs
+$dir = "build/mp16-evidence/2201"
+$logs = 2201,2202,2204,2205 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 86 --fast-output --reconnect-from "$dir/crackdown_2203.log" --orbs --hidden --reconnect-run --reconnect-animation @logs
+```
