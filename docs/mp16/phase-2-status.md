@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint in the garage, moved and disconnected cleanly | Extend the local TU6 transfer test to moving traffic and longer sessions. The docks route missed two traffic vehicles at frame 900 |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly | Extend the local TU6 transfer test to moving traffic and reconnects. The docks route missed two traffic vehicles at frame 900 |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2980,3 +2980,61 @@ and rolling history beyond five minutes remain open.
 Offline replay 1571 also matched the live capture from 1546 through
 frame 2,100 after the clock change. All 273 individual object checks,
 21 world samples, spawn times and the final input hash agreed.
+
+### 2C · Bounded replay history
+
+The TU6 checkpoint test now keeps a moving window of at most 9,000
+input and world pairs. Each pair retains its original tick and input
+hash. The 150 startup inputs are stored separately for setup. The host
+prepares each eligible checkpoint as it arrives, keeps the last usable
+one when a capture is unsuitable and pins the selected export during
+transfer. Evicting a frame also expires its checkpoint and prior grant.
+Once tick zero is gone, the host no longer advertises a replay from
+launch. The five-minute limit on ordinary launch replay is unchanged.
+
+The headless test advances through tick 18,900, rejects requests before
+the retained range and verifies the transferred checkpoint, input hash,
+world proof and admission at 18,945. The non-rolling control expires
+at 9,000. The parity checker accepts `--rolling-join` in place of
+`--checkpoint-join` to require a full 9,000-frame window with tick
+zero evicted, the newest eligible export and a bounded replay tail.
+Setup and replay timings exclude process startup and world loading.
+
+Logs 1572–1575 exercised the rolling transfer after the launch
+frames expired. At tick 11,700 the host kept ticks 2,701–11,700 and
+sent a 47,536-byte checkpoint. The receiver rejected the first world
+check. The three agents and seven cars matched, but the first two
+parked cars were 0.053 m higher on the host and their checksum
+contributions each differed by 0.525. Their resting positions had
+changed between 4,500 and 5,400. The live path skipped the parked
+vehicle setup used by disk replay. It now runs the same unique-match
+preload at tick 30. A checkpoint test host can also record the initial
+three-player timeline for independent replay. End that recording before
+granting the fourth seat because disk replay cannot grow its roster.
+
+Logs 1576–1579 passed the same 11,700 boundary with hash
+`D60A0D11E12939E0`. The host recorded through 12,000 with
+`-RecordTicks 12000 -ExportCheckpoint 11700`. Both original guests
+matched all 4,800 object checks through that recording. The new
+guest preloaded cars 1 and 2, restored all nine parked cars and
+matched 672 checks from 11,700 through 13,350. Setup took 1.75 s
+and the 1,659-tick replay took 8.08 s including handoff. These
+timings exclude launch and world loading.
+
+Seat four joined at 13,359 with hash `2D977F646B14B86B` and moved
+on every machine. Each guest matched all 286 agent and vehicle
+contributions from 13,380 through 14,010. The three survivors
+released the seat at 14,054 and matched through 14,370.
+
+```powershell
+$logs = 1576..1579 | ForEach-Object { "build/mp16-evidence/1576/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 467 --late-seat 4 --rolling-join --fast-output --drop 4 @logs
+```
+
+This is one opt-in loopback test with an idle roster in the Agency
+garage. It does not establish moving traffic, long-distance streaming
+or checkpoint reconnects. Ordinary rooms still use launch replay.
+
+Offline replay 1580 restored the live host's saved tick 11,700
+checkpoint. All 132 object contributions and 11 world samples through
+12,000 matched, as did the final input hash `733B9DD3D507873F`.

@@ -649,7 +649,7 @@ static void DriveRoadTest(const Car& car, uint32_t frame, unsigned next, float e
 
 void PreloadParked(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session,
                    const std::vector<Car>& cars) {
-  if (!Mp16ReplayTest() || sim.session != session) return;
+  if (sim.session != session || (!Mp16ReplayTest() && !(catching_up && Mp16CheckpointJoinTest()))) return;
   std::set<uint32_t> moved;
   for (const auto& car : cars) {
     Vehicle* match = nullptr;

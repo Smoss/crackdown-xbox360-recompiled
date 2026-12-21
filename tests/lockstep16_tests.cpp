@@ -1495,9 +1495,10 @@ void TestJoin() {
   CHECK(!h.checkpoint && h.Retain(cp));
   CHECK(!h.Retain(cp) && h.checkpoint && h.checkpoint->hash == hash);
   {
-    jip::History source(start);
+    jip::History source(start, true);
+    jip::History from_launch(start);
     auto saved = cp;
-    saved.tick = 900;
+    saved.tick = 2 * jip::max_ticks + 900;
     saved.hash = 0;
     for (uint32_t t = 0; t <= saved.tick; ++t) {
       Frame input{t, 7, false, 4, saved.hash};
@@ -1509,10 +1510,22 @@ void TestJoin() {
       }
       source.Input(input);
       source.World(sample.Encode(733));
+      if (t <= jip::max_ticks) {
+        from_launch.Input(input);
+        from_launch.World(sample.Encode(733));
+        CHECK(from_launch.valid == (t < jip::max_ticks));
+      }
+      if (t == 30) {
+        auto early = cp;
+        early.hash = saved.hash;
+        CHECK(source.Retain(early));
+      }
+      if (t == jip::max_ticks + 29) CHECK(source.checkpoint && source.Find(30));
+      if (t == jip::max_ticks + 30) CHECK(!source.checkpoint && !source.Find(30));
       if (t < saved.tick) saved.hash = input.NextHash();
     }
     saved.action_random = 71;
-    saved.combat.emplace().milliseconds = 30000;
+    saved.combat.emplace().milliseconds = 33 * saved.tick;
     saved.equipment.emplace().next = -3000;
     for (int i = 0; i < 3; ++i) {
       saved.agents[i]->applied = saved.tick;
@@ -1525,9 +1538,30 @@ void TestJoin() {
       for (auto& layer : animation.layers) layer.pose = animation.root;
       animation.layers[0].clip = 2001;
     }
+    CHECK(source.valid && source.frames.size() == jip::max_ticks);
+    CHECK(source.End() == saved.tick + 1 && source.first_tick == saved.tick + 1 - jip::max_ticks);
+    CHECK(!source.Find(source.first_tick - 1) && !source.Find(source.End()));
+    CHECK(source.prefix.Complete(saved));
+    std::vector<Bytes> response;
+    auto send = [&](const Bytes& packet) { response.push_back(packet); };
+    source.Respond(jip::opening, send);
+    source.Respond(source.first_tick - 1, send);
+    CHECK(response.empty());
+    source.Respond(source.first_tick, send);
+    CHECK(response.size() == 2 * jip::window);
+    if (!response.empty()) CHECK(crackdown::LoadBE32(response.front().data(), 5) == source.first_tick);
+    CHECK(source.Matches({saved.tick, 3, 57}, saved.hash));
+    CHECK(!source.Matches({saved.tick - jip::max_ticks, 3, 57}, saved.hash));
     CHECK(source.Retain(saved));
     jip::CheckpointSender sender;
     CHECK(sender.Prepare(source));
+    // A newer capture may still be in motion. The last complete export
+    // must remain readable until the corresponding world pairs expire.
+    if (source.checkpoint) {
+      auto original = sender.data;
+      source.checkpoint->animations.at(1).layers[0].clip = 6002;
+      CHECK(!sender.Prepare(source) && sender.data == original && sender.tick == saved.tick);
+    }
     jip::CheckpointReceiver transfer;
     for (uint32_t offset = 0; offset < sender.data.size(); offset += jip::checkpoint_window * jip::page_bytes)
       sender.Respond(733, offset, [&](const Bytes& b) { CHECK(transfer.Receive(733, b)); });
@@ -1536,6 +1570,33 @@ void TestJoin() {
     CHECK(peer.cursor && peer.cursor->tick == saved.tick && peer.cursor->hash == saved.hash);
     CHECK(peer.inputs.contains(saved.tick) && peer.samples.contains(saved.tick));
     CHECK(transfer.capture && transfer.capture->equipment == saved.equipment);
+    CHECK(transfer.Limit() == saved.tick + jip::max_ticks);
+    jip::Admission late{saved.tick + 45, 4, 3, TestSkills(4), {}, {}};
+    const auto proof = jip::Proof(733, late, {saved.tick, 3, 57}, saved.hash);
+    CHECK(source.Verify(4, proof));
+    source.RecordJoin(late);
+    CHECK(source.valid);
+    // Append the live tail, including the grant. Its absolute wire ticks
+    // must survive eviction of older history on every append.
+    for (uint32_t t = saved.tick + 1; t <= late.tick; ++t) {
+      Frame input{t, uint16_t(t == late.tick ? 15 : 7), false, 4, source.cursor.hash};
+      WorldFrame sample;
+      sample.frame = t;
+      if (t % 30 == 0) {
+        sample.counted = 3;
+        sample.checksum = 58;
+      }
+      source.Input(input);
+      source.World(sample.Encode(733));
+    }
+    CHECK(source.valid && source.cursor.mask == 15 && source.End() == late.tick + 1);
+    response.clear();
+    source.Respond(late.tick - 1, send, late.tick);
+    CHECK(response.size() == 2);
+    response.clear();
+    source.Respond(late.tick, send);
+    CHECK(response.size() == 3 && response.front().front() == jip::prior_join);
+    CHECK(!source.Verify(4, proof));
   }
   h.Respond(0, [&](auto b) { if (b.front() == jip::snapshot) CHECK(r.Receive(733,b)); });
   CHECK(r.inputs.empty() && r.samples.size() == jip::window);

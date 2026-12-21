@@ -127,6 +127,7 @@ struct Session {
   jip::LaunchRoster launch_roster;
   jip::Receiver receiver;
   jip::CheckpointSender checkpoint_sender;
+  bool checkpoint_pinned = false;
   jip::CheckpointReceiver checkpoint_receiver;
   jip::Admission profile;
   std::optional<jip::Admission> admission;
@@ -244,7 +245,7 @@ struct Session {
       last_applied = applied;
       progress_at = now;
     }
-    if (now-progress_at > 15 || applied >= jip::max_ticks || now-launch_time > 300)
+    if (now-progress_at > 15 || applied >= checkpoint_receiver.Limit() || now-launch_time > 300)
       return FailJoin("timeout");
     if (world.mismatch) return FailJoin("physics");
     if (campaign_error) return FailJoin("campaign");
@@ -361,12 +362,14 @@ struct Session {
             if (kind == jip::checkpoint_pull && Mp16CheckpointJoinTest() && d.data.size() == 9 &&
                 LoadBE32(d.data.data(),1) == tag && !admission) {
               const auto offset = LoadBE32(d.data.data(),5);
-              if (!checkpoint_sender.tick && !offset && checkpoint_sender.Prepare(*history))
+              if (!checkpoint_pinned && !offset && checkpoint_sender.tick) {
+                checkpoint_pinned = true;
                 CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint offer seat={} tick={} bytes={}",
                                        from, checkpoint_sender.tick, checkpoint_sender.data.size());
-              if (checkpoint_sender.tick)
+              }
+              if (checkpoint_pinned)
                 checkpoint_sender.Respond(tag, offset, [&](const Bytes& b) { send(from,b); });
-              else if (!offset) {
+              else if (!offset && !history->first_tick) {
                 if (history->checkpoint) {
                   const auto& cp = *history->checkpoint;
                   CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint fallback tick={} setup={} animations={} cars={} equipment={} random={}",
@@ -377,9 +380,9 @@ struct Session {
               }
             } else if (kind == jip::pull && d.data.size() == 9 && LoadBE32(d.data.data(),1) == tag) {
               history->Respond(LoadBE32(d.data.data(),5), [&](const Bytes& b) { send(from,b); },
-                               admission ? admission->tick : jip::max_ticks);
+                               admission ? admission->tick : history->Limit());
             } else if (kind == jip::proof && !admission && history->cursor.mask == engine->mask() &&
-                       engine->tick()+45 < jip::max_ticks && !shutdown.active) {
+                       engine->tick()+45 < history->Limit() && !shutdown.active) {
               if (auto a = history->Verify(from, std::move(d.data))) {
                 a->tick = engine->tick()+45;
                 Schedule(*a);
@@ -393,7 +396,7 @@ struct Session {
                   engine->mask() == (lobby.settings.mask & ~Bit(a->slot)) &&
                   (lobby.settings.mask == full || engine->mask() == Bit(a->slot)-1)) Schedule(*a);
               else if (!engine && receiver.cursor && slot == a->slot && a->tick >= receiver.cursor->tick &&
-                       a->tick < jip::max_ticks && a->tick - receiver.cursor->tick <= 256)
+                       a->tick < checkpoint_receiver.Limit() && a->tick - receiver.cursor->tick <= 256)
                 admission = *a;
             }
           } else if (from == 1 && slot > 1 && !engine && !lobby.locked() && (lobby.ready & Bit(slot))) {
@@ -471,7 +474,8 @@ struct Session {
         if (slot == 1) {
           if (!lobby.settings.keys) recorder.Begin(lobby);
           if (lobby.settings.late_join) {
-            history.emplace(ReplayStart{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}});
+            history.emplace(ReplayStart{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}},
+                            Mp16CheckpointJoinTest());
             launch_roster.initial = lobby.settings.mask;
             for (const auto& m : party.members)
               if (Bit(m.slot)) launch_roster.players[m.slot-1] = m.player;
@@ -504,16 +508,25 @@ struct Session {
                          !Mp16TagTest() || tick >= 1800, standings);
         for (const auto& packet : updates) {
           const bool recording = recorder.cursor && recorder.target && recorder.cursor->tick == recorder.target;
-          if (history && (!admission || !closed || history->frames.size() < admission->tick)) history->World(packet);
+          if (history && (!admission || !closed || history->End() < admission->tick)) history->World(packet);
+          if (checkpoint_sender.tick && history && !history->Find(checkpoint_sender.tick)) {
+            checkpoint_sender = {};
+            checkpoint_pinned = false;
+          }
           std::optional<jip::Checkpoint> capture;
           if (recording || (history && !admission && !history->frames.empty()))
             capture = jip::TakeCheckpoint(lobby.settings.epoch, recording ? recorder.target :
-                                          uint32_t(history->frames.size()-1));
+                                          history->End()-1);
           recorder.World(packet, capture ? &*capture : nullptr);
           if (capture && history && !admission) {
             const auto captured_tick = capture->tick;
             const auto retained = history->Retain(std::move(*capture));
             CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint tick={} retained={}", captured_tick, retained);
+            // A moving vehicle or active animation can disqualify this
+            // capture. Keep the last usable export until its tail expires.
+            if (retained && history->rolling && !checkpoint_pinned && checkpoint_sender.Prepare(*history))
+              CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint ready tick={} first={} frames={}",
+                                     captured_tick, history->first_tick, history->frames.size());
           }
           for (int s = 2; s <= kSeats; ++s)
             if (mask & engine->mask() & Bit(s)) send(s, packet);
@@ -605,7 +618,7 @@ struct Session {
           menu_pad.Move(MenuPad::Forward, 1500);
         // Exercise the ordinary device capture path. The standalone
         // replay receives only the resulting action bytes.
-        if (recorder.cursor && f->tick == 90) menu_pad.Move(MenuPad::Forward, 1500);
+        if (recorder.cursor && !Mp16JoinTest() && f->tick == 90) menu_pad.Move(MenuPad::Forward, 1500);
         const auto previous = shutdown.waiting;
         if (!lobby.settings.keys && shutdown.Observe(*f)) {
           leave_started = now;
@@ -627,7 +640,7 @@ struct Session {
     // Directory updates also take the transport lock.
     const auto full = jip::LaunchRoster::Full(party.slots);
     const bool reconnect = launch_roster.initial == full;
-    if (history && !closed && (!history->valid || engine->tick()+45 >= jip::max_ticks ||
+    if (history && !closed && (!history->valid || engine->tick()+45 >= history->Limit() ||
         (admission && lobby.settings.mask == full) ||
         (reconnect ? std::popcount(engine->mask()) + 1 < party.slots :
                      !admission && engine->mask() != lobby.settings.mask))) {
@@ -992,8 +1005,15 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
   if (state.unreadable_campaign || campaign_error)
     ImGui::TextUnformatted(settings.keys ? "Keys load failed. Check the Free-for-All pack and restart the room."
                                         : "Unable to load campaign records. Leave the room and check your save.");
-  if (state.receiver.start && !state.engine) {
+  if (!state.engine && (state.failed || state.receiver.start || state.checkpoint_receiver.tick)) {
+    const auto& transfer = state.checkpoint_receiver;
     if (state.failed) ImGui::TextUnformatted("Replay failed. Leave the room to retry.");
+    else if (transfer.tick && !transfer.capture)
+      ImGui::Text("Receiving checkpoint at tick %u...", transfer.tick);
+    else if (transfer.capture && !state.checked)
+      ImGui::Text("Restoring checkpoint at tick %u...", transfer.tick);
+    else if (transfer.capture)
+      ImGui::Text("Catching up from tick %u. Verified through tick %u.", transfer.tick, state.checked);
     else ImGui::Text("Catching up from launch... %u frames verified", state.checked);
   } else if (!lobby.locked() && Bit(state.slot)) {
     if (state.slot == 1 && lobby.KeysAvailable()) {
@@ -1020,7 +1040,10 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
         ImGui::Checkbox(full ? "Allow one reconnect (experimental)" : "Allow late joins (experimental)",
                         &settings.late_join);
         if (settings.late_join) {
-          ImGui::TextWrapped("Room stays public. Stay on foot near the Agency landing pad. Replay expires five minutes after launch.");
+          if (Mp16CheckpointJoinTest())
+            ImGui::TextWrapped("Checkpoint test. Stay on foot near the Agency landing pad. The host keeps five minutes of replay history.");
+          else
+            ImGui::TextWrapped("Room stays public. Stay on foot near the Agency landing pad. Replay expires five minutes after launch.");
           if (full) ImGui::TextWrapped("Only the original player can resume a dropped seat. Rejoin with the same online identity.");
         }
       } else settings.late_join = false;

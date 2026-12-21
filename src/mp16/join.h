@@ -12,6 +12,8 @@ namespace crackdown::mp16 {
 namespace jip {
 constexpr uint8_t pull = 32, page = 33, bundle = 34, snapshot = 35, proof = 36, grant = 37, prior_join = 38;
 constexpr unsigned window = 16, page_bytes = 1200, max_ticks = 9000;
+// Leave room for lookahead and admission deadlines before tick wrap.
+constexpr uint32_t rolling_limit = UINT32_MAX - max_ticks;
 constexpr uint32_t opening = UINT32_MAX;
 
 inline Bytes Header(uint8_t kind, uint32_t epoch, uint32_t tick) {
@@ -435,17 +437,25 @@ struct History {
   ReplayCursor cursor;
   std::deque<Frame> pending;
   struct Pair { Bytes input, world; };
-  std::vector<Pair> frames;
+  std::deque<Pair> frames;
+  uint32_t first_tick = 0;
+  bool rolling = false;
+  SetupInputs prefix;
+  uint32_t End() const { return first_tick + uint32_t(frames.size()); }
+  uint32_t Limit() const { return rolling ? rolling_limit : max_ticks; }
+  const Pair* Find(uint32_t tick) const {
+    return tick >= first_tick && tick < End() ? &frames[tick - first_tick] : nullptr;
+  }
   std::map<uint32_t, Admission> joins;
   void RecordJoin(const Admission& a) {
-    if (!valid || a.tick < cursor.tick || a.tick >= max_ticks ||
+    if (!valid || a.tick < cursor.tick || a.tick >= Limit() ||
         !Bit(a.slot) || cursor.mask != Bit(a.slot)-1 || !joins.emplace(a.tick, a).second) valid = false;
   }
   std::optional<Checkpoint> checkpoint;
   bool Retain(Checkpoint capture) {
-    if (!valid || capture.resume.format != format || capture.resume.settings.epoch != cursor.epoch || capture.tick >= frames.size() ||
+    if (!valid || capture.resume.format != format || capture.resume.settings.epoch != cursor.epoch || !Find(capture.tick) ||
         (checkpoint && capture.tick <= checkpoint->tick) || !capture.Valid()) return false;
-    const auto& pair = frames[capture.tick];
+    const auto& pair = *Find(capture.tick);
     if (LoadBE16(pair.input.data(), 9) != capture.resume.settings.mask ||
         LoadBE64(pair.input.data(), 13) != capture.hash || !LoadBE32(pair.world.data(), 19)) return false;
     if (capture.parked) {
@@ -458,7 +468,8 @@ struct History {
     return true;
   }
   bool valid = true;
-  explicit History(const ReplayStart& start) : manifest(start.Encode()), format(start.format), cursor(start.settings) {
+  explicit History(const ReplayStart& start, bool roll = false)
+      : manifest(start.Encode()), format(start.format), cursor(start.settings), rolling(roll) {
     valid = !manifest.empty();
   }
   void Input(const Frame& f) {
@@ -469,10 +480,19 @@ struct History {
     if (!valid) return;
     const auto w = WorldFrame::Decode(1, cursor.epoch, b);
     const auto event = joins.find(cursor.tick);
-    if (pending.empty() || !w || frames.size() >= max_ticks ||
+    if (pending.empty() || !w || cursor.tick >= Limit() ||
         !AcceptHistory(cursor, pending.front(), *w, event == joins.end() ? nullptr : &event->second)) {
       valid = false;
       return;
+    }
+    // Keep the recorded startup actions independently of the sliding
+    // world history. Never renumber ticks or rebase the input hash.
+    if (rolling && w->frame < setup_ticks) prefix.Append(pending.front(), cursor.mask);
+    if (frames.size() == max_ticks) {
+      joins.erase(first_tick);
+      frames.pop_front();
+      ++first_tick;
+      if (checkpoint && checkpoint->tick < first_tick) checkpoint.reset();
     }
     auto& pair = frames.emplace_back(pending.front().Bundle(cursor.epoch), b);
     pair.input[0] = bundle;
@@ -480,9 +500,10 @@ struct History {
     pending.pop_front();
   }
   template<class Send>
-  void Respond(uint32_t first, const Send& send, uint32_t until = max_ticks) const {
+  void Respond(uint32_t first, const Send& send, uint32_t until = rolling_limit) const {
     if (!valid) return;
     if (first == opening) {
+      if (first_tick) return;
       for (size_t offset = 0; offset < manifest.size(); offset += page_bytes) {
         auto data = Header(page, cursor.epoch, uint32_t(offset));
         data.resize(11);
@@ -493,14 +514,16 @@ struct History {
       }
       return;
     }
-    for (size_t i = first; i < frames.size() && i < until && i-first < window; ++i) {
+    if (first < first_tick) return;
+    for (uint32_t i = first; i < End() && i < until && i-first < window; ++i) {
       if (auto it = joins.find(uint32_t(i)); it != joins.end()) {
         auto event = it->second.Encode(cursor.epoch);
         event.front() = prior_join;
         send(event);
       }
-      send(frames[i].input);
-      send(frames[i].world);
+      const auto& pair = frames[i - first_tick];
+      send(pair.input);
+      send(pair.world);
     }
   }
   std::optional<Admission> Verify(int from, Bytes b) const {
@@ -515,9 +538,9 @@ struct History {
     return a;
   }
   bool Matches(const WorldCheck& check, uint64_t hash) const {
-    if (!valid || !check.frame || check.frame % 30 || check.frame >= frames.size() ||
-        frames.size()-check.frame > 60) return false;
-    const auto& pair = frames[check.frame];
+    if (!valid || !check.frame || check.frame % 30 || !Find(check.frame) ||
+        End()-check.frame > 60) return false;
+    const auto& pair = *Find(check.frame);
     return check.count && check.count == LoadBE32(pair.world.data(), 19) &&
            check.sum == LoadBE64(pair.world.data(), 11) && hash == LoadBE64(pair.input.data(), 13);
   }

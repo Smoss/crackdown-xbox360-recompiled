@@ -295,6 +295,26 @@ def check_checkpoints(log, through, mask, live):
     print(f"Verified campaign checkpoint captures at {seen}.")
 
 
+def checkpoint_timing(log, first, admission):
+    """Measure the live catch-up interval independently of game startup."""
+    def stamp(marker):
+        times = [datetime.fromisoformat(line[:23]) for line in log.splitlines() if marker in line]
+        if len(times) != 1:
+            raise ValueError(f"expected one timestamp for {marker}")
+        return times[0]
+
+    start = stamp(f"join checkpoint seat=4 tick={first} ")
+    restored = stamp(f"checkpoint restored tick={first} ")
+    live = stamp(f"join live seat=4 tick={admission} ")
+    if not start <= restored < live:
+        raise ValueError("checkpoint setup and handoff timestamps are out of order")
+    setup = (restored - start).total_seconds()
+    tail = (live - restored).total_seconds()
+    frames = admission - first
+    print(f"Checkpoint setup took {setup:.2f}s. Replayed {frames} ticks in {tail:.2f}s "
+          f"({frames / tail / 30:.1f}x real time including handoff).")
+
+
 def check_fast_output(log, tick):
     events = re.findall(r"replay output restored tick=(\d+) skipped_draws=(\d+) muted_frames=(\d+)", log)
     if len(events) != 1 or int(events[0][0]) != tick or min(map(int, events[0][1:])) <= 0:
@@ -1822,6 +1842,7 @@ def main():
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
+    parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
     parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to seat four")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
@@ -1876,7 +1897,7 @@ def main():
         before = read(args.reconnect_from, 0, len(args.logs))
         returning = before[0]
     resumed = None
-    if args.checkpoint_join:
+    if args.checkpoint_join or args.rolling_join:
         if args.late_seat != 4 or len(args.logs) != 4 or args.successive or returning:
             parser.error("--checkpoint-join requires a single late fourth player")
         args.checkpoints = True
@@ -1902,6 +1923,18 @@ def main():
                 not re.search(rf"checkpoint capture tick={first} mask=7 bytes=682 supplies=\d+ valid=true hash={digest}", log) or
                 f"checkpoint tick={first} retained=true" not in log):
             raise ValueError("checkpoint does not match host capture and offer")
+        if args.rolling_join:
+            offered = log.index(f"join checkpoint offer seat=4 tick={first} bytes={size}")
+            ready = [tuple(map(int, row)) for row in re.findall(
+                r"checkpoint ready tick=(\d+) first=(\d+) frames=(\d+)", log[:offered])]
+            if first < 9000 or not ready or ready[-1][0] != first:
+                raise ValueError("expected the newest eligible checkpoint after launch history expired")
+            for t, oldest, count in ready:
+                if count != min(t + 1, 9000) or oldest + count != t + 1:
+                    raise ValueError(f"invalid history bounds at frame {t}")
+            if "join checkpoint fallback" in log or ready[-1][1] <= 0:
+                raise ValueError("rolling join used launch history")
+            print(f"Host retained {ready[-1][2]} frames starting at {ready[-1][1]} when preparing {first}.")
         print(f"Seat 4 restored {size} bytes at tick {first} with hash {digest}.")
     slots = {s for s, _, _, _ in runs}
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
@@ -1944,8 +1977,11 @@ def main():
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
     if resumed:
         boundary = (expected[4] - 1) // 30 * 30
+        if expected[4] >= first + 9000:
+            raise ValueError("admission exceeds the five-minute replay window")
         if first > boundary:
             raise ValueError("checkpoint follows the last verified pre-admission sample")
+        checkpoint_timing(logs[resumed], first, expected[4])
         for seat in (2, 3, 4):
             start = first if seat == 4 else 30
             for lower, upper, roster in ((start, boundary, {1, 2, 3}), (boundary + 30, end, slots)):

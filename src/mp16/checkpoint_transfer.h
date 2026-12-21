@@ -17,20 +17,22 @@ struct CheckpointSender {
   bool Prepare(const History& history) {
     if (!history.valid || !history.checkpoint || !history.joins.empty()) return false;
     const auto& cp = *history.checkpoint;
-    if (cp.tick <= settled_ticks || cp.tick >= history.frames.size() || cp.tick >= max_ticks ||
+    if (cp.tick <= settled_ticks || !history.Find(cp.tick) || cp.tick >= history.Limit() ||
         cp.resume.settings.mask != history.cursor.mask || !cp.action_random || !cp.equipment ||
         cp.animations.empty() || SetupDuration(cp) != settled_ticks) return false;
     const auto start = ReplayStart::Decode(history.manifest, history.format);
     if (!start || start->settings.mask != history.cursor.mask) return false;
-    SetupInputs prefix;
-    for (uint32_t i = 0; i < setup_ticks; ++i) {
-      auto bytes = history.frames[i].input;
+    SetupInputs prefix = history.prefix;
+    for (uint32_t i = uint32_t(prefix.frames.size()); i < setup_ticks; ++i) {
+      const auto* pair = history.Find(i);
+      if (!pair) return false;
+      auto bytes = pair->input;
       if (bytes.empty()) return false;
       bytes.front() = Frame::kBundle;
       const auto f = Frame::Decode(history.cursor.epoch, bytes);
       if (!f || !prefix.Append(*f, history.cursor.mask)) return false;
     }
-    auto pair = history.frames[cp.tick];
+    auto pair = *history.Find(cp.tick);
     if (pair.input.empty() || pair.world.empty()) return false;
     pair.input.front() = Frame::kBundle;
     pair.world.front() = WorldFrame::kType;
@@ -39,7 +41,7 @@ struct CheckpointSender {
         (!sample->cars.empty() && (!cp.parked || cp.parked->cars.size() != sample->cars.size() ||
                                   !cp.parked->Matches(*sample)))) return false;
     std::ostringstream out;
-    if (!WriteTailStart(out, cp, prefix, max_ticks, start->campaign.records.empty()) ||
+    if (!WriteTailStart(out, cp, prefix, cp.tick + max_ticks, start->campaign.records.empty()) ||
         !WriteRecord(out, pair.input) || !WriteRecord(out, pair.world) ||
         out.tellp() > max_checkpoint_bytes) return false;
     data = std::move(out).str();
@@ -77,7 +79,7 @@ struct CheckpointReceiver {
     const auto frame = LoadBE32(packet.data(), 9);
     const auto size = LoadBE32(packet.data(), 13);
     if (!size || size > max_checkpoint_bytes || offset >= size || offset % page_bytes ||
-        frame <= settled_ticks || frame >= max_ticks || frame % 30 ||
+        frame <= settled_ticks || frame >= rolling_limit || frame % 30 ||
         packet.size() != 17 + std::min(size - offset, page_bytes) ||
         (tick && (frame != tick || size != data.size()))) return false;
     if (!tick) {
@@ -92,6 +94,7 @@ struct CheckpointReceiver {
     while (next < size && received[next/page_bytes]) next += page_bytes;
     return true;
   }
+  uint32_t Limit() const { return capture ? tick + max_ticks : max_ticks; }
   bool Complete() const { return tick && next >= data.size(); }
 
   bool Open(uint32_t epoch, Receiver& receiver) {
@@ -101,7 +104,7 @@ struct CheckpointReceiver {
     const auto length = ReadRecord(in);
     if (!cp || cp->tick != tick || !cp->action_random || !cp->resume.settings.late_join ||
         cp->resume.settings.epoch != epoch || length.size() != 14 || length[4] > 1 ||
-        LoadBE32(length.data(), 0) != max_ticks || ReadTailData(in, length, *cp, prefix) ||
+        LoadBE32(length.data(), 0) != tick + max_ticks || ReadTailData(in, length, *cp, prefix) ||
         !cp->equipment || SetupDuration(*cp) != settled_ticks) return false;
     const auto boundary = PreviewBoundary(in, *cp);
     if (!boundary || !boundary->blasts.empty() ||

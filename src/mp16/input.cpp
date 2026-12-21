@@ -1102,7 +1102,7 @@ static bool RestoreExpired(PPCContext& ctx, uint8_t* base, uint32_t scratch, uin
 
 static bool CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return false;
-  if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return false;
+  if (f.tick >= jip::max_ticks && !Mp16CheckpointJoinTest() && !Mp16ReplayTest() && !Mp16RecordTicks()) return false;
   const auto supplies = AvailableSupplies();
   jip::Checkpoint cp;
   {
@@ -2128,7 +2128,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // settling only. A loopback fixture move here would teleport a client
     // to a past encounter before we restore the checkpoint.
     bool settling = false;
-    if (Mp16ReplayTest() && move_agent && f.tick >= jip::setup_ticks && f.tick < jip::settled_ticks) {
+    if ((Mp16ReplayTest() || catching_up) && move_agent && f.tick >= jip::setup_ticks && f.tick < jip::settled_ticks) {
       std::lock_guard lock(mutex);
       settling = staged_restore.has_value();
     }

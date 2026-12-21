@@ -151,7 +151,7 @@ if ($BubbleTest -and ($AutoSeats -ne 6 -or $JoinTest -or $RecordTicks -or $Repla
 }
 if ($JoinTest -and (-not $AutoRoom -or -not $StreetLevel -or $Worker -or
         $BossTest -or $SupplyTest -or $GangTest -or $OrbTest -or $HiddenOrbTest -or $EndRoomTest -or
-        $LeaveTest -or $DriverTest -or $TunnelTest -or $RecordTicks -or $ReplayRun)) {
+        $LeaveTest -or $DriverTest -or $TunnelTest -or ($RecordTicks -and -not $CheckpointJoinTest) -or $ReplayRun)) {
     throw 'JoinTest requires the loopback AutoRoom street route without another test.'
 }
 if ($BossTest -and (-not $StreetLevel -or -not $AutoRoom -or $SupplyTest -or $GangTest -or $OrbTest -or $HiddenOrbTest)) {
