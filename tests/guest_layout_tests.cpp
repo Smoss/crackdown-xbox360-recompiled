@@ -270,6 +270,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_action_random", crackdown::kTu6ActionRandom},
       {"mp16_idle_clock", crackdown::kTu6IdleClock},
       {"mp16_action15_vtable", crackdown::kTu6Action15Vtable},
+      {"mp16_character_impulse_return", crackdown::kTu6CharacterImpulseReturn},
       {"mp16_vehicle_physics_vtable", crackdown::kTu6VehiclePhysicsVtable},
       {"mp16_agent_drift_vtable", crackdown::kTu6AgentDriftVtable},
       {"mp16_animation_manager", crackdown::kTu6AnimationManager},

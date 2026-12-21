@@ -482,7 +482,7 @@ void TestTraffic() {
       car.type = ParkedCar::type;
       auto& state = parked.cars[id];
       state.forward = state.previous = {.6f, 0.f, -.8f};
-      state.interpolation = .5f;
+      state.stream_priority = .5f;
       state.wheel_history[31] = float(id) / 128.f;
     }
     const auto data = parked.Encode();
@@ -507,6 +507,20 @@ void TestTraffic() {
       crackdown::StoreBE32(extended.data(), extended.size() - 4, 0x7fc00000);
       CHECK(!ParkedFrame::Decode(extended));
     }
+    for (auto rank : {0u, 4u, ParkedFrame::max_classes}) {
+      parked.stream_cursor = rank;
+      auto bytes = parked.Encode();
+      CHECK(bytes.size() == 20 + WorldFrame::kCars * 176 && ParkedFrame::Decode(bytes) == parked);
+      if (bytes.size() >= 20) {
+        crackdown::StoreBE32(bytes.data(), 16, ParkedFrame::max_classes + 1);
+        CHECK(!ParkedFrame::Decode(bytes));
+        bytes.resize(20);
+        CHECK(!ParkedFrame::Decode(bytes));
+      }
+    }
+    parked.stream_cursor = ParkedFrame::max_classes + 1;
+    CHECK(parked.Encode().empty());
+    parked.stream_cursor.reset();
     CHECK(parked.cars[1].CanRestoreSuspension({.0102f, .01f, .01f, .01f}));
     CHECK(!parked.cars[1].CanRestoreSuspension({.021f, .01f, .01f, .01f}));
     parked.cars[1].suspension->front() = -1.f;
@@ -632,6 +646,38 @@ void TestWorld() {
   CHECK(channel.Take(90) == frame);
   channel.Receive(1,17,packet,90);
   CHECK(!channel.Take(103));
+  {
+    WorldFrame parked;
+    parked.frame = 4852;
+    parked.cars.assign(2, frame.cars.front());
+    for (auto& car : parked.cars) {
+      car.type = ParkedCar::type;
+      car.wreck = false;
+      car.spin = car.velocity = {};
+    }
+    parked.cars[0].id = 1;
+    parked.cars[1].id = 2;
+    auto next = parked;
+    ++next.frame;
+    std::reverse(next.cars.begin(), next.cars.end());
+    CHECK(!ParkedWakeMask(parked, next));
+    next.cars[0].velocity[1] = .118f;
+    CHECK(ParkedWakeMask(parked, next) == 2);
+    next.cars[1].spin[0] = .01f;
+    CHECK(ParkedWakeMask(parked, next) == 3);
+    channel.Reset(17);
+    channel.Receive(1, 17, next.Encode(17), parked.frame);
+    channel.Receive(1, 17, parked.Encode(17), parked.frame);
+    uint16_t wake = 0;
+    CHECK(channel.Take(parked.frame, &wake) == parked && wake == 3);
+    CHECK(channel.Take(next.frame, &wake) == next && !wake);
+    next.cars[0].wreck = true;
+    next.cars[1].origin[1] += 1;
+    CHECK(!ParkedWakeMask(parked, next));
+    next.cars[1].origin = parked.cars[0].origin;
+    ++next.frame;
+    CHECK(!ParkedWakeMask(parked, next));
+  }
   while (!packet.empty()) {
     packet.pop_back();
     CHECK(!WorldFrame::Decode(1,17,packet));
@@ -1442,6 +1488,19 @@ void TestJoin() {
     stationary.Observe(jip::setup_ticks, Pose{2, 0, 0, 100});
     moving.Observe(jip::setup_ticks - 1, Pose{0, 0, -2, 100});
     CHECK(!stationary.moved && moving.moved);
+    jip::CheckpointInputs inputs;
+    std::vector<uint32_t> ticks;
+    auto submit = [&](const Frame& f) { ticks.push_back(f.tick); return true; };
+    Frame f{};
+    f.tick = 4500;
+    CHECK(inputs.Push(f, submit) && ticks.empty());
+    f.tick += 2;
+    CHECK(!inputs.Push(f, submit) && ticks.empty());
+    --f.tick;
+    CHECK(!inputs.Push(f, [](const Frame&) { return false; }));
+    CHECK(inputs.Push(f, submit) && ticks.size() == 1 && ticks.front() == 4500);
+    CHECK(inputs.Flush(submit) && inputs.Flush(submit));
+    CHECK(ticks.size() == 2 && ticks.back() == 4501 && !inputs.held);
     jip::CheckpointChoice choice;
     CHECK(!choice.Request(1, false) && !choice.Accept({6}, 4, false));
     choice.enabled = true;

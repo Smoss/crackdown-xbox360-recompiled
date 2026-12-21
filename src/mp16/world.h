@@ -196,11 +196,11 @@ struct WorldFrame {
 };
 static_assert(23 + WorldFrame::kCars*97 + WorldFrame::kBlasts*28 <= 1400);
 
-// Offline TU6 checkpoint supplement. The live world packet stays unchanged.
+// TU6 checkpoint supplement. The live world packet stays unchanged.
 // Only the four-wheel garage class has a verified layout here.
 struct ParkedCar {
   static constexpr uint32_t type = 0xbd790;
-  float interpolation = 0;
+  float stream_priority = 0;
   Point forward{}, previous{};
   std::array<float, 32> wheel_history{};
   std::optional<std::array<float, 4>> suspension;
@@ -216,16 +216,40 @@ struct ParkedCar {
   bool Valid() const {
     if (suspension && !std::all_of(suspension->begin(), suspension->end(),
                                 [](float x) { return x >= 0.f && x < 2.f; })) return false;
-    return std::abs(interpolation) <= 1.f && Bounded(forward, 1.01f) && Bounded(previous, 1.01f) &&
+    return std::abs(stream_priority) <= 1.f && Bounded(forward, 1.01f) && Bounded(previous, 1.01f) &&
            std::all_of(wheel_history.begin(), wheel_history.end(),
                        [](float x) { return std::abs(x) < 32768.f; });
   }
 };
 
+// Only a contiguous pair of recorded samples establishes a transition.
+// The mask indexes the current packet, even when the next one is reordered.
+inline uint16_t ParkedWakeMask(const WorldFrame& current, const WorldFrame& next) {
+  if (current.frame == UINT32_MAX || next.frame != current.frame + 1 ||
+      current.cars.size() > WorldFrame::kCars) return 0;
+  uint16_t mask = 0;
+  for (size_t i = 0; i < current.cars.size(); ++i) {
+    const auto& car = current.cars[i];
+    if (car.type != ParkedCar::type || !BothParked(car, car)) continue;
+    for (const auto& after : next.cars) {
+      if (after.id == car.id && after.type == car.type && after.origin == car.origin &&
+          !after.wreck && !BothParked(car, after)) {
+        mask |= uint16_t(1u << i);
+        break;
+      }
+    }
+  }
+  return mask;
+}
+
 struct ParkedFrame {
   uint32_t tick = 0;
   uint64_t checksum = 0;
   std::map<uint32_t, ParkedCar> cars;
+  // Zero denotes the end sentinel. Other values are one-based ranks
+  // in the guest's ordered class tree, never addresses.
+  static constexpr uint32_t max_classes = 16;
+  std::optional<uint32_t> stream_cursor{};
   bool operator==(const ParkedFrame&) const = default;
 
   bool Matches(const WorldFrame& boundary) const {
@@ -241,7 +265,8 @@ struct ParkedFrame {
   Bytes Encode() const {
     if (!tick || tick % 30 || cars.empty() || cars.size() > WorldFrame::kCars) return {};
     const bool extended = cars.begin()->second.suspension.has_value();
-    Bytes b{'P','A','R',uint8_t(extended ? '3' : '1')};
+    if (stream_cursor && (!extended || *stream_cursor > max_classes)) return {};
+    Bytes b{'P','A','R',uint8_t(stream_cursor ? '4' : extended ? '3' : '1')};
     auto put = [&](uint32_t word) {
       const auto offset = b.size();
       b.resize(offset + 4);
@@ -250,10 +275,11 @@ struct ParkedFrame {
     put(tick);
     put(uint32_t(checksum >> 32));
     put(uint32_t(checksum));
+    if (stream_cursor) put(*stream_cursor);
     for (const auto& [id, state] : cars) {
       if (!id || !state.Valid() || state.suspension.has_value() != extended) return {};
       put(id);
-      put(std::bit_cast<uint32_t>(state.interpolation));
+      put(std::bit_cast<uint32_t>(state.stream_priority));
       for (auto point : {state.forward, state.previous})
         for (float x : point) put(std::bit_cast<uint32_t>(x));
       for (float x : state.wheel_history) put(std::bit_cast<uint32_t>(x));
@@ -265,24 +291,31 @@ struct ParkedFrame {
   static std::optional<ParkedFrame> Decode(std::span<const uint8_t> b) {
     if (b.size() <= 16) return {};
     const auto tag = LoadBE32(b.data(), 0);
-    if (tag != 0x50415231 && tag != 0x50415233) return {};
-    const size_t stride = tag == 0x50415233 ? 44 * 4 : 40 * 4;
-    if (b.size() > 16 + WorldFrame::kCars * stride || (b.size() - 16) % stride) return {};
+    const bool cursor = tag == 0x50415234;
+    if (tag != 0x50415231 && tag != 0x50415233 && !cursor) return {};
+    const size_t stride = tag == 0x50415231 ? 40 * 4 : 44 * 4;
+    const size_t header = cursor ? 20 : 16;
+    if (b.size() <= header || b.size() > header + WorldFrame::kCars * stride ||
+        (b.size() - header) % stride) return {};
     ParkedFrame result{LoadBE32(b.data(), 4), LoadBE64(b.data(), 8), {}};
     if (!result.tick || result.tick % 30) return {};
-    b = b.subspan(16);
+    if (cursor) {
+      result.stream_cursor = LoadBE32(b.data(), 16);
+      if (*result.stream_cursor > max_classes) return {};
+    }
+    b = b.subspan(header);
     while (!b.empty()) {
       const auto id = LoadBE32(b.data(), 0);
       if (!id || result.cars.contains(id)) return {};
       auto& state = result.cars[id];
       auto get = [&](size_t i) { return std::bit_cast<float>(LoadBE32(b.data(), 4*i)); };
-      state.interpolation = get(1);
+      state.stream_priority = get(1);
       for (int i = 0; i < 3; ++i) {
         state.forward[i] = get(2+i);
         state.previous[i] = get(5+i);
       }
       for (size_t i = 0; i < state.wheel_history.size(); ++i) state.wheel_history[i] = get(8+i);
-      if (tag == 0x50415233) {
+      if (tag != 0x50415231) {
         auto& suspension = state.suspension.emplace();
         for (size_t i = 0; i < suspension.size(); ++i) suspension[i] = get(40+i);
       }
@@ -427,11 +460,14 @@ struct WorldChannel {
     }
     return queued >= 4 || (!incoming.empty() && incoming.rbegin()->first > frame);
   }
-  std::optional<WorldFrame> Take(uint32_t frame) {
+  std::optional<WorldFrame> Take(uint32_t frame, uint16_t* wake_mask = nullptr) {
+    if (wake_mask) *wake_mask = 0;
     std::lock_guard lock(mutex);
     auto end = incoming.upper_bound(frame);
     if (end == incoming.begin()) return {};
     auto packet = std::move(std::prev(end)->second);
+    if (wake_mask && packet.frame == frame && end != incoming.end())
+      *wake_mask = ParkedWakeMask(packet, end->second);
     incoming.erase(incoming.begin(), end);
     if (frame - packet.frame > 12) return {};
     return packet;

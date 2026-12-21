@@ -22,6 +22,7 @@ void AudioReleaseHandle(PPCContext&, uint8_t*, GuestFunction original);
 
 void DamageEntry(PPCContext&, uint8_t*, GuestFunction original);
 void FireWeaponTracked(PPCContext&, uint8_t*, GuestFunction original);
+void Mp16CharacterImpulse(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16WaterHeight(PPCContext&, uint8_t*, GuestFunction original);
 void Mp16TrafficDriver(PPCContext&, uint8_t*, GuestFunction);
 void Mp16VehicleTick(PPCContext&, uint8_t*, GuestFunction);
@@ -280,6 +281,7 @@ struct GuestCalls {
   GuestFunction close_save_record = nullptr;
   GuestFunction insert_damage_entry = nullptr;
   GuestFunction set_parked_transform = nullptr;
+  GuestFunction wake_body = nullptr;
 };
 
 }  // namespace crackdown::hooks

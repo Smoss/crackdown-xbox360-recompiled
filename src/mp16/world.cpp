@@ -19,6 +19,7 @@ struct Vehicle {
   uint32_t object = 0, body = 0, motion = 0, seen = 0, host = 0, last = 0;
   uint32_t driver = 0;
   Car state;
+  bool restored = false;
 };
 struct Simulation {
   uint32_t session = 0, frame = 0, next = 0, target = 0;
@@ -28,7 +29,7 @@ struct Simulation {
   BlastCursor dispatched;
   uint32_t batch = 0, next_blast = 0;
   int slot = 0;
-  bool replay = false;
+  bool replay = false, restored = false;
   uint32_t blast_object = 0, instigator = 0;
   std::array<unsigned, kSeats> active{};
   std::map<uint32_t, Vehicle> vehicles;
@@ -248,6 +249,35 @@ uint32_t SuspensionArray(uint8_t* base, uint32_t object) {
   return Plausible(wheels) && !(wheels & 15) && mem.Writable(wheels, 4*192) ? wheels : 0;
 }
 
+// TU6 82141C30 refreshes one class per tick, including each vehicle's
+// shared priority at +228. Reconstruct the order used by 824A99B8 from
+// the local tree. Limit visits even for a cycle or a damaged sentinel.
+struct StreamClasses {
+  uint32_t cursor = 0;
+  std::array<uint32_t, ParkedFrame::max_classes + 1> nodes{};
+  uint32_t count = 0;
+
+  bool Read(uint8_t* base) {
+    if (Layout().campaign_version != 6) return false;
+    const auto mem = CheckedMemory::ForGuestThread();
+    const auto manager = mem.Load32(Layout().streaming).value_or(0);
+    if (!Plausible(manager) || !mem.Writable(manager, 776)) return false;
+    cursor = manager + 772;
+    const auto end = nodes[0] = Load32(base, manager + 276);
+    if (!Plausible(end) || !mem.Readable(end, 22) || !Load8(base, end + 21)) return false;
+    unsigned visits = 0;
+    auto visit = [&](auto&& self, uint32_t p) -> bool {
+      if (p == end) return true;
+      if (++visits > ParkedFrame::max_classes || !Plausible(p) ||
+          !mem.Readable(p, 22) || Load8(base, p + 21)) return false;
+      if (!self(self, Load32(base, p))) return false;
+      nodes[++count] = p;
+      return self(self, Load32(base, p + 8));
+    };
+    return visit(visit, Load32(base, end + 4)) && count && nodes[1] == Load32(base, end);
+  }
+};
+
 void CaptureParked(uint8_t* base, const WorldFrame& packet, bool publish) {
   ParkedFrame saved{packet.frame, packet.checksum, {}};
   for (const auto& goal : packet.cars) {
@@ -261,7 +291,7 @@ void CaptureParked(uint8_t* base, const WorldFrame& packet, bool publish) {
     if (!HasParkedHistory(base, *v, goal)) continue;
     const auto object = v->object;
     ParkedCar state;
-    state.interpolation = LoadFloat(base, object + 228);
+    state.stream_priority = LoadFloat(base, object + 228);
     state.forward = ReadPoint(base, object + 2032);
     state.previous = ReadPoint(base, object + 2176);
     for (uint32_t i = 0; i < state.wheel_history.size(); ++i)
@@ -276,6 +306,11 @@ void CaptureParked(uint8_t* base, const WorldFrame& packet, bool publish) {
   if (saved.cars.empty()) return;
   if (std::any_of(saved.cars.begin(), saved.cars.end(), [](const auto& item) { return !item.second.suspension; }))
     for (auto& [id, state] : saved.cars) state.suspension.reset();
+  StreamClasses classes;
+  if (saved.cars.begin()->second.suspension && classes.Read(base)) {
+    for (uint32_t i = 0; i <= classes.count; ++i)
+      if (classes.nodes[i] == Load32(base, classes.cursor)) saved.stream_cursor = i;
+  }
   std::lock_guard guard(world.mutex);
   if (world.epoch == sim.session) world.parked = std::move(saved);
 }
@@ -291,10 +326,11 @@ void RestoreParked(uint8_t* base, const WorldFrame& packet) {
   for (const auto& goal : packet.cars) {
     const auto it = saved->cars.find(goal.id);
     if (it == saved->cars.end()) continue;
-    const auto* v = Match(goal);
+    auto* v = Match(goal);
     if (!v || v->last != packet.frame || !HasParkedHistory(base, *v, goal) ||
         Distance(v->state.position, goal.position) > .01f) continue;
     const auto object = v->object;
+    v->restored = true;
     const auto& state = it->second;
     if (state.suspension && SleepingCorrection(base, *v, goal)) {
       if (const auto wheels = SuspensionArray(base, object)) {
@@ -305,7 +341,7 @@ void RestoreParked(uint8_t* base, const WorldFrame& packet) {
         }
       }
     }
-    StoreFloat(base, object + 228, state.interpolation);
+    StoreFloat(base, object + 228, state.stream_priority);
     for (int i = 0; i < 3; ++i) {
       StoreFloat(base, object + 2032 + 4*i, state.forward[i]);
       StoreFloat(base, object + 2176 + 4*i, state.previous[i]);
@@ -313,6 +349,11 @@ void RestoreParked(uint8_t* base, const WorldFrame& packet) {
     for (uint32_t i = 0; i < state.wheel_history.size(); ++i)
       StoreFloat(base, object + 6144 + 4*i, state.wheel_history[i]);
     ++restored;
+  }
+  StreamClasses classes;
+  if (restored && saved->stream_cursor && classes.Read(base) && *saved->stream_cursor <= classes.count) {
+    Store32(base, classes.cursor, classes.nodes[*saved->stream_cursor]);
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint stream class={}/{}", *saved->stream_cursor, classes.count);
   }
   CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint parked tick={} restored={}/{}",
       packet.frame, restored, saved->cars.size());
@@ -678,6 +719,7 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
   }
   sim.slot = slot;
   if (restoring) {
+    sim.restored = true;
     for (auto& [key, vehicle] : sim.vehicles)
       vehicle.seen += frame - sim.frame - 1;
   }
@@ -731,9 +773,11 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
       }
     }
   }
+  uint16_t wake_mask = 0;
+  const bool lookahead = sim.restored && SelectedGuest().calls->wake_body && (Mp16ReplayTest() || catching_up);
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
     Publish(ctx,base,scratch,driven,traffic,agents,occupied,capture);
-  else if (auto packet = world.Take(frame)) {
+  else if (auto packet = world.Take(frame, lookahead ? &wake_mask : nullptr)) {
     if (restoring) {
       Apply(ctx,base,scratch,*packet,true);
       RestoreParked(base, *packet);
@@ -741,10 +785,39 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
     Checksum(ctx,base,*packet,false,agents);
     if (capture) CaptureParked(base, *packet, false);
     if (!restoring) Apply(ctx,base,scratch,*packet,false);
+    for (size_t i = 0; wake_mask && i < packet->cars.size(); ++i) {
+      if (!(wake_mask & (1u << i))) continue;
+      const auto& car = packet->cars[i];
+      auto* v = Match(car);
+      if (!v || !v->restored || !ReadVehicle(base, *v) || !SleepingCorrection(base, *v, car)) continue;
+      // Moving the chassis to its own position changes rounding in the
+      // orientation matrix. Activate the island without rewriting the pose.
+      auto wake = ctx;
+      wake.r3.u64 = v->body;
+      SelectedGuest().calls->wake_body(wake, base);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint wake car={} frame={}", car.id, frame);
+    }
     DispatchBlasts(ctx,base,scratch,*packet);
   }
 }
 }  // namespace crackdown::mp16
+
+void crackdown::hooks::Mp16CharacterImpulse(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  // TU6's character contact path can call applyLinearImpulse with an
+  // exactly zero vector. This still activates the whole island. A restored
+  // world has its own contact timing, so defer sleeping cars to host motion.
+  if (fixed_step && sim.restored && uint32_t(ctx.lr) == kTu6CharacterImpulseReturn &&
+      guest::CheckedMemory::ForGuestThread().Readable(ctx.r4.u32, 12) &&
+      ReadPoint(base, ctx.r4.u32) == Point{}) {
+    for (auto& [key, v] : sim.vehicles) {
+      if (v.body != ctx.r3.u32 || !v.restored || v.last != sim.frame) continue;
+      if (ReadVehicle(base, v) && SleepingCorrection(base, v, v.state)) return;
+      break;
+    }
+  }
+  original(ctx, base);
+}
 
 void crackdown::hooks::Mp16WaterHeight(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   // Ocean queries normally interpolate two double-buffered render

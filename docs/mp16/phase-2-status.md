@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint | Motion during transfer can still prevent admission. Idle starts and direct restores during traffic remain unverified |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. Other vehicle types and drivers still need coverage |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3334,4 +3334,91 @@ host log includes the later live join and is verified separately above.
 ```powershell
 $logs = 1645..1647 | ForEach-Object { "build/mp16-evidence/1645/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 130 --resume-objects --resume-from $logs[0] --replay build/mp16-evidence/1666/crackdown_1666.log @logs
+```
+
+### TU6 parked cars waking during checkpoint catch-up
+
+The 12,000-tick garage recording from 1576–1578 reproduced the
+in-flight motion failure without a live network. Full replay 1667
+exported 4,500. The first two parked cars started moving at 4,853.
+Resume 1668 failed at 4,860. Reapplying the transform in 1669 woke
+both cars but introduced a rounding difference on the first car.
+
+TU6 82A140F8 activates a sleeping simulation island without touching
+the pose. During checkpoint catch-up the input queue holds one frame
+until the following host sample is buffered, then releases the last
+input at the replay or admission boundary. Match stable ID, type and
+origin across consecutive packets. Only previously restored, intact,
+sleeping garage cars can request activation. No extra network fields
+or changes to checksum comparison are needed.
+
+Logs 1670–1671 passed 4,860 but failed at 9,030. The restored
+character contact path at 822E088C delivered zero impulses at 9,021
+and 9,023. The first one woke the cars a second time. Diagnostic 1672
+matched after skipping those empty contacts. The TU6 hook now checks
+that call site, an exactly zero impulse, a current replica and a
+sleeping restored garage car. Other impulses use the original routine.
+
+The release build in 1673 matched all 3,012 individual checks across
+251 samples from 4,500 through 12,000 with final input hash
+`733B9DD3D507873F`. All 400 samples on each of the original three
+machines agreed with full playback through the recording endpoint.
+The later fourth player in those live logs joined after the recording
+ended. The parked wake verifier rejected a missing activation, an
+incorrect vehicle ID and an altered position.
+
+### Streaming priority during checkpoint catch-up
+
+In the docks route, the previous solution still failed at 5,010 during
+a fourth player's live join (1674–1677). The host's scripted first move
+could vary by one sample with rendering cadence. The docks diagnostic
+now applies its forward actions on ticks 94 through 138. Recording
+1681–1683 reproduced the failure in offline resume 1685. The first
+difference was the first garage car's shared streaming priority at
++228. Poses, suspension and wheel histories agreed.
+
+TU6 82141C30 advances an ordered class iterator at manager +772 each
+tick. At 4,500 the full replay in 1686 was at the end sentinel. Resume
+1687 was one class behind. The two refreshed vehicle priorities on
+5,007 and 5,008 respectively. PAR4 adds one word to PAR3 with the
+iterator's one-based rank or zero for the sentinel. The receiving game
+walks its own bounded class tree to resolve the rank. Legacy PAR1 and
+PAR3 records remain readable. The ordinary world packet is unchanged.
+
+Replay 1688 exported 4,500 from the same recording. Resume 1689 restored
+nine parked cars and class 0/5. The first car woke at 5,002 and matched
+the host's position and speed at 5,010. All 372 individual checks in
+31 samples through 5,400 agreed, with final hash `C79789952FDFFD62`.
+
+The interrupted 1690–1692 session ended with three players. In
+1693–1696 the host offered tick 4,500 before the cars moved. Seat
+four restored class 0/5 and all nine parked cars. It reproduced the
+wake at 5,002 and the host's speed of 0.102 at 5,010. All four logs
+recorded the same admission at 5,731, mask 15 and input hash
+`FA4D47CF13652A7E`. The three survivors detached seat four at 6,864
+and agreed at 7,050. The host log lacks the 3,150 comparison, so the
+full-run verifier rejected this batch.
+
+Run 1697–1700 preserved the 3,150 sample and joined seat four at
+5,429. During a slowdown the late player's 1.5-second input produced
+only 0.16 m of movement. The verifier correctly rejected it. The
+docks diagnostic now schedules 45 forward samples for the late owner
+starting 164 ticks after admission, independently of render rate.
+Other routes continue using ordinary input capture.
+
+The repeat in 1701–1704 passed the full verifier. Three players agreed
+on five moving docks vehicles at 1,200 and seat two's respawn at 1,742.
+The guest restored 47,577 bytes at 4,500, woke car one at 5,002 and
+matched its position and speed at 5,010. Setup took 1.83 seconds.
+Replaying 1,106 ticks took 5.81 seconds including handoff. Seat four
+joined at 5,606 with hash `9EB081B06F37F6A5` and moved 11.88 m on all
+four machines. Each guest matched 247 individual object checks from
+5,610 through 6,150. All three survivors released the fourth agent at
+6,173 and matched through 6,480. The checkpoint was captured while
+parked. This does not validate capturing a moving vehicle or replaying
+a driver in transit.
+
+```powershell
+$logs = 1701..1704 | ForEach-Object { "build/mp16-evidence/1701/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 205 --late-seat 4 --docks-join --checkpoint-join --parked-wake --fast-output --drop 4 @logs
 ```

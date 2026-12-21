@@ -412,6 +412,7 @@ data,mp16_get_skills,82299350,822C1B10,,,,,Playable agent skill getter from live
 layout,mp16_skill_virtual,1220,1240,,,,,registration skill getter vtable slot
 layout,mp16_character_skills,9056,7104,,,,,skill component from getter
 data,mp16_water_manager,82DE4338,82E7B7F0,,,,,TU6 ocean surface manager
+fn,MP16 character impulse,,8234AF68,,7D8802A6,,80,TU6 linear impulse after character contact at 822E088C
 fn,MP16 water height,825D44D0,82640AB8,7D8802A6,7D8802A6,688,788,TU6 surface height with optional render texture displacement; ratio 0.93
 site,crackdown_mp16_crowd_view,82345378,8237AA40,3D608207,3D608207,,,Build crowd frustum from simulation pose
 fn,MP16 traffic driver filter,825942F0,825FFA18,3D6082C6,3D6082CF,492,492,AI vehicle link at +276 and previous pedal input at +2536 initialized to zero by 82593988 and 825FF0B0; ratio 1.00
@@ -427,6 +428,7 @@ fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
 fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
 fn,MP16 explosion,82374E60,823B4380,7D8802A6,7D8802A6,132,132,TU6 explosion manager dispatch; ratio 1.00
 call,MP16 set parked transform,,82A11A00,,7C6B1B78,,16,TU6 motion virtual +80 without world activation
+call,MP16 wake parked body,,82A140F8,,80830054,,88,TU6 request activation of a sleeping Havok island without changing the transform
 call,MP16 move rigid body,82989DA0,82A12C78,7D8802A6,7D8802A6,68,68,TU6 Havok setTransform and world notification; ratio 1.00
 call,MP16 vehicle destruction,824DDB58,8253C228,7D8802A6,7D8802A6,320,320,TU6 vehicle destruction and explosion; ratio 1.00
 call,MP16 recompute sync checksum,8231B8E8,8234F5B8,7D8802A6,7D8802A6,236,236,TU6 checksum manager recompute called from type 8 check; ratio 1.00
@@ -468,6 +470,7 @@ data,mp16_gang_manager,82DE27F4,82E79C54,,,,,TU6 pointer vector at gang manager+
 data,mp16_gang_clock,83071080,83095FAC,,,,,TU6 millisecond clock sampled in 8240D800; base 823C6C88
 return,mp16_gang_reset_return,824F3BE4,82554658,3929FFFF,3929FFFF,,,TU6 controller r30 clears its gang ratings; base controller r29
 return,mp16_enforcer_event_return,824F40BC,82554A9C,817A141C,7F23CB78,,,TU6 controller r25 reports event type zero; base controller r25 bank r31
+return,mp16_character_impulse_return,,822E0890,,39610870,,,TU6 character contact after applying linear impulse
 return,mp16_enforcer_actor_return,,8240D5AC,,2B030000,,,TU6 enforcer initial controller check
 return,mp16_enforcer_ally_return,,8240D64C,,2B030000,,,TU6 enforcer second controller check
 note,MP16 city loop,82336190,8236B390,,,,,Walks character controller list at manager+276

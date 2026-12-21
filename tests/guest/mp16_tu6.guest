@@ -107,6 +107,9 @@ run point_blast sub_823B3A08
 host dispatch_blast sub_823B4380
 run move_body sub_82A12C78
 host notify_body sub_82A12A40
+run wake_body sub_82A140F8
+run apply_impulse sub_8234AF68
+host activate_island sub_82A221B8
 run set_transform sub_82A11A00
 run set_linear sub_82A11A20
 run set_angular sub_82A11A30

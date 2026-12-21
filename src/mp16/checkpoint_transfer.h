@@ -123,6 +123,28 @@ struct CheckpointSender {
   }
 };
 
+// Keep one input back until its following physics packet is in the
+// channel. The game thread can then wake a sleeping island before the
+// first moving sample, even across a page or pump boundary.
+struct CheckpointInputs {
+  std::optional<Frame> held;
+
+  template<class Submit>
+  bool Flush(Submit submit) {
+    if (!held) return true;
+    if (!submit(*held)) return false;
+    held.reset();
+    return true;
+  }
+
+  template<class Submit>
+  bool Push(const Frame& frame, Submit submit) {
+    if (held && (held->tick + 1 != frame.tick || !Flush(submit))) return false;
+    held = frame;
+    return true;
+  }
+};
+
 struct CheckpointReceiver {
   uint32_t tick = 0, next = 0;
   Bytes data;

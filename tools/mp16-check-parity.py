@@ -322,6 +322,38 @@ def check_fast_output(log, tick):
     print(f"Replay skipped {events[0][1]} draws and muted {events[0][2]} mixer frames through tick {tick}.")
 
 
+def check_parked_wake(source, comparison, first, end):
+    """Require an actual parked-to-moving transition during checkpoint catch-up."""
+    wakes = re.findall(r"\[MP16\] checkpoint wake car=(\d+) frame=(\d+)", comparison)
+    if not wakes or len(wakes) != len(set(wakes)):
+        raise ValueError("missing or repeated parked car activation")
+
+    def cars(log):
+        result = {}
+        for tick, car, position, speed in re.findall(
+                r"\[WORLD\] local=\d+ tick=(\d+) host=(\d+) xyz=(\S+) speed=(\S+)", log):
+            tick = int(tick)
+            if first <= tick <= end and tick % 30 == 0:
+                if (tick, car) in result:
+                    raise ValueError(f"duplicate car {car} at {tick}")
+                result[tick, car] = position, float(speed)
+        return result
+
+    host, restored = cars(source), cars(comparison)
+    for car, tick in wakes:
+        tick = int(tick)
+        before = tick // 30 * 30
+        after = before + 30
+        if not first <= before < after <= end:
+            raise ValueError(f"activation outside verified interval at {tick}")
+        for key in ((before, car), (after, car)):
+            if key not in host or restored.get(key) != host[key]:
+                raise ValueError(f"missing or different sample for car {car} at {key[0]}")
+        if host[before, car][1] != 0 or not host[after, car][1] > 0:
+            raise ValueError(f"expected car {car} to start moving after {tick}")
+        print(f"Car {car} woke at {tick} and matched host position and speed at {after}.")
+
+
 def check_docks_join(logs, host, admission, end, restored=None):
     """Require traffic and respawn on every timeline covering the split."""
     source = logs[1]
@@ -1893,6 +1925,7 @@ def main():
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
     parser.add_argument("--docks-join", action="store_true", help="require docks traffic, regeneration and full object parity")
+    parser.add_argument("--parked-wake", action="store_true", help="verify a parked car wakes during checkpoint catch-up")
     parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to a late or returning player")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
@@ -1900,6 +1933,8 @@ def main():
     parser.add_argument("--resume-from", type=Path, help="checkpoint export log or originating live host log")
     parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
+    if args.parked_wake and not (args.resume_objects or args.checkpoint_join or args.rolling_join):
+        parser.error("--parked-wake requires --resume-objects, --checkpoint-join or --rolling-join")
     if args.resume_objects and not args.resume_from:
         parser.error("--resume-objects requires --resume-from")
     if args.resume_from and (not args.replay or args.checkpoints):
@@ -2048,6 +2083,8 @@ def main():
         if first > boundary:
             raise ValueError("checkpoint follows the last verified pre-admission sample")
         checkpoint_timing(logs[resumed], first, expected[recipient], recipient)
+        if args.parked_wake:
+            check_parked_wake(logs[by_slot[1]], logs[resumed], first, boundary)
         if returning:
             source = logs[by_slot[1]]
             if first >= removed:
@@ -2103,6 +2140,8 @@ def main():
                 raise ValueError("invalid checkpoint tick")
             if args.resume_objects:
                 check_ordered_objects(source, log, first, end, host, slots)
+                if args.parked_wake:
+                    check_parked_wake(source, log, first, end)
         slot, _, playback, spawns = read(args.replay, end, len(slots), first_frame=first)
         if slot != 1 or spawns != expected:
             raise ValueError("replay roster or spawn timing changed")

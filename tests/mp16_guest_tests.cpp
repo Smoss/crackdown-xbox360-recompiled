@@ -21,6 +21,42 @@ using namespace crackdown;
 using namespace crackdown::mp16;
 using namespace guest_test;
 
+static unsigned activations = 0, impulses = 0;
+static constexpr uint32_t kApplyLinear = 0x82200020;
+static constexpr uint32_t kIsland = world + 1536;
+REX_EXTERN(activate_island) {
+  CHECK(ctx.r3.u32 == world && ctx.r4.u32 == kIsland);
+  ++activations;
+}
+
+static void CheckWake(uint8_t* base) {
+  StoreBE32(base + chassis, 84, kIsland);
+  auto wake = [&] {
+    auto ctx = Registers(chassis);
+    wake_body(ctx, base);
+  };
+  StoreBE32(base + chassis, 8, 0);
+  wake();
+  StoreBE32(base + chassis, 8, world);
+  base[kIsland + 40] = 1;
+  wake();
+  base[kIsland + 40] = 0;
+  base[chassis + 145] = 1;
+  wake();
+  CHECK(activations == 0);
+  base[chassis + 145] = 0;
+  wake();
+  CHECK(activations == 1 && moved == 1);
+
+  // A real impulse wakes the body and invokes the motion's linear
+  // impulse virtual. The standalone wake above must not invoke it.
+  CHECK(!impulses);
+  StoreBE32(base + world, 92, kApplyLinear);
+  auto ctx = Registers(chassis, transform + 48);
+  apply_impulse(ctx, base);
+  CHECK(activations == 2 && impulses == 1);
+}
+
 static std::set<uint32_t> nodes;
 static uint32_t next_node = kHeap + 0x200000;
 static uint32_t queued = 0;
@@ -240,6 +276,12 @@ void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
   if (SkillVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
+  if (target == kApplyLinear) {
+    CHECK(ctx.r3.u32 == motion && ctx.r4.u32 == transform + 48);
+    CHECK(LoadBE32(base + ctx.r4.u32, 0) == std::bit_cast<uint32_t>(34.f));
+    ++impulses;
+    return;
+  }
   if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (CameraVirtual(ctx, target)) return;
   if (target == kGridRadius || target == kGridHeight) {
@@ -277,6 +319,7 @@ int main() {
   if (!base) return 1;
   CheckPersonalRecords(base, kLayoutTitleUpdate6);
   CheckWorld(base, kLayoutTitleUpdate6);
+  CheckWake(base);
   CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);

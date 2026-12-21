@@ -341,6 +341,7 @@ inline constexpr uint32_t kTu6Action2Vtable = 0x8208E2C0;
 inline constexpr uint32_t kTu6ActionRandom = 0x82EE6A58;
 inline constexpr uint32_t kTu6IdleClock = 0x83095FA8;
 inline constexpr uint32_t kTu6Action15Vtable = 0x8208E518;
+inline constexpr uint32_t kTu6CharacterImpulseReturn = 0x822E0890;
 inline constexpr uint32_t kTu6VehiclePhysicsVtable = 0x820BC5A8;
 inline constexpr uint32_t kTu6AgentDriftVtable = 0x8208C6D4;
 inline constexpr uint32_t kTu6AnimationManager = 0x82E7981C;

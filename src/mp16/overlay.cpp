@@ -139,6 +139,8 @@ struct Session {
     return checkpoint_sender.AdmissionLimit(*history, launch_roster.initial, checkpoint_recipient != 0);
   }
   jip::CheckpointReceiver checkpoint_receiver;
+  jip::CheckpointInputs replay_inputs;
+  uint32_t docks_walk = 0;
   jip::Admission profile;
   std::optional<jip::Admission> admission;
   double pull_at = 0, grant_at = 0, page_deadline = 0;
@@ -323,7 +325,12 @@ struct Session {
         std::lock_guard guard(world.mutex);
         world.incoming.emplace(t, std::move(w.mapped()));
       }
-      if (!QueueInputFrame(f.mapped())) return FailJoin("overflow");
+      if (!(cp ? replay_inputs.Push(f.mapped(), QueueInputFrame) : QueueInputFrame(f.mapped())))
+        return FailJoin("overflow");
+      SetReplayReady(cursor.tick - unsigned(replay_inputs.held.has_value()));
+    }
+    if (admission && cursor.tick == admission->tick && replay_inputs.held) {
+      if (!replay_inputs.Flush(QueueInputFrame)) return FailJoin("overflow");
       SetReplayReady(cursor.tick);
     }
     if (cursor.tick >= requested_until || now >= pull_at) {
@@ -627,6 +634,17 @@ struct Session {
         if (Mp16KeysSmoke())
           MenuPad::ApplyKeys(pad, MenuPad::KeysSmokeButtons(engine->tick(), slot, Mp16AutoSeats(), Mp16KeysDamage()));
       }
+      // A wall-clock hold varies by one sample with render pacing.
+      // Reproduce the docks recording's three forward action bytes on
+      // exactly 45 simulation ticks, including the configured pad delay.
+      if (Mp16DocksJoinTest()) {
+        const auto tick = engine->tick() + lobby.settings.delay;
+        // Keep the start tick after the admission record expires.
+        if (slot == 1) docks_walk = 94;
+        else if (admission && slot == admission->slot) docks_walk = admission->tick + 164;
+        if (docks_walk && tick >= docks_walk && tick < docks_walk + 45)
+          pad[3] = pad[44] = pad[60] = 127;
+      }
       if (missing) pad = {};
       if (awaiting_respawn && !missing) {
         pad[kRespawnChoice] = respawn_choice;
@@ -658,7 +676,7 @@ struct Session {
         }
         recorder.Input(*f);
         if (history && (!admission || !closed || f->tick < admission->tick)) history->Input(*f);
-        if (Mp16JoinTest() && ((slot == 1 && f->tick == 90) ||
+        if (Mp16JoinTest() && !Mp16DocksJoinTest() && ((slot == 1 && f->tick == 90) ||
             (admission && slot == admission->slot && f->tick == admission->tick + 160)))
           menu_pad.Move(MenuPad::Forward, 1500);
         // Exercise the ordinary device capture path. The standalone
@@ -708,6 +726,7 @@ struct Session {
 // Single-process catch-up diagnostic. Drive a fresh TU6 campaign from
 // the recorded launch without creating a room or sending any live pads.
 struct ReplayTest {
+  jip::CheckpointInputs replay_inputs;
   std::optional<jip::Checkpoint> checkpoint;
   std::optional<ParkedFrame> parked_preview;
   std::streampos tail_offset = -1;
@@ -857,8 +876,10 @@ struct ReplayTest {
         std::lock_guard guard(world.mutex);
         world.incoming.emplace(frame->tick, std::move(*sample));
       }
-      if (!QueueInputFrame(*frame)) return Finish("overflow");
-      if (Mp16FastReplay()) SetReplayReady(cursor->tick);
+      if (!(checkpoint ? replay_inputs.Push(*frame, QueueInputFrame) : QueueInputFrame(*frame)))
+        return Finish("overflow");
+      if (frame->tick == limit && !replay_inputs.Flush(QueueInputFrame)) return Finish("overflow");
+      if (Mp16FastReplay()) SetReplayReady(cursor->tick - unsigned(replay_inputs.held.has_value()));
     }
   }
 };
