@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. All four agents and nine cars matched at frame 1500. All nine cars still matched at 1530. Seats 1 and 4 diverged. This path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Offline recovery matched all 273 object checks from frame 1500 through 2100. Frame 900 missed two traffic vehicles. Live checkpoint transfer and recovery remain unverified |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2820,3 +2820,55 @@ Logs 1521 and 1522 repeated the early control with PAR3. The
 tick 150 restore matched all 943 individual object checks through
 2100, including all 66 samples, spawn times and the input hash.
 The release build and 13 selected headless tests passed.
+
+### 2C · Camera obstruction history
+
+Logs 1523 and 1524 traced TU6 822B4190 during 822B45D0. At 1501
+and 1529 the fourth camera hit the same class of obstacle at the
+same ray fraction (0.67953545). The full run retained a shorter
+distance fraction (0.34508982) and a timer of 0.88. The restore
+had 0.6795193 and zero. This also changed the best viewing angle
+for seat 1 because 822C9F60 iterates all player cameras.
+
+ANI4 adds four bounded floats per seat for the ordinary on-foot
+camera. Require the controller and camera links in both directions,
+a player camera and the same mode. No collision objects, pointers
+or presentation matrices are serialized. ANI1–ANI3 remain readable.
+
+Logs 1525 and 1526 matched all four seats and nine vehicles from
+1500 through 1620. Logs 1527 and 1528 reproduced the next failure.
+At 1650 only seat 3 differed. Its original first and fifth animation
+layers changed clips from 2001 and 2101 to 113006 and 113106.
+The restored character stayed idle. The late path is still offline.
+
+### 2C · Exact replay from the late TU6 checkpoint
+
+Logs 1529 and 1531 identified the armed deadline on action 2.
+Log 1530 stayed in the launcher. TU6 8233B888 schedules the
+variation 500–1999 frames ahead and 8233BEA0 starts it after the
+deadline. ANI5 stores the remaining frames, including zero, on
+the guest's action clock. Require the same action owner and armed
+flag. At tick 1500 seats 1–4 had 165, 956, 135 and 710 frames left.
+
+Logs 1532–1535 matched through 1650. At 1680 the host's clip
+time was exactly 0.5 seconds in both runs but the game picked
+113004 instead of 113006. The random state differed at the
+boundary. The TU6 offline CP18 header adds that single shared
+32-bit value to CP17. Restore it once after setting up the players.
+No future choices or later frame values are supplied to the guest.
+
+Log 1536 reproduced the original four-player session for all 70
+samples. Log 1537 loaded its tick 1500 snapshot after 330 setup
+ticks. All 273 object comparisons (four agents and nine vehicles
+at 21 sample times), the campaign, spawn times and the final input
+hash `6162DFD075FC9DB2` matched through tick 2100. The simulation
+reported 4.28 seconds including setup, excluding initial level load.
+This proves one offline route. It does not resolve the missing
+traffic at tick 900 or establish live checkpoint admission.
+
+On the cleaned release build logs 1538 and 1539 matched all 943
+object comparisons from tick 150 through 2100. Log 1540 restored
+the late export again and matched all 273 comparisons in 4.59
+simulation seconds. All 13 selected headless tests passed with no
+compiler warnings. These checks replay one recorded shared world
+in isolated processes. They do not exercise a new network admission.

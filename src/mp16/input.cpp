@@ -777,11 +777,12 @@ static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
 // embedded action controller, not the character itself.
 template<unsigned Id>
 static uint32_t AgentAction(uint8_t* base, uint32_t body, bool write) {
-  static_assert(Id == 12 || Id == 15);
-  constexpr auto table = Id == 12 ? kTu6Action12Vtable : kTu6Action15Vtable;
-  constexpr auto size = Id == 12 ? 176u : 114u;
+  static_assert(Id == 2 || Id == 12 || Id == 15);
+  constexpr auto table = Id == 2 ? kTu6Action2Vtable : Id == 12 ? kTu6Action12Vtable : kTu6Action15Vtable;
+  constexpr auto size = Id == 2 ? 45u : Id == 12 ? 176u : 114u;
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  const auto p = guest::Load32(base, body + 3228 + 4*(Id+1));
+  constexpr auto index = Id == 2 ? Id : Id + 1;
+  const auto p = guest::Load32(base, body + 3228 + 4*index);
   if (!guest::Plausible(p) || !(write ? mem.Writable(p, size) : mem.Readable(p, size)) ||
       guest::Load32(base, p) != table || guest::Load32(base, p + 16) != body + 3200 ||
       (guest::Load32(base, p + 24) >> 16) != Id) return 0;
@@ -838,6 +839,21 @@ static std::optional<MotionLinks> AgentMovement(uint8_t* base, uint32_t body, bo
 
 constexpr std::array<uint32_t, 4> kActionSamples{48, 128, 144, 160};
 
+// The ordinary on-foot camera has a separate obstruction filter
+// for each controller. Skip other modes and detached cameras.
+static uint32_t AgentCamera(uint8_t* base, uint32_t body, bool write) {
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto controller = mem.Load32(body + 3184).value_or(0);
+  if (!guest::Plausible(controller) || mem.Load32(controller + 292) != body + 32) return 0;
+  const auto camera = mem.Load32(controller + Layout().controller_camera).value_or(0);
+  if (!guest::Plausible(camera) || !mem.Readable(camera, Layout().camera_allocation) ||
+      (write && !mem.Writable(camera, Layout().camera_allocation)) ||
+      guest::Load32(base, camera + Layout().camera_controller) != controller ||
+      !guest::Load8(base, camera + Layout().camera_player_flag) ||
+      guest::Load32(base, camera + Layout().camera_state) != 0) return 0;
+  return camera;
+}
+
 static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32_t body) {
   if (!AnimationOwner(base, body, false)) return {};
   jip::AgentAnimation result;
@@ -881,6 +897,22 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
       if (motion.Valid()) result.motion = motion;
     }
   }
+  if (result.motion) {
+    if (const auto camera = AgentCamera(base, body, false)) {
+      jip::CameraHistory history{guest::LoadFloat(base, camera + 6572), guest::LoadFloat(base, camera + 7064),
+                                 guest::LoadFloat(base, camera + 7068), guest::LoadFloat(base, camera + 7464)};
+      if (history.Valid()) result.camera = history;
+    }
+  }
+  // The guest triggers the idle variation strictly after the deadline.
+  // Preserve that relative delay without moving the shared world clock.
+  if (result.camera) {
+    const auto idle = AgentAction<2>(base, body, false);
+    if (idle && guest::Load8(base, idle + 44) == 1) {
+      const auto remaining = guest::Load32(base, idle + 36) - guest::Load32(base, kTu6IdleClock);
+      if (remaining < 2000) result.idle_remaining = remaining;
+    }
+  }
   read(result.upper, body + 1184);
   read(result.root, body + 4464);
   uint32_t address = body + 4704;
@@ -901,6 +933,10 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
 static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnimation& saved,
                              unsigned& resumed) {
   if (!AnimationOwner(base, body, true) || !saved.Valid()) return false;
+  const auto camera = saved.camera ? AgentCamera(base, body, true) : 0;
+  if (saved.camera && !camera) return false;
+  const auto idle = saved.idle_remaining ? AgentAction<2>(base, body, true) : 0;
+  if (saved.idle_remaining && (!idle || guest::Load8(base, idle + 44) != 1)) return false;
   auto write = [&](const jip::AnimationPose& pose, uint32_t address) {
     for (int i = 0; i < 4; ++i)
       for (int j = 0; j < 3; ++j)
@@ -946,6 +982,14 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
     guest::StoreFloat(base, movement + 316, motion.elapsed);
     guest::Store8(base, action + 113, motion.variant);
   }
+  if (saved.camera) {
+    guest::StoreFloat(base, camera + 6572, saved.camera->fraction);
+    guest::StoreFloat(base, camera + 7064, saved.camera->clear_time);
+    guest::StoreFloat(base, camera + 7068, saved.camera->collision);
+    guest::StoreFloat(base, camera + 7464, saved.camera->blocked_time);
+  }
+  if (saved.idle_remaining)
+    guest::Store32(base, idle + 36, guest::Load32(base, kTu6IdleClock) + *saved.idle_remaining);
   write(saved.upper, body + 1184);
   write(saved.root, body + 4464);
   uint32_t address = body + 4704;
@@ -1078,8 +1122,10 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   auto& saved = cp.combat.emplace();
   saved.milliseconds = guest::Load32(base, clock + 32);
   EquipmentView equipment;
-  bool capture_equipment = Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6;
+  const bool exporting = Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6;
+  bool capture_equipment = exporting;
   const auto mem = guest::CheckedMemory::ForGuestThread();
+  if (exporting) cp.action_random = mem.Load32(kTu6ActionRandom);
   for (int i = 0; i < kSeats; ++i) {
     if (!(f.mask & Bit(i+1))) continue;
     const auto controller = roster.controllers[i];
@@ -1097,7 +1143,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     state.last_damage = guest::Load32(base, body + offset);
     for (int j = 0; j < 3; ++j)
       state.view[j] = guest::LoadFloat(base, body + offset + 4 + 4*j);
-    if (Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6) {
+    if (exporting) {
       cp.damage.seats[i] = ExpiredEntries(base, body);
       if (capture_equipment) capture_equipment = equipment.Read(base, i, body);
       if (auto animation = CaptureAnimation(base, body)) cp.animations.emplace(i+1, *animation);
@@ -1873,6 +1919,12 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           guest::Store32(base, restore_clock + 32, cp->combat->milliseconds);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint combat tick={} ms={}",
               f.tick, cp->combat->milliseconds);
+        }
+        // Restore the shared action stream once, after all seat setup.
+        if (cp->action_random && (Layout().campaign_version != 6 ||
+            !guest::CheckedMemory::ForGuestThread().Store32(kTu6ActionRandom, *cp->action_random))) {
+          campaign_error = true;
+          return;
         }
         guest::Store32(base, timing + lockstep::kLogicalTickOffset, tick + f.tick - jip::SetupDuration(*cp));
         applied = f.tick;

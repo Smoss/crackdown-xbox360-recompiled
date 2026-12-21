@@ -991,6 +991,20 @@ void TestReplay() {
     const auto decoded_combat = jip::Checkpoint::Decode(data);
     CHECK(decoded_combat && decoded_combat->combat == extended.combat && decoded_combat->Encode() == data);
     CHECK(restored && !restored->combat);
+    for (uint32_t seed : {0u, 0x1f9a6600u, 0xffffffffu}) {
+      auto seeded = extended;
+      seeded.action_random = seed;
+      auto bytes = seeded.Encode();
+      CHECK(bytes.size() == data.size() + 4);
+      const auto replay = jip::Checkpoint::Decode(bytes);
+      CHECK(replay && replay->action_random == seed && replay->Encode() == bytes);
+      if (!bytes.empty()) {
+        bytes.pop_back();
+        CHECK(!jip::Checkpoint::Decode(bytes));
+      }
+      seeded.combat.reset();
+      CHECK(!seeded.Valid());
+    }
     if (!data.empty()) {
       auto legacy = data;
       legacy[3] = '6';
@@ -1157,6 +1171,28 @@ void TestReplay() {
       moving.resize(jip::AgentAnimation::extended_bytes);
       CHECK(!jip::AgentAnimation::Decode(moving, 3, 1500, full.hash));
     }
+    saved.camera = jip::CameraHistory{.34509f, 0.f, 1.f, .88f};
+    auto camera = saved.Encode(3, 1500, full.hash);
+    CHECK(camera.size() == jip::AgentAnimation::camera_bytes);
+    CHECK(jip::AgentAnimation::Decode(camera, 3, 1500, full.hash) == saved);
+    if (camera.size() == jip::AgentAnimation::camera_bytes) {
+      crackdown::StoreBE32(camera.data(), camera.size() - 4, 0x7fc00000);
+      CHECK(!jip::AgentAnimation::Decode(camera, 3, 1500, full.hash));
+      camera.resize(jip::AgentAnimation::motion_bytes);
+      CHECK(!jip::AgentAnimation::Decode(camera, 3, 1500, full.hash));
+    }
+    for (uint32_t remaining : {0u, 1999u}) {
+      saved.idle_remaining = remaining;
+      const auto idle = saved.Encode(3, 1500, full.hash);
+      CHECK(idle.size() == jip::AgentAnimation::idle_bytes);
+      CHECK(jip::AgentAnimation::Decode(idle, 3, 1500, full.hash) == saved);
+    }
+    saved.idle_remaining = 2000;
+    CHECK(!saved.Valid());
+    saved.idle_remaining.reset();
+    saved.camera->fraction = 1.01f;
+    CHECK(!saved.Valid());
+    saved.camera.reset();
     motion.prior[1] = 32;
     CHECK(!saved.Valid());
     motion.prior[1] = 4;

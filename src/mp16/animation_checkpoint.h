@@ -65,27 +65,46 @@ struct AgentMotion {
   }
 };
 
-// One bounded record per occupied seat, separate from the CP17 header.
+// TU6 retains the closest camera obstruction across frames even
+// when the next collision query returns a more distant surface.
+struct CameraHistory {
+  float fraction = 1, clear_time = 0, collision = 0, blocked_time = 0;
+  bool operator==(const CameraHistory&) const = default;
+  bool Valid() const {
+    return fraction >= 0 && fraction <= 1 && clear_time >= 0 && clear_time <= 86400 &&
+           (collision == 0 || collision == 1) && blocked_time >= 0 && blocked_time <= 2;
+  }
+};
+
+// One bounded record per occupied seat, separate from the checkpoint header.
 // No clip pointers, allocator state or guest object identities cross runs.
 struct AgentAnimation {
   AnimationPose upper, root;
   std::array<AnimationLayer, 6> layers{};
   std::optional<ActionPose> action;
   std::optional<AgentMotion> motion;
+  std::optional<CameraHistory> camera;
+  std::optional<uint32_t> idle_remaining;
 
   static constexpr size_t bytes = 17 + 2*48 + 6*72;
   static constexpr size_t extended_bytes = bytes + 48 + 4*12 + 4;
   static constexpr size_t motion_bytes = extended_bytes + 4*48 + 6*12 + 16 + 5;
+  static constexpr size_t camera_bytes = motion_bytes + 4*4;
+  static constexpr size_t idle_bytes = camera_bytes + 4;
   bool operator==(const AgentAnimation&) const = default;
 
   bool Valid() const {
-    return (!motion || (action && motion->Valid())) && (!action || action->Valid()) && upper.Valid() && root.Valid() &&
+    return (!idle_remaining || (camera && *idle_remaining < 2000)) &&
+           (!camera || (motion && camera->Valid())) &&
+           (!motion || (action && motion->Valid())) && (!action || action->Valid()) && upper.Valid() && root.Valid() &&
            std::all_of(layers.begin(), layers.end(), [](const auto& layer) { return layer.Valid(); });
   }
   Bytes Encode(int seat, uint32_t tick, uint64_t hash) const {
     if (!Bit(seat) || !tick || !Valid()) return {};
-    Bytes data(motion ? motion_bytes : action ? extended_bytes : bytes);
-    StoreBE32(data.data(), 0, motion ? 0x414e4933 : action ? 0x414e4932 : 0x414e4931);
+    Bytes data(idle_remaining ? idle_bytes : camera ? camera_bytes :
+               motion ? motion_bytes : action ? extended_bytes : bytes);
+    StoreBE32(data.data(), 0, idle_remaining ? 0x414e4935 : camera ? 0x414e4934 :
+              motion ? 0x414e4933 : action ? 0x414e4932 : 0x414e4931);
     StoreBE32(data.data(), 4, tick);
     StoreBE64(data.data(), 8, hash);
     data[16] = uint8_t(seat);
@@ -127,16 +146,24 @@ struct AgentAnimation {
       put(std::bit_cast<uint32_t>(motion->elapsed));
       put(std::bit_cast<uint32_t>(motion->previous));
       data[offset++] = motion->variant;
-      data[offset] = motion->contact_flag;
+      data[offset++] = motion->contact_flag;
     }
+    if (camera) {
+      for (float v : {camera->fraction, camera->clear_time, camera->collision, camera->blocked_time})
+        put(std::bit_cast<uint32_t>(v));
+    }
+    if (idle_remaining) put(*idle_remaining);
     return data;
   }
   static std::optional<AgentAnimation> Decode(std::span<const uint8_t> data, int seat,
                                                uint32_t tick, uint64_t hash) {
-    const bool has_motion = data.size() == motion_bytes;
+    const bool has_idle = data.size() == idle_bytes;
+    const bool has_camera = has_idle || data.size() == camera_bytes;
+    const bool has_motion = has_camera || data.size() == motion_bytes;
     const bool extended = has_motion || data.size() == extended_bytes;
     if ((!extended && data.size() != bytes) || !Bit(seat) || !tick || data[16] != seat ||
-        LoadBE32(data.data(), 0) != (has_motion ? 0x414e4933u : extended ? 0x414e4932u : 0x414e4931u) ||
+        LoadBE32(data.data(), 0) != (has_idle ? 0x414e4935u : has_camera ? 0x414e4934u :
+                                    has_motion ? 0x414e4933u : extended ? 0x414e4932u : 0x414e4931u) ||
         LoadBE32(data.data(), 4) != tick ||
         LoadBE64(data.data(), 8) != hash) return {};
     size_t offset = 17;
@@ -184,8 +211,10 @@ struct AgentAnimation {
       motion.elapsed = number();
       motion.previous = number();
       motion.variant = data[offset++];
-      motion.contact_flag = data[offset];
+      motion.contact_flag = data[offset++];
     }
+    if (has_camera) result.camera = CameraHistory{number(), number(), number(), number()};
+    if (has_idle) result.idle_remaining = get();
     if (!result.Valid()) return {};
     return result;
   }

@@ -188,7 +188,9 @@ struct Checkpoint {
   std::map<int, AgentAnimation> animations{};
   std::optional<Equipment> equipment{};
   ExpiredDamage damage{};
+  std::optional<uint32_t> action_random{};
   bool Valid() const {
+    if (action_random && (!combat || resume.format.version != 6)) return false;
     const AnimationPose* inactive = nullptr;
     for (const auto& [seat, animation] : animations) {
       if (!animation.motion) continue;
@@ -218,7 +220,7 @@ struct Checkpoint {
     if (!Valid()) return {};
     const auto manifest = resume.Encode();
     Bytes b(18);
-    StoreBE32(b.data(), 0, combat ? 0x43503137 : 0x43503136);  // CP17 or legacy CP16
+    StoreBE32(b.data(), 0, action_random ? 0x43503138 : combat ? 0x43503137 : 0x43503136);
     StoreBE32(b.data(), 4, tick);
     StoreBE64(b.data(), 8, hash);
     StoreBE16(b.data(), 16, uint16_t(manifest.size()));
@@ -247,6 +249,7 @@ struct Checkpoint {
         append(state.last_damage);
         for (float value : state.view) append(std::bit_cast<uint32_t>(value));
       }
+      if (action_random) append(*action_random);
     }
     if (b.size() > 4096) return {};
     return b;
@@ -254,7 +257,8 @@ struct Checkpoint {
   static std::optional<Checkpoint> Decode(std::span<const uint8_t> b, CampaignFormat format = {}) {
     if (b.size() < 18 || b.size() > 4096) return {};
     const auto magic = LoadBE32(b.data(), 0);
-    if (magic != 0x43503136 && magic != 0x43503137) return {};
+    const bool has_random = magic == 0x43503138;
+    if (magic != 0x43503136 && magic != 0x43503137 && !has_random) return {};
     const auto size = LoadBE16(b.data(), 16);
     if (size > b.size()-18) return {};
     auto manifest = ReplayStart::Decode(b.subspan(18, size), format);
@@ -268,8 +272,8 @@ struct Checkpoint {
       result.agents[i] = Pose{value(0), value(4), value(8), b[16], false, result.tick, value(12)};
       b = b.subspan(17);
     }
-    if (magic == 0x43503137) {
-      if (b.size() != 4u + 24u * std::popcount(result.resume.settings.mask)) return {};
+    if (magic == 0x43503137 || has_random) {
+      if (b.size() != (has_random ? 8u : 4u) + 24u * std::popcount(result.resume.settings.mask)) return {};
       auto& combat = result.combat.emplace();
       combat.milliseconds = LoadBE32(b.data(), 0);
       b = b.subspan(4);
@@ -279,6 +283,10 @@ struct Checkpoint {
         combat.seats[i] = {value(0), value(4), LoadBE32(b.data(), 8),
                            {value(12), value(16), value(20)}};
         b = b.subspan(24);
+      }
+      if (has_random) {
+        result.action_random = LoadBE32(b.data(), 0);
+        b = b.subspan(4);
       }
     }
     if (!b.empty() || !result.Valid()) return {};
