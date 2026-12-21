@@ -2088,7 +2088,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const unsigned regroup = profiling ? 1050 : Mp16TagTest() ? 1260 : 1200;
     const bool returning = f.tick == regroup;
     const bool keys_damage = Mp16KeysDamage();
-    const bool approach = f.tick == 480 && (Mp16EncounterTest() || keys_damage);
+    const bool roadside = f.tick == 900 && Mp16AlertTest();
+    const bool approach = roadside || (f.tick == 480 && (Mp16EncounterTest() || keys_damage));
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || approach || f.tick % interval == 0;
@@ -2242,6 +2243,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           }
           if (s != 3) target->x -= 2.5f;
           if (s != 2) target->z -= 2.5f;
+        } else if (target && roadside) {
+          // Leave the landing for the curb beside the gang traffic lane.
+          target->x = 2732.f;
+          target->y = 16.f;
+          target->z = -215.f;
         } else if (target && approach && !withdraw) {
           // Put the player on the lower landing, beside the guards.
           // Only the player moves. The game chooses all NPC actions.

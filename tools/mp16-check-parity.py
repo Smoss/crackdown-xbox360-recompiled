@@ -1605,7 +1605,53 @@ def check_keys_xp(paths, runs, end):
     print("All four games awarded 20 raw agility XP to slots 2 and 3 only. Compare the two HUDs for progress.")
 
 
-def check_retaliation(paths, runs, end, staged=False):
+def alert_crew(log, path, activation, end, spawns, sustained):
+    """Resolve process-local object references before comparing the four runs."""
+    if "guard approach slot=3 frame=900 xyz=2732,16,-215" not in log:
+        raise ValueError(f"{path}: missing roadside move")
+    cars = [(int(t), car) for t, car in re.findall(
+        r"district spawn frame=(\d+) gang=5 bank=1 owner=3 car=([0-9A-F]{8})", log)
+        if activation < int(t) <= end]
+    if [t for t, _ in cars] != [t for t, _, _ in spawns] or len(set(cars)) != len(cars):
+        raise ValueError(f"{path}: missing or ambiguous alert vehicle")
+    # Addresses are recycled. Match the vehicle within its creation tick and
+    # the attacker by both sides of the controller link plus the body serial.
+    cars = {key: i for i, key in enumerate(cars)}
+    members = {}
+    for t, car, index, ordinary, npc, body, serial in re.findall(
+            r"traffic occupant frame=(\d+) car=(\w+) index=(\d+) ordinary=(\d+) npc=(\w+) body=(\w+) serial=(\w+)", log):
+        key = (int(t), car)
+        if key not in cars:
+            continue
+        actor = (npc, body, serial)
+        if ordinary != "0" or serial == "00000000" or actor in members:
+            raise ValueError(f"{path}: expected a unique alert occupant")
+        members[actor] = (cars[key], int(index))
+    seats = set(members.values())
+    if len(seats) != len(members) or any((i, 0) not in seats for i in range(len(cars))):
+        raise ValueError(f"{path}: missing driver or duplicate vehicle seat")
+    hits = []
+    shooters = set()
+    for t, npc, body, serial, target, kind, amount in re.findall(
+            r"alert damage frame=(\d+) npc=(\w+) body=(\w+) serial=(\w+) target=(\d+) type=(\d+) amount=(\S+)", log):
+        member = members.get((npc, body, serial))
+        if not member or int(t) > end or kind != "9":
+            continue
+        if int(t) <= spawns[member[0]][0] or target != "3" or not 0 < float(amount) < math.inf:
+            raise ValueError(f"{path}: invalid alert crew hit")
+        hits.append((int(t), member, float(amount)))
+        if int(t) > 900:
+            shooters.add(member)
+    if sustained:
+        if not any((car, 0) in shooters and index > 0 for car, index in shooters):
+            raise ValueError(f"{path}: no driver and passenger from one alert vehicle hit seat 3 at the roadside")
+    elif not (any(index == 0 and spawns[car][0] < 900 for car, index in shooters)
+              and any(index > 0 and spawns[car][0] > 900 for car, index in shooters)):
+        raise ValueError(f"{path}: missing attacks from a prior driver and a newly arriving passenger")
+    return sorted(seats), hits
+
+
+def check_retaliation(paths, runs, end, staged=False, sustained=False):
     """Check ordinary combat credit independently of the scripted gang probes."""
     reference = None
     for path, (slot, _, _, _) in zip(paths, runs):
@@ -1615,7 +1661,8 @@ def check_retaliation(paths, runs, end, staged=False):
         if staged and "gang probe frame=570 gang=5 seat=3 limit=30 rating=29 elapsed=0 active=false owner=3 alerts=0" not in log:
             raise ValueError(f"{path}: expected a dormant alert one point below the threshold")
         fire = [(int(s), int(t)) for s, t in re.findall(r"retaliation fire slot=(\d+) frame=(\d+)", log)]
-        if fire != ([(3, t) for t in range(600, 2100, 60)] if slot == 3 else []):
+        bursts = [600] if staged and not sustained else range(600, 2100, 60)
+        if fire != ([(3, t) for t in bursts] if slot == 3 else []):
             raise ValueError(f"{path}: wrong firing seat or incomplete bursts")
         ratings = [(int(t), int(g), int(s), float(a), float(b), int(limit))
                    for t, g, s, a, b, limit in re.findall(
@@ -1650,12 +1697,13 @@ def check_retaliation(paths, runs, end, staged=False):
                 if changes[0][0] < int(row[0]) <= end]
             if not spawns or any((bank, owner) != (1, 3) for _, bank, owner in spawns):
                 raise ValueError(f"{path}: missing or misdirected gang 5 vehicle request")
-        observation = (ratings, changes, districts, spawns) if staged else (ratings,)
+            crew = alert_crew(log, path, changes[0][0], end, spawns, sustained)
+        observation = (ratings, changes, districts, spawns, crew) if staged else (ratings,)
         if reference is not None and observation != reference:
             raise ValueError(f"{path}: gang threat or district event history differs")
         reference = observation
     if staged:
-        print(f"Seat 3 triggered the staged alert at {changes[0][0]} with {len(spawns)} matching gang vehicle requests.")
+        print(f"Seat 3 triggered the staged alert at {changes[0][0]} with {len(spawns)} vehicles, {len(crew[0])} occupants and {len(crew[1])} matching bullet hits.")
     else:
         print(f"Seat 3 earned {len(ratings)} matching gang 5 threat increases. Peak {max(r[4] for r in ratings)}/30.")
 
@@ -2085,6 +2133,7 @@ def main():
                         help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
     parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
     parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
+    parser.add_argument("--sustained-fire", action="store_true", help="check the earlier 25-burst roadside alert recording")
     parser.add_argument("--alert", action="store_true", help="verify the staged TU6 alert threshold crossing")
     parser.add_argument("--retaliation", action="store_true", help="verify combat threat on the TU6 docks route")
     parser.add_argument("--keys-smoke", action="store_true", help="verify TU6 KeysSmoke actions and stat settings")
@@ -2455,12 +2504,14 @@ def main():
         check_keys_xp(args.logs, runs, end)
     if args.keys_damage and (slots != {1, 2, 3, 4} or end < 1350):
         parser.error("--keys-damage requires four seats and at least 45 seconds")
+    if args.sustained_fire and not args.alert:
+        parser.error("--sustained-fire requires --alert")
     if args.retaliation and args.alert:
         parser.error("select either --retaliation or --alert")
     if args.retaliation or args.alert:
         if slots != {1, 2, 3, 4} or end < 2100 or args.keys_damage or args.keys_xp:
             parser.error("--retaliation requires a four-seat Keys run of at least 70 seconds without damage or XP tests")
-        check_retaliation(args.logs, runs, end, args.alert)
+        check_retaliation(args.logs, runs, end, args.alert, args.sustained_fire)
     if args.keys_smoke or args.keys_damage or args.retaliation or args.alert:
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")

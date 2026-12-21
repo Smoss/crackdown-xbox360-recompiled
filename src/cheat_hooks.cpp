@@ -528,6 +528,16 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
         npc = guest::Plausible(link) && !roster.Slot(link - 32) &&
               mem.Load32(link - 32 + Layout().character_owner) == source + Layout().owner_bias;
       }
+      if (npc && Mp16AlertTest()) {
+        const auto body = Load32(base, source + 292) - 32;
+        const auto mem = guest::CheckedMemory::ForGuestThread();
+        static LogBudget attackers(1024, 2);
+        WriteOnlineLog(attackers, "[MP16]", std::format(
+            "alert damage frame={} npc={:08X} body={:08X} serial={:08X} target={} type={} amount={}",
+            mp16::AppliedTicks(), source, body, mem.Load32(body + 192).value_or(0),
+            roster.Slot(character), Load32(base, info + 128), LoadFloat(base, info + 96)),
+            OnlineLogKind::kDetail);
+      }
       // The street test compares each hit by simulation tick. A normal
       // event budget can sample different hits on different machines.
       static LogBudget hits, test_hits(512, 2);

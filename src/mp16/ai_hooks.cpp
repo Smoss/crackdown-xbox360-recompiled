@@ -254,6 +254,23 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   }
 }
 
+void Mp16TrafficOccupant(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step || !Mp16AlertTest()) return original(ctx, base);
+  const auto car = ctx.r3.u32;
+  const auto index = ctx.r8.u8;
+  const auto ordinary = ctx.r9.u8;
+  original(ctx, base);
+  if (!ctx.r3.u32) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto link = mem.Load32(ctx.r3.u32 + 292).value_or(0);
+  if (!guest::Plausible(link)) return;
+  static LogBudget arrivals(256, 5);
+  WriteOnlineLog(arrivals, "[MP16]", std::format(
+      "traffic occupant frame={} car={:08X} index={} ordinary={} npc={:08X} body={:08X} serial={:08X}",
+      AppliedTicks(), car, index, ordinary, ctx.r3.u32, link - 32, mem.Load32(link - 32 + 192).value_or(0)),
+      OnlineLogKind::kDetail);
+}
+
 void Mp16GangVehicle(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step || !Mp16RetaliationTest()) return original(ctx, base);
   const auto gang = ctx.r5.u32;
@@ -264,8 +281,8 @@ void Mp16GangVehicle(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   for (size_t i = 0; i < gang_table.count; ++i) {
     const auto& g = gang_table.gangs[i];
     if (gang == g.address)
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "district spawn frame={} gang={} bank={} owner={}",
-          AppliedTicks(), i, bank, g.owners[bank]);
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "district spawn frame={} gang={} bank={} owner={} car={:08X}",
+          AppliedTicks(), i, bank, g.owners[bank], ctx.r3.u32);
   }
 }
 

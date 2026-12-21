@@ -465,6 +465,7 @@ fn,MP16 indexed agent,825042D8,82215298,2B030001,2B030001,76,76,TU6 zero-based c
 return,mp16_district_owner_return,825103FC,82577144,7C7D1B78,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number; base after 825042D8
 fn,MP16 gang event,823C69E8,8240D520,7D8802A6,7D8802A6,672,736,TU6 enforcer event bank in r6; ratio 0.48; base type zero directly rates gang and ally without controller eligibility calls
 fn,MP16 gang decay,823C6C88,8240D800,7D8802A6,7D8802A6,568,580,TU6 gang rating and timer update; ratio 0.95
+fn,MP16 traffic occupant,,8257D1F0,,7D8802A6,,216,TU6 district occupant creation returns the NPC controller after assigning vehicle r3 and seat r8
 fn,MP16 gang vehicle,,82579650,,7D8802A6,,540,TU6 district vehicle request uses gang r5 and bank r4 before selecting skill
 fn,MP16 district skill,825103C0,82577108,7D8802A6,7D8802A6,404,404,TU6 average skill of agent under gang alert; ratio 1.00
 fn,MP16 gang rating,823CA378,824110E0,81430038,81430038,100,100,TU6 clamp and store rating for bank r5; ratio 1.00

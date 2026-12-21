@@ -10,7 +10,7 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and gang vehicle requests after a staged alert | Fully natural hit-squad buildup and pursuit |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup and target choice with other agents nearby |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
@@ -3823,7 +3823,7 @@ TU6 launches. The probe calls the game event routine 29 times at
 active alerts. The event log may throttle individual setup lines.
 The separate probe records the resulting rating and alert mask.
 
-Logs 1953 to 1956 passed `--alert --seconds 70`. Seat 3 earned
+Logs 1953 to 1956 passed the original `--alert --seconds 70` check. Seat 3 earned
 the last point at 643. At 644 the game activated gang 5 for seat 3.
 All 49 district samples from 660 through 2100 selected tracker 3
 and remote owner 3 with no home owner. The four processes agreed
@@ -3836,3 +3836,38 @@ vehicle request. Ordinary traffic uses this routine too. The owner
 in this log is the gang alert owner at request time. The test does
 not identify the vehicle occupants or establish pursuit by a hit
 squad. A buildup from zero to 30 through combat remains unverified.
+
+### 2A · Matching alert vehicle occupants to roadside attackers
+
+Launch four fresh TU6 instances with `-AutoRoom -StreetLevel -AlertTest`.
+The route still starts gang 5 at 29/30 using the guest event routine.
+Only seat 3 requests one 1.3-second aim and fire burst at tick 600.
+At 900 the route moves seat 3 from the landing to the roadside.
+No further fire input is scripted. God Mode keeps the target alive.
+
+TU6 82579650 passes the inverse of the nonzero district skill test
+to 8257D2C8, which forwards it to 8257D1F0 for the driver and each
+passenger. The checker pairs each successful vehicle with its occupants
+by frame and vehicle address within each process. It requires the
+nonzero skill path for those crews. The damage hook validates both
+directions of the character link. The checker matches controller,
+body and body serial because the game reuses addresses. Only the
+vehicle sequence, seat index, hit frames and amounts are compared
+across peers. Guards and passing traffic do not count.
+
+Logs 1961 to 1964 passed `--alert --seconds 70` with six vehicles,
+12 occupants and 129 matching bullet hits through 2100. The driver
+from 676 hit seat 3 five times after the move. A passenger from 918
+hit seat 3 another 124 times. The current test requires both a driver
+created before the move and a passenger created afterward. It rejects
+altered copies with missing serials, ordinary traffic, a different
+target, mismatched damage or no roadside move.
+
+Earlier logs 1957 to 1960 used repeated fire through 2040. For that
+recording use `--alert --sustained-fire --seconds 70`. A driver and
+passenger from the same vehicle at 676 hit seat 3 a combined 77 times.
+The earlier stationary logs 1953 to 1956 lack the new occupant evidence.
+
+This demonstrates attacks by freshly dispatched occupants in the
+alerted district. It does not show how they choose between nearby
+players or a full buildup from zero without staged events.
