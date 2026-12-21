@@ -1206,6 +1206,19 @@ void TestReplay() {
       const auto idle = saved.Encode(3, 1500, full.hash);
       CHECK(idle.size() == jip::AgentAnimation::idle_bytes);
       CHECK(jip::AgentAnimation::Decode(idle, 3, 1500, full.hash) == saved);
+      for (auto pair : {jip::AgentAnimation::Selectors{0, 4}, jip::AgentAnimation::Selectors{9, 3}}) {
+        auto regenerated = saved;
+        regenerated.selectors = pair;
+        auto data = regenerated.Encode(3, 1500, full.hash);
+        CHECK(data.size() == jip::AgentAnimation::selector_bytes);
+        CHECK(jip::AgentAnimation::Decode(data, 3, 1500, full.hash) == regenerated);
+        data.back() ^= 1;
+        CHECK(!jip::AgentAnimation::Decode(data, 3, 1500, full.hash));
+        data.resize(idle.size());
+        CHECK(!jip::AgentAnimation::Decode(data, 3, 1500, full.hash));
+        regenerated.idle_remaining.reset();
+        CHECK(!regenerated.Valid());
+      }
     }
     saved.idle_remaining = 2000;
     CHECK(!saved.Valid());
@@ -1606,7 +1619,32 @@ void TestJoin() {
     CHECK(!source.Matches({saved.tick - jip::max_ticks, 3, 57}, saved.hash));
     CHECK(source.Retain(saved));
     jip::CheckpointSender sender;
-    CHECK(sender.Prepare(source));
+    CHECK(sender.Prepare(source) && sender.CanOffer(source));
+    {
+      auto traffic = source;
+      WorldFrame moving;
+      moving.frame = saved.tick + 1;
+      Car car;
+      car.id = 1;
+      car.type = 42;
+      for (int i = 0; i < 3; ++i) car.basis[i][i] = 1;
+      car.velocity[0] = 26.f;
+      moving.cars.push_back(car);
+      traffic.Input(Frame{moving.frame, 7, false, 4, traffic.cursor.hash});
+      traffic.World(moving.Encode(733));
+      CHECK(traffic.valid && traffic.last_vehicle_motion == moving.frame);
+      CHECK(!sender.CanOffer(traffic) && !sender.Prepare(traffic));
+      moving.cars.front().velocity = {};
+      for (float spin : {0.f, 1.f, 0.f}) {
+        ++moving.frame;
+        moving.cars.front().spin[1] = spin;
+        traffic.Input(Frame{moving.frame, 7, false, 4, traffic.cursor.hash});
+        traffic.World(moving.Encode(733));
+        CHECK(traffic.valid && !sender.CanOffer(traffic));
+      }
+      CHECK(traffic.last_vehicle_motion == saved.tick + 3);
+      CHECK(sender.CanOffer(source));
+    }
     // A newer capture may still be in motion. The last complete export
     // must remain readable until the corresponding world pairs expire.
     if (source.checkpoint) {

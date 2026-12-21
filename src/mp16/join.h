@@ -440,6 +440,7 @@ struct History {
   std::deque<Pair> frames;
   uint32_t first_tick = 0;
   bool rolling = false;
+  uint32_t last_vehicle_motion = 0;
   SetupInputs prefix;
   uint32_t End() const { return first_tick + uint32_t(frames.size()); }
   uint32_t Limit() const { return rolling ? rolling_limit : max_ticks; }
@@ -487,7 +488,17 @@ struct History {
     }
     // Keep the recorded startup actions independently of the sliding
     // world history. Never renumber ticks or rebase the input hash.
-    if (rolling && w->frame < setup_ticks) prefix.Append(pending.front(), cursor.mask);
+    if (rolling) {
+      if (w->frame < setup_ticks) prefix.Append(pending.front(), cursor.mask);
+      // A parked checkpoint does not reproduce the traffic generator's
+      // history. Do not start a new transfer across moving traffic.
+      for (const auto& car : w->cars) {
+        if (car.velocity != Point{} || car.spin != Point{}) {
+          last_vehicle_motion = w->frame;
+          break;
+        }
+      }
+    }
     if (frames.size() == max_ticks) {
       joins.erase(first_tick);
       frames.pop_front();

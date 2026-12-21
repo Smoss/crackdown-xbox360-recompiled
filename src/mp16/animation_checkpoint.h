@@ -85,25 +85,33 @@ struct AgentAnimation {
   std::optional<AgentMotion> motion;
   std::optional<CameraHistory> camera;
   std::optional<uint32_t> idle_remaining;
+  // TU6 action 15 retains these two selectors across regeneration.
+  using Selectors = std::array<uint8_t, 2>;
+  std::optional<Selectors> selectors;
 
   static constexpr size_t bytes = 17 + 2*48 + 6*72;
   static constexpr size_t extended_bytes = bytes + 48 + 4*12 + 4;
   static constexpr size_t motion_bytes = extended_bytes + 4*48 + 6*12 + 16 + 5;
   static constexpr size_t camera_bytes = motion_bytes + 4*4;
   static constexpr size_t idle_bytes = camera_bytes + 4;
+  static constexpr size_t selector_bytes = idle_bytes + 2;
+  static bool KnownSelectors(Selectors pair) {
+    return pair == Selectors{0, 4} || pair == Selectors{9, 3};
+  }
   bool operator==(const AgentAnimation&) const = default;
 
   bool Valid() const {
-    return (!idle_remaining || (camera && *idle_remaining < 2000)) &&
+    return (!selectors || (idle_remaining && KnownSelectors(*selectors))) &&
+           (!idle_remaining || (camera && *idle_remaining < 2000)) &&
            (!camera || (motion && camera->Valid())) &&
            (!motion || (action && motion->Valid())) && (!action || action->Valid()) && upper.Valid() && root.Valid() &&
            std::all_of(layers.begin(), layers.end(), [](const auto& layer) { return layer.Valid(); });
   }
   Bytes Encode(int seat, uint32_t tick, uint64_t hash) const {
     if (!Bit(seat) || !tick || !Valid()) return {};
-    Bytes data(idle_remaining ? idle_bytes : camera ? camera_bytes :
+    Bytes data(selectors ? selector_bytes : idle_remaining ? idle_bytes : camera ? camera_bytes :
                motion ? motion_bytes : action ? extended_bytes : bytes);
-    StoreBE32(data.data(), 0, idle_remaining ? 0x414e4935 : camera ? 0x414e4934 :
+    StoreBE32(data.data(), 0, selectors ? 0x414e4936 : idle_remaining ? 0x414e4935 : camera ? 0x414e4934 :
               motion ? 0x414e4933 : action ? 0x414e4932 : 0x414e4931);
     StoreBE32(data.data(), 4, tick);
     StoreBE64(data.data(), 8, hash);
@@ -153,16 +161,18 @@ struct AgentAnimation {
         put(std::bit_cast<uint32_t>(v));
     }
     if (idle_remaining) put(*idle_remaining);
+    if (selectors) for (auto v : *selectors) data[offset++] = v;
     return data;
   }
   static std::optional<AgentAnimation> Decode(std::span<const uint8_t> data, int seat,
                                                uint32_t tick, uint64_t hash) {
-    const bool has_idle = data.size() == idle_bytes;
+    const bool has_selectors = data.size() == selector_bytes;
+    const bool has_idle = has_selectors || data.size() == idle_bytes;
     const bool has_camera = has_idle || data.size() == camera_bytes;
     const bool has_motion = has_camera || data.size() == motion_bytes;
     const bool extended = has_motion || data.size() == extended_bytes;
     if ((!extended && data.size() != bytes) || !Bit(seat) || !tick || data[16] != seat ||
-        LoadBE32(data.data(), 0) != (has_idle ? 0x414e4935u : has_camera ? 0x414e4934u :
+        LoadBE32(data.data(), 0) != (has_selectors ? 0x414e4936u : has_idle ? 0x414e4935u : has_camera ? 0x414e4934u :
                                     has_motion ? 0x414e4933u : extended ? 0x414e4932u : 0x414e4931u) ||
         LoadBE32(data.data(), 4) != tick ||
         LoadBE64(data.data(), 8) != hash) return {};
@@ -215,6 +225,7 @@ struct AgentAnimation {
     }
     if (has_camera) result.camera = CameraHistory{number(), number(), number(), number()};
     if (has_idle) result.idle_remaining = get();
+    if (has_selectors) result.selectors = Selectors{data[offset], data[offset+1]};
     if (!result.Valid()) return {};
     return result;
   }

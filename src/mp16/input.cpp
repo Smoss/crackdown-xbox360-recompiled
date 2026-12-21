@@ -913,7 +913,15 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
     const auto idle = AgentAction<2>(base, body, false);
     if (idle && guest::Load8(base, idle + 44) == 1) {
       const auto remaining = guest::Load32(base, idle + 36) - guest::Load32(base, kTu6IdleClock);
-      if (remaining < 2000) result.idle_remaining = remaining;
+      if (remaining < 2000) {
+        result.idle_remaining = remaining;
+        const auto action = AgentAction<15>(base, body, false);
+        if (!action) return {};
+        const jip::AgentAnimation::Selectors pair{guest::Load8(base, action + 110),
+                                                  guest::Load8(base, action + 111)};
+        if (!jip::AgentAnimation::KnownSelectors(pair)) return {};
+        result.selectors = pair;
+      }
     }
   }
   read(result.upper, body + 1184);
@@ -983,6 +991,10 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
     }
     guest::StoreFloat(base, movement + 312, motion.previous);
     guest::StoreFloat(base, movement + 316, motion.elapsed);
+    if (saved.selectors) {
+      guest::Store8(base, action + 110, (*saved.selectors)[0]);
+      guest::Store8(base, action + 111, (*saved.selectors)[1]);
+    }
     guest::Store8(base, action + 113, motion.variant);
   }
   if (saved.camera) {
@@ -2136,9 +2148,13 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       std::lock_guard lock(mutex);
       settling = staged_restore.has_value();
     }
-    if (!settling && fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
-        (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
-        f.tick >= interval && f.tick <= regroup && move_agent) {
+    // Exercise traffic that appears after the checkpoint. Run the same
+    // move on the original timeline and the joining guest's replay.
+    const bool docks_join = f.tick == 1050 && f.mask == 7 && Mp16DocksJoinTest();
+    const bool stream_move = !settling && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
+        (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) &&
+        !supply_test && !Mp16OrbTest() && f.tick >= interval && f.tick <= regroup && move_agent;
+    if (fixed_step && placed && (docks_join || stream_move)) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();
       const int docks = swap && f.tick < 480 ? 2 : Mp16DocksSlot();
@@ -2150,7 +2166,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
         const bool withdraw = approach && swap && s == 2;
-        if (approach) {
+        if (docks_join) {
+          if (s != 2) continue;
+        } else if (approach) {
           if (s != docks && !withdraw) continue;
         } else if ((driver || tunnel) ? (!road_tie && s != 3) : (!returning && order != 1 + int(f.tick / interval))) continue;
         const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;

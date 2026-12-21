@@ -322,6 +322,51 @@ def check_fast_output(log, tick):
     print(f"Replay skipped {events[0][1]} draws and muted {events[0][2]} mixer frames through tick {tick}.")
 
 
+def check_docks_join(logs, host, admission, end, restored=None):
+    """Require traffic and respawn on every timeline covering the split."""
+    source = logs[1]
+    ready = source.find("checkpoint ready tick=900 ")
+    split = source.find("stream move slot=2 frame=1050 ")
+    fallback = source.find("join checkpoint fallback tick=")
+    if not 0 <= ready < split:
+        raise ValueError("missing parked checkpoint before the docks split")
+    if restored:
+        if source.find(f"checkpoint ready tick={restored} ") <= split:
+            raise ValueError("missing fresh checkpoint after the docks split")
+    elif fallback <= split or "join checkpoint offer" in source or "join checkpoint seat=" in logs[4]:
+        raise ValueError("expected launch replay after traffic invalidated the parked checkpoint")
+    reference = None
+    for seat, log in logs.items():
+        if restored and seat == 4:
+            if "stream move slot=2 frame=1050 " in log:
+                raise ValueError("checkpoint receiver repeated the earlier docks split")
+            continue
+        if (log.count("stream move slot=2 frame=1050 ") != 1 or
+                "sector slot=2 frame=1200 flags=03 display=2 members=2 " not in log):
+            raise ValueError(f"slot {seat}: missing docks district split")
+        cars = {}
+        for car, xyz, speed in re.findall(r"\[WORLD\] local=\d+ tick=1200 host=(\d+) xyz=(\S+) speed=(\S+)", log):
+            x, y, z = map(float, xyz.split(","))
+            if 2600 < x < 2900 and -300 < z < -100 and float(speed) > 1:
+                if car in cars:
+                    raise ValueError(f"slot {seat}: duplicate traffic ID {car}")
+                cars[car] = xyz, speed
+        respawns = re.findall(r"ring respawn slot=2 frame=(\d+) state=1\b", log)
+        active = re.findall(r"respawn active seat=2 tick=(\d+) age=\d+ state=0\b", log)
+        if (len(cars) < 2 or len(respawns) != 1 or len(active) != 1 or
+                not 1200 < int(respawns[0]) < int(active[0]) < (restored or admission)):
+            raise ValueError(f"slot {seat}: incomplete traffic or regeneration before admission")
+        if reference is None:
+            reference = cars, respawns, active
+        elif reference != (cars, respawns, active):
+            raise ValueError(f"slot {seat}: differing traffic or respawn")
+        if seat != 1 and not restored:
+            boundary = (admission - 1) // 30 * 30
+            check_ordered_objects(source, log, 30, boundary, host, {1, 2, 3}, f"slot {seat}")
+            check_ordered_objects(source, log, boundary + 30, end, host, set(logs), f"slot {seat}")
+    print(f"Matched {len(cars)} moving docks vehicles at 1200 and seat two's respawn at {respawns[0]}.")
+
+
 def check_join(paths, runs, late, end, returning=False, successive=False):
     """Match the live grant, physical spawn and new agent movement in every game."""
     if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and not successive and late != len(paths)):
@@ -1847,6 +1892,7 @@ def main():
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
+    parser.add_argument("--docks-join", action="store_true", help="require docks traffic, regeneration and full object parity")
     parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to a late or returning player")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
@@ -1858,6 +1904,11 @@ def main():
         parser.error("--resume-objects requires --resume-from")
     if args.resume_from and (not args.replay or args.checkpoints):
         parser.error("--resume-from requires --replay without --checkpoints")
+    if args.docks_join:
+        if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
+                args.reconnect_from):
+            parser.error("--docks-join requires four seats and --late-seat 4")
+        args.checkpoints = args.fast_output = True
     if args.successive and (args.late_seat != len(args.logs) or args.checkpoints):
         parser.error("--successive requires --late-seat matching the room size and no checkpoint test")
     if (args.checkpoint_join or args.rolling_join) and args.replay:
@@ -1987,6 +2038,9 @@ def main():
                 continue
             if samples[frame] != host[frame]:
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
+    if args.docks_join:
+        docks = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
+        check_docks_join(docks, host, expected[4], end, first if resumed else None)
     if resumed:
         boundary = (expected[recipient] - 1) // 30 * 30
         if expected[recipient] >= first + 9000:

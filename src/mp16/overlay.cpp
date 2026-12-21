@@ -378,12 +378,13 @@ struct Session {
             const bool opening = d.data.size() == 9 && LoadBE32(d.data.data(), 1) == tag &&
                 ((kind == jip::pull && LoadBE32(d.data.data(), 5) == jip::opening) ||
                  (kind == jip::checkpoint_pull && !LoadBE32(d.data.data(), 5)));
-            if (opening && history->first_tick && (kind == jip::pull || !checkpoint_sender.tick)) {
+            const bool offer = checkpoint_recipient == from || checkpoint_sender.CanOffer(*history);
+            if (opening && history->first_tick && (kind == jip::pull || !offer)) {
               send(from, jip::Header(jip::launch_expired, tag, history->first_tick));
             } else if (kind == jip::checkpoint_pull && history->rolling && d.data.size() == 9 &&
                 LoadBE32(d.data.data(),1) == tag && !admission) {
               const auto offset = LoadBE32(d.data.data(),5);
-              if (!checkpoint_recipient && !offset && checkpoint_sender.tick) {
+              if (!checkpoint_recipient && !offset && offer) {
                 checkpoint_recipient = from;
                 CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint offer seat={} tick={} bytes={}",
                                        from, checkpoint_sender.tick, checkpoint_sender.data.size());
@@ -1118,9 +1119,12 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
         ImGui::TextWrapped("No early host movement detected. Launch replay only. Joins expire five minutes after launch.");
       else if (!state.checkpoint_launch.moved)
         ImGui::TextWrapped("Host, run a few steps now to enable rolling checkpoints.");
-      else if (state.checkpoint_sender.tick)
+      else if (state.checkpoint_recipient || state.checkpoint_sender.CanOffer(*state.history))
         ImGui::Text("Checkpoint at tick %u   Replay history: %zu / %u", state.checkpoint_sender.tick,
                     state.history->frames.size(), jip::max_ticks);
+      else if (state.history->last_vehicle_motion)
+        ImGui::TextWrapped(state.history->first_tick ? "Waiting for a parked checkpoint after vehicle movement."
+                                                    : "Vehicle movement detected. Using launch replay until a new parked checkpoint.");
       else
         ImGui::TextWrapped("Waiting for a checkpoint. Stand still near the Agency pad with cars parked.");
     }
