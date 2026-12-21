@@ -429,12 +429,15 @@ add_custom_command(TARGET crackdown POST_BUILD
 # every function optnone, so LTO would optimize nothing there.
 function(crackdown_enable_thinlto target)
     set(_lto "$<CONFIG:Release,RelWithDebInfo>")
+    # Prune on every link, including consecutive rebuilds in the same minute.
+    set(_policy "cache_size_bytes=5368709120:prune_interval=0s")
     if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
         # lld-link runs the LTO backend at -O2 unless told otherwise; Release compiles at -O3.
         set(_link -flto=thin "$<$<CONFIG:Release>:-Wl,/opt:lldlto=3>"
-            "-Wl,/lldltocache:${CMAKE_BINARY_DIR}/lto-cache")
+            "-Wl,/lldltocache:${CMAKE_BINARY_DIR}/lto-cache" "-Wl,/lldltocachepolicy:${_policy}")
     elseif(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(_link -flto=thin -fuse-ld=lld "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache")
+        set(_link -flto=thin -fuse-ld=lld "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache"
+            "-Wl,--thinlto-cache-policy=${_policy}")
     else()
         return()
     endif()

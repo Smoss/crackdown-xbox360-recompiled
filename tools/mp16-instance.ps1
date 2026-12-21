@@ -248,110 +248,132 @@ if ($Worker) {
     }
     $service = $Worker.AbsoluteUri
 }
-$settings = Join-Path $folder 'settings.toml'
-if ($ReplayRun) {
-    New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    Copy-Item -LiteralPath $recording -Destination (Join-Path $folder 'mp16.replay')
-}
-if ($FromRun) {
-    foreach ($file in '4D5307DC\profile\User\63E83FFF',
-                      'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
-                      'B13EBABEBABEBABE\4D5307DC\Headers\00000001\Crackdown.sav.header') {
-        $dest = Join-Path $folder $file
-        New-Item -ItemType Directory -Path (Split-Path $dest -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $prior $file) -Destination $dest
+New-Item -ItemType Directory -Path $folder -Force | Out-Null
+$staging = [IO.FileStream]::new((Join-Path $folder '.mp16-staging'), 'CreateNew', 'Write', 'None', 1, [IO.FileOptions]::DeleteOnClose)
+try {
+    $settings = Join-Path $folder 'settings.toml'
+    if ($ReplayRun) {
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Copy-Item -LiteralPath $recording -Destination (Join-Path $folder 'mp16.replay')
     }
-}
-if (-not (Test-Path -LiteralPath $settings)) {
-    New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    @(
-        'hid.mnk_mode = false'
-        'crackdown.online_enabled = true'
-        ('crackdown.online_name = "Roam-' + $label + '"')
-        'crackdown.detailed_logging = true'
-        'crackdown.launcher_width = 800'
-        'crackdown.launcher_height = 490'
-        'crackdown.window_size_units = "physical"'
-        'ui.window_width = 800'
-        'ui.window_height = 450'
-        'ui.fullscreen = false'
-    ) | Set-Content -LiteralPath $settings -Encoding utf8
-}
-if ($FreeForAll -or $TagTest -or $RaceTest -or $KeysTest) {
-    $pack = '0000000000000000\4D5307DC\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F'
-    $header = '0000000000000000\4D5307DC\Headers\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F.header'
-    $targetHeader = Join-Path $folder $header
-    if (-not (Test-Path -LiteralPath $targetHeader)) {
-        New-Item -ItemType Directory -Path (Split-Path $targetHeader -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $header) -Destination $targetHeader
+    if ($FromRun) {
+        foreach ($file in '4D5307DC\profile\User\63E83FFF',
+                          'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
+                          'B13EBABEBABEBABE\4D5307DC\Headers\00000001\Crackdown.sav.header') {
+            $dest = Join-Path $folder $file
+            New-Item -ItemType Directory -Path (Split-Path $dest -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $prior $file) -Destination $dest
+        }
     }
-    $targetPack = Join-Path $folder $pack
-    if (-not (Test-Path -LiteralPath $targetPack)) {
-        New-Item -ItemType Directory -Path (Split-Path $targetPack -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $pack) -Destination $targetPack -Recurse
+    if (-not (Test-Path -LiteralPath $settings)) {
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        @(
+            'hid.mnk_mode = false'
+            'crackdown.online_enabled = true'
+            ('crackdown.online_name = "Roam-' + $label + '"')
+            'crackdown.detailed_logging = true'
+            'crackdown.launcher_width = 800'
+            'crackdown.launcher_height = 490'
+            'crackdown.window_size_units = "physical"'
+            'ui.window_width = 800'
+            'ui.window_height = 450'
+            'ui.fullscreen = false'
+        ) | Set-Content -LiteralPath $settings -Encoding utf8
     }
-}
-$update = Join-Path $folder 'title_update\4D5307DC'
-if ($Base) {
-    if (Test-Path -LiteralPath $update) { throw "Unexpected title update in retail sandbox $folder" }
-} else {
-    if (-not (Test-Path -LiteralPath $update)) {
-        New-Item -ItemType Directory -Path (Split-Path $update -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath $source -Destination $update -Recurse
+    if ($FreeForAll -or $TagTest -or $RaceTest -or $KeysTest) {
+        $pack = '0000000000000000\4D5307DC\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F'
+        $header = '0000000000000000\4D5307DC\Headers\00000002\AA10729E62721B4EAF674486684E31CD9B94AC4F.header'
+        $targetHeader = Join-Path $folder $header
+        if (-not (Test-Path -LiteralPath $targetHeader)) {
+            New-Item -ItemType Directory -Path (Split-Path $targetHeader -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $header) -Destination $targetHeader
+        }
+        $targetPack = Join-Path $folder $pack
+        if (-not (Test-Path -LiteralPath $targetPack)) {
+            New-Item -ItemType Directory -Path (Split-Path $targetPack -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path (Join-Path $build 'user_data') $pack) -Destination $targetPack -Recurse
+        }
     }
-    if ((Get-FileHash -LiteralPath (Join-Path $update 'Default.xexp')).Hash -ne (Get-FileHash -LiteralPath $patch).Hash) {
-        throw "Mismatched TU6 install in $folder"
+    $update = Join-Path $folder 'title_update\4D5307DC'
+    if ($Base) {
+        if (Test-Path -LiteralPath $update) { throw "Unexpected title update in retail sandbox $folder" }
+    } else {
+        if (-not (Test-Path -LiteralPath $update)) {
+            New-Item -ItemType Directory -Path (Split-Path $update -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath $source -Destination $update -Recurse
+        }
+        if ((Get-FileHash -LiteralPath (Join-Path $update 'Default.xexp')).Hash -ne (Get-FileHash -LiteralPath $patch).Hash) {
+            throw "Mismatched TU6 install in $folder"
+        }
     }
+    Write-Host "Roam-$label  $service  $folder"
+    if ($PrepareOnly) { return }
+    if (-not $Worker) {
+        $probe = [Net.Sockets.TcpClient]::new()
+        try { $probe.Connect('127.0.0.1', $Port) } finally { $probe.Dispose() }
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $build 'crackdown.exe'))
+    $start.WorkingDirectory = $build
+    $start.UseShellExecute = $false
+    $start.Environment['CRACKDOWN_LOBBY'] = $service
+    $start.Environment['CRACKDOWN_MP16'] = if ($Base) { 'base' } else { '1' }
+    $start.Environment['CRACKDOWN_MP16_EXPORT_CHECKPOINT'] = [string]$ExportCheckpoint
+    $start.Environment['CRACKDOWN_MP16_RECORD'] = [string]$RecordTicks
+    $start.Environment['CRACKDOWN_MP16_REPLAY'] = [string][int][bool]$ReplayRun
+    $start.Environment['CRACKDOWN_MP16_FAST_REPLAY'] = [string][int]$FastReplay.IsPresent
+    $start.Environment['CRACKDOWN_MP16_AUTO_ROOM'] = $(if ($AutoRoom) { $label } else { '' })
+    $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
+    $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
+    $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
+    $start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
+    $start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
+    $start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadCombat) { '5' } elseif ($RoadTie) { '4' } elseif ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
+    $start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
+    $start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
+    $start.Environment['CRACKDOWN_MP16_SWAP'] = [string][int]$SwapTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_PROVOKE'] = [string][int]$ProvokeTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_ENCOUNTER'] = [string][int]$EncounterTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_DOCKS_JOIN'] = [string][int]$DocksJoinTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_CHECKPOINT_JOIN'] = [string][int]$CheckpointJoinTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
+    $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_END_ROOM_TEST'] = [string][int]$EndRoomTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_SKILL_TEST'] = [string][int]$SkillTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_WEAPON_TEST'] = [string][int]$WeaponTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_ORB_TEST'] = [string][int]$OrbTest.IsPresent
+    if ($HiddenOrbTest) { $start.Environment['CRACKDOWN_MP16_ORB_TEST'] = '2' }
+    $start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
+    $start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
+    $start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"
+    foreach ($arg in @("--game_data_root=$game", "--user_data_root=$folder", '--crackdown_skip_launcher=true', '--crackdown_skip_intro=true')) {
+        $start.ArgumentList.Add($arg)
+    }
+    $gameProcess = [Diagnostics.Process]::Start($start)
+} finally {
+    $staging.Dispose()
 }
-Write-Host "Roam-$label  $service  $folder"
-if ($PrepareOnly) { return }
-if (-not $Worker) {
-    $probe = [Net.Sockets.TcpClient]::new()
-    try { $probe.Connect('127.0.0.1', $Port) } finally { $probe.Dispose() }
+# The launcher returns the game PID immediately. An independent process
+# waits for the batch to close and cleans only this launch's sandbox.
+try {
+    $watch = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+    $watch.UseShellExecute = $false
+    $watch.CreateNoWindow = $true
+    $watch.WindowStyle = 'Hidden'
+    foreach ($arg in @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'mp16-clean.ps1'),
+                       '-Apply', '-Profile', $folder, '-AfterExit', $gameProcess.Id)) {
+        $watch.ArgumentList.Add($arg)
+    }
+    [Diagnostics.Process]::Start($watch).Dispose()
+} catch {
+    Write-Warning "Automatic cleanup unavailable. Run mp16-clean.ps1 -Apply after closing the games. $_"
 }
-$start = [Diagnostics.ProcessStartInfo]::new((Join-Path $build 'crackdown.exe'))
-$start.WorkingDirectory = $build
-$start.UseShellExecute = $false
-$start.Environment['CRACKDOWN_LOBBY'] = $service
-$start.Environment['CRACKDOWN_MP16'] = if ($Base) { 'base' } else { '1' }
-$start.Environment['CRACKDOWN_MP16_EXPORT_CHECKPOINT'] = [string]$ExportCheckpoint
-$start.Environment['CRACKDOWN_MP16_RECORD'] = [string]$RecordTicks
-$start.Environment['CRACKDOWN_MP16_REPLAY'] = [string][int][bool]$ReplayRun
-$start.Environment['CRACKDOWN_MP16_FAST_REPLAY'] = [string][int]$FastReplay.IsPresent
-$start.Environment['CRACKDOWN_MP16_AUTO_ROOM'] = $(if ($AutoRoom) { $label } else { '' })
-$start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
-$start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
-$start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]$DriverTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
-$start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent
-$start.Environment['CRACKDOWN_MP16_KEYS_SMOKE'] = [string][int]$KeysSmoke.IsPresent
-$start.Environment['CRACKDOWN_MP16_RACE_TEST'] = if ($RoadCombat) { '5' } elseif ($RoadTie) { '4' } elseif ($RaceTie) { '3' } elseif ($RoadTest) { '2' } else { [string][int]$RaceTest.IsPresent }
-$start.Environment['CRACKDOWN_MP16_TAG_TEST'] = [string][int]$TagTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_AUDIO_PROBE'] = [string][int]$AudioProbe.IsPresent
-$start.Environment['CRACKDOWN_MP16_STREET'] = [string][int]$StreetLevel.IsPresent
-$start.Environment['CRACKDOWN_MP16_SWAP'] = [string][int]$SwapTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_PROVOKE'] = [string][int]$ProvokeTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_ENCOUNTER'] = [string][int]$EncounterTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_DOCKS_JOIN'] = [string][int]$DocksJoinTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_CHECKPOINT_JOIN'] = [string][int]$CheckpointJoinTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
-$start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_END_ROOM_TEST'] = [string][int]$EndRoomTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_SKILL_TEST'] = [string][int]$SkillTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_WEAPON_TEST'] = [string][int]$WeaponTest.IsPresent
-$start.Environment['CRACKDOWN_MP16_ORB_TEST'] = [string][int]$OrbTest.IsPresent
-if ($HiddenOrbTest) { $start.Environment['CRACKDOWN_MP16_ORB_TEST'] = '2' }
-$start.Environment['CRACKDOWN_MP16_DOCKS_SLOT'] = [string]$DocksSlot
-$start.Environment['CRACKDOWN_MP16_RELAY_ONLY'] = [string][int]$RelayOnly.IsPresent
-$start.Environment['CRACKDOWN_ONLINE_INSTANCE'] = "mp16-$label"
-foreach ($arg in @("--game_data_root=$game", "--user_data_root=$folder", '--crackdown_skip_launcher=true', '--crackdown_skip_intro=true')) {
-    $start.ArgumentList.Add($arg)
-}
-[Diagnostics.Process]::Start($start).Id
+$gameProcess.Id
