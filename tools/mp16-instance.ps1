@@ -42,6 +42,7 @@ param(
     [switch]$TrafficTest,
     [switch]$BubbleTest,
     [switch]$JoinTest,
+    [switch]$CheckpointJoinTest,
     [switch]$MultiJoinTest,
     [switch]$ReconnectTest,
     [switch]$BossTest,
@@ -94,6 +95,13 @@ if ($KeysTest -and ($Base -or $Worker -or -not $AutoRoom -or -not $StreetLevel -
 if ($RoadTest) {
     $RaceTest = [switch]$true
     $DriverTest = [switch]$true
+}
+if ($CheckpointJoinTest) {
+    if ($Base -or $MultiJoinTest -or $ReconnectTest -or $AutoSeats -ne 4 -or $KeysTest -or
+        -not $StreetLevel -or -not $AutoRoom -or $ReplayRun -or $RaceTest -or $TagTest -or $Worker) {
+        throw 'CheckpointJoinTest requires a four-seat TU6 StreetLevel AutoRoom without other game modes.'
+    }
+    $JoinTest = [switch]$true
 }
 if ($MultiJoinTest) {
     if ($ReconnectTest) { throw 'MultiJoinTest and ReconnectTest use different launch rosters.' }
@@ -322,6 +330,7 @@ $start.Environment['CRACKDOWN_MP16_ENCOUNTER'] = [string][int]$EncounterTest.IsP
 $start.Environment['CRACKDOWN_MP16_GANG_TEST'] = [string][int]$GangTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
+$start.Environment['CRACKDOWN_MP16_CHECKPOINT_JOIN'] = [string][int]$CheckpointJoinTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
 $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
 $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent

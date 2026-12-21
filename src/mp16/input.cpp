@@ -1177,7 +1177,8 @@ static bool CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
 
 bool jip::StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars) {
   std::lock_guard lock(mutex);
-  if (!Mp16ReplayTest() || checkpoint.resume.settings.epoch != epoch ||
+  if ((!Mp16ReplayTest() && !(catching_up && Mp16CheckpointJoinTest())) ||
+      checkpoint.resume.settings.epoch != epoch ||
       !checkpoint.Valid() || staged_restore || applied || !pending.empty()) return false;
   staged_restore = checkpoint;
   staged_cars = std::move(cars);
@@ -1829,7 +1830,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   for (const auto& f : batch) {
     bool restoring = false;
     const bool preload = f.tick == 30;
-    if (fixed_step && (preload || applied == jip::setup_ticks || applied == jip::settled_ticks) && Mp16ReplayTest()) {
+    if (fixed_step && (preload || applied == jip::setup_ticks || applied == jip::settled_ticks) &&
+        (Mp16ReplayTest() || catching_up)) {
       std::optional<jip::Checkpoint> cp;
       std::vector<Car> cars;
       {
@@ -1858,8 +1860,9 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
         if (cp->combat) {
           restore_clock = CheckpointClock(base);
-          if (!restore_clock || !cp->combat->CanAdvance(guest::Load32(base, restore_clock + 32),
-                                                        f.tick - jip::SetupDuration(*cp))) {
+          const auto now = restore_clock ? guest::Load32(base, restore_clock + 32) : 0;
+          if (!restore_clock || !cp->combat->CanAdvance(now, f.tick - jip::SetupDuration(*cp)) ||
+              (cp->action_random && guest::CheckedMemory::ForGuestThread().Load32(Layout().gang_clock) != now)) {
             campaign_error = true;
             return;
           }
@@ -1928,6 +1931,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint animation tick={} agents={} resumed={}",
               f.tick, cp->animations.size(), resumed);
         if (cp->combat) {
+          // TU6 823C900C advances the global simulation milliseconds and
+          // copies them to the level clock. Restore both or a late spawn
+          // inherits the setup time on the very next update.
+          if (cp->action_random && !guest::CheckedMemory::ForGuestThread().Store32(
+                  Layout().gang_clock, cp->combat->milliseconds)) {
+            campaign_error = true;
+            return;
+          }
           guest::Store32(base, restore_clock + 32, cp->combat->milliseconds);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint combat tick={} ms={}",
               f.tick, cp->combat->milliseconds);

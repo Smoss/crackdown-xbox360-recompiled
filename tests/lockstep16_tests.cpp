@@ -10,6 +10,7 @@
 #include "mp16/presence.h"
 #include "mp16/world.h"
 #include "mp16/join.h"
+#include "mp16/checkpoint_transfer.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -1390,6 +1391,44 @@ void TestSequentialJoins() {
 }
 
 void TestJoin() {
+  {
+    jip::CheckpointSender sender;
+    sender.tick = 900;
+    sender.data.assign(9 * jip::page_bytes + 53, 'a');
+    std::vector<Bytes> packets;
+    auto send = [&](const Bytes& b) { packets.push_back(b); };
+    sender.Respond(733, 1, send);
+    CHECK(packets.empty());
+    sender.Respond(733, 0, send);
+    CHECK(packets.size() == 8);
+    jip::CheckpointReceiver transfer;
+    CHECK(!transfer.Receive(734, packets[0]));
+    auto bad = packets[0];
+    crackdown::StoreBE32(bad.data(), 13, jip::max_checkpoint_bytes + 1);
+    CHECK(!transfer.Receive(733, bad));
+    for (size_t i = packets.size(); i > 1; --i) CHECK(transfer.Receive(733, packets[i-1]));
+    CHECK(!transfer.Complete() && transfer.next == 0);
+    bad = packets[1];
+    bad.back() ^= 1;
+    CHECK(!transfer.Receive(733, bad));
+    bad = packets[0];
+    crackdown::StoreBE32(bad.data(), 9, 930);
+    CHECK(!transfer.Receive(733, bad));
+    bad = packets[0];
+    bad.pop_back();
+    CHECK(!transfer.Receive(733, bad));
+    packets.clear();
+    sender.Respond(733, transfer.next, send);
+    for (const auto& b : packets) CHECK(transfer.Receive(733, b));
+    CHECK(transfer.next == 8 * jip::page_bytes);
+    packets.clear();
+    sender.Respond(733, transfer.next, send);
+    CHECK(packets.size() == 2);
+    for (const auto& b : packets) CHECK(transfer.Receive(733, b));
+    CHECK(transfer.Complete());
+    jip::Receiver receiver;
+    CHECK(!transfer.Open(733, receiver) && !receiver.start);
+  }
   ReplayStart start{Start{733, 912, 7}, TestWorldRecords()};
   for (int s = 1; s <= 3; ++s) start.settings.skills[s-1] = TestSkills(s);
   start.settings.late_join = true;
@@ -1455,6 +1494,49 @@ void TestJoin() {
   CHECK(!h.Retain(bad_cp));
   CHECK(!h.checkpoint && h.Retain(cp));
   CHECK(!h.Retain(cp) && h.checkpoint && h.checkpoint->hash == hash);
+  {
+    jip::History source(start);
+    auto saved = cp;
+    saved.tick = 900;
+    saved.hash = 0;
+    for (uint32_t t = 0; t <= saved.tick; ++t) {
+      Frame input{t, 7, false, 4, saved.hash};
+      WorldFrame sample;
+      sample.frame = t;
+      if (t && t % 30 == 0) {
+        sample.counted = 3;
+        sample.checksum = 57;
+      }
+      source.Input(input);
+      source.World(sample.Encode(733));
+      if (t < saved.tick) saved.hash = input.NextHash();
+    }
+    saved.action_random = 71;
+    saved.combat.emplace().milliseconds = 30000;
+    saved.equipment.emplace().next = -3000;
+    for (int i = 0; i < 3; ++i) {
+      saved.agents[i]->applied = saved.tick;
+      saved.combat->seats[i] = {100.f, 100.f, 0, {}};
+      for (int j = 0; j < 3; ++j)
+        saved.equipment->seats[i][j] = {-2000 - 3*i - j, {1,2,3,4}};
+      auto& animation = saved.animations[i+1];
+      animation.root.columns = {Point{1,0,0}, Point{0,1,0}, Point{0,0,1}, Point{1891,11,-1821}};
+      animation.upper = animation.root;
+      for (auto& layer : animation.layers) layer.pose = animation.root;
+      animation.layers[0].clip = 2001;
+    }
+    CHECK(source.Retain(saved));
+    jip::CheckpointSender sender;
+    CHECK(sender.Prepare(source));
+    jip::CheckpointReceiver transfer;
+    for (uint32_t offset = 0; offset < sender.data.size(); offset += jip::checkpoint_window * jip::page_bytes)
+      sender.Respond(733, offset, [&](const Bytes& b) { CHECK(transfer.Receive(733, b)); });
+    jip::Receiver peer;
+    CHECK(transfer.Open(733, peer));
+    CHECK(peer.cursor && peer.cursor->tick == saved.tick && peer.cursor->hash == saved.hash);
+    CHECK(peer.inputs.contains(saved.tick) && peer.samples.contains(saved.tick));
+    CHECK(transfer.capture && transfer.capture->equipment == saved.equipment);
+  }
   h.Respond(0, [&](auto b) { if (b.front() == jip::snapshot) CHECK(r.Receive(733,b)); });
   CHECK(r.inputs.empty() && r.samples.size() == jip::window);
   h.Respond(0, [&](auto b) { CHECK(r.Receive(733,b)); });

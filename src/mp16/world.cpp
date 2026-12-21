@@ -466,7 +466,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   WriteOnlineLog((Mp16ReplayTest() || catching_up) ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
-  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest() || Mp16RoadTie() ||
+  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16CheckpointJoinTest() || Mp16ReplayTest() || Mp16RoadTie() ||
                               (publish && Mp16ExportCheckpoint() && sim.frame <= Mp16RecordTicks()))) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
@@ -474,7 +474,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
     for (const auto& o : dump.objects)
       values += std::format(" {:08X}={:016X}", o.vtable, o.value_bits);
     static LogBudget samples(5, 500), replay_samples(600, 0);
-    WriteOnlineLog((Mp16ReplayTest() || Mp16ExportCheckpoint()) ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
+    WriteOnlineLog((Mp16ReplayTest() || Mp16CheckpointJoinTest() || Mp16ExportCheckpoint()) ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
                    OnlineLogKind::kDetail);
   }
   // Capture both sides of the first comparison after an eviction. The
@@ -498,7 +498,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
       CRACKDOWN_ONLINE_EVENT("[MP16]", "{}",line);
   }
   if (dump.unreadable || !count || count > 65536) {
-    if (!publish && Mp16ReplayTest() && sample.counted && !world.mismatch) {
+    if (!publish && (Mp16ReplayTest() || catching_up) && sample.counted && !world.mismatch) {
       world.mismatch = sim.frame;
       CRACKDOWN_ONLINE_EVENT("[MP16]", "World desync frame={} incomplete objects={}/{} missing={}",
                              sim.frame, count, sample.counted, dump.unreadable);

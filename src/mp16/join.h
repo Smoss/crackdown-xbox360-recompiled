@@ -359,6 +359,47 @@ inline bool WriteTailStart(std::ostream& out, const Checkpoint& capture, const S
   return true;
 }
 
+// Both disk and network recovery decode the same bounded records.
+inline const char* ReadTailData(std::istream& file, const Bytes& length, Checkpoint& cp, SetupInputs& prefix) {
+  if (length.size() != 5 && length.size() != 13 && length.size() != 14) return "invalid-header";
+  if (length.size() == 14) {
+    const auto extras = length[13];
+    if (!extras || extras > 15 || cp.resume.format.version != 6 || !cp.combat) return "invalid-extras";
+    if (extras & 1) {
+      cp.parked = ParkedFrame::Decode(ReadRecord(file));
+      if (!cp.parked || cp.parked->tick != cp.tick) return "invalid-parked";
+    }
+    if (extras & 2) {
+      for (int seat = 1; seat <= kSeats; ++seat) {
+        if (!(cp.resume.settings.mask & Bit(seat))) continue;
+        auto animation = jip::AgentAnimation::Decode(ReadRecord(file), seat, cp.tick, cp.hash);
+        if (!animation) return "invalid-animation";
+        cp.animations.emplace(seat, *animation);
+      }
+    }
+    if (extras & 4) {
+      cp.equipment = jip::Equipment::Decode(ReadRecord(file), cp.resume.settings.mask,
+                                              cp.tick, cp.hash);
+      if (!cp.equipment) return "invalid-equipment";
+    }
+    if (extras & 8) {
+      auto damage = jip::ExpiredDamage::Decode(ReadRecord(file), cp.resume.settings.mask,
+                                               cp.tick, cp.hash);
+      if (!damage) return "invalid-damage";
+      cp.damage = std::move(*damage);
+    }
+  }
+  if (length.size() >= 13) {
+    for (unsigned i = 0; i < jip::setup_ticks; ++i) {
+      const auto f = Frame::Decode(cp.resume.settings.epoch, ReadRecord(file));
+      if (!f || !prefix.Append(*f, cp.resume.settings.mask)) return "invalid-prefix";
+    }
+    if (!prefix.Complete(cp) || prefix.hash != LoadBE64(length.data(), 5))
+      return "invalid-prefix";
+  }
+  return cp.Valid() ? nullptr : "invalid-checkpoint";
+}
+
 // Inspect the first authoritative pair before simulating setup. Leave
 // both records in the stream for the regular replay and world checks.
 inline std::optional<WorldFrame> PreviewBoundary(std::istream& file, const Checkpoint& cp) {

@@ -18,6 +18,7 @@
 #include "mp16/presence.h"
 #include "mp16/world.h"
 #include "mp16/join.h"
+#include "mp16/checkpoint_transfer.h"
 #include "online_bridge.h"
 #include "online_log.h"
 #include "online_runtime.h"
@@ -125,6 +126,8 @@ struct Session {
   std::optional<jip::History> history;
   jip::LaunchRoster launch_roster;
   jip::Receiver receiver;
+  jip::CheckpointSender checkpoint_sender;
+  jip::CheckpointReceiver checkpoint_receiver;
   jip::Admission profile;
   std::optional<jip::Admission> admission;
   double pull_at = 0, grant_at = 0;
@@ -224,6 +227,16 @@ struct Session {
       profile.preset = lobby.settings.presets[slot-1];
       ConfigureSpawn(start.settings, 1, &start.orbs, room_slots);
       SetInputSession(cursor.epoch, 1);
+      if (checkpoint_receiver.capture) {
+        auto& cp = *checkpoint_receiver.capture;
+        if (cp.parked) {
+          std::lock_guard guard(world.mutex);
+          world.parked = std::exchange(cp.parked, {});
+        }
+        if (!jip::StageRestore(cp, receiver.samples.at(cp.tick).cars)) return FailJoin("checkpoint");
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint seat={} tick={} bytes={} hash={:016X}",
+            slot, cp.tick, checkpoint_receiver.data.size(), cp.hash);
+      }
       CRACKDOWN_ONLINE_EVENT("[MP16]", "join replay seat={} mask={}", slot, start.settings.mask);
     }
     const auto applied = AppliedTicks();
@@ -234,13 +247,29 @@ struct Session {
     if (now-progress_at > 15 || applied >= jip::max_ticks || now-launch_time > 300)
       return FailJoin("timeout");
     if (world.mismatch) return FailJoin("physics");
+    if (campaign_error) return FailJoin("campaign");
+    const auto* cp = checkpoint_receiver.capture ? &*checkpoint_receiver.capture : nullptr;
+    const auto duration = cp ? jip::SetupDuration(*cp) : 0;
+    if (cp && applied < duration) {
+      auto& setup = checkpoint_receiver.setup;
+      while (setup < duration && setup < applied + 8) {
+        const auto& settings = start.settings;
+        Frame f{setup, settings.mask, settings.pvp, settings.bubbles, 0};
+        if (setup < checkpoint_receiver.prefix.frames.size()) f = checkpoint_receiver.prefix.frames[setup];
+        if (!QueueInputFrame(f)) return FailJoin("setup");
+        ++setup;
+      }
+      SetReplayReady(setup);
+      return;
+    }
     std::deque<WorldCheck> checks;
     {
       std::lock_guard guard(world.mutex);
       checks.swap(world.checks);
     }
     for (auto check : checks) {
-      if (check.frame != checked+30 || !receiver.hashes.contains(check.frame)) return FailJoin("gap");
+      const auto expected = !checked && cp ? cp->tick : checked + 30;
+      if (check.frame != expected || !receiver.hashes.contains(check.frame)) return FailJoin("gap");
       checked = check.frame;
       if (!admission) send(1, jip::Proof(cursor.epoch, profile, check, receiver.hashes.at(checked)));
       receiver.hashes.erase(checked);
@@ -257,7 +286,8 @@ struct Session {
           slot, applied, checked, input_hash);
       return;
     }
-    while (cursor.tick < applied+8 && (!admission || cursor.tick < admission->tick)) {
+    const auto ready = cp && applied == duration ? cp->tick : applied;
+    while (cursor.tick < ready+8 && (!admission || cursor.tick < admission->tick)) {
       const auto t = cursor.tick;
       if (!receiver.inputs.contains(t) || !receiver.samples.contains(t)) break;
       // A prior grant travels separately so even a full input bundle
@@ -326,9 +356,26 @@ struct Session {
       for (int n = 0; n < 128 && mux.TakePort(kPort, from, d); ++n) {
         if (d.from_port != kPort || d.data.empty()) continue;
         const auto kind = d.data.front();
-        if (kind >= jip::pull && kind <= jip::prior_join) {
+        if (kind >= jip::pull && kind <= jip::checkpoint_page) {
           if (can_pull(from)) {
-            if (kind == jip::pull && d.data.size() == 9 && LoadBE32(d.data.data(),1) == tag) {
+            if (kind == jip::checkpoint_pull && Mp16CheckpointJoinTest() && d.data.size() == 9 &&
+                LoadBE32(d.data.data(),1) == tag && !admission) {
+              const auto offset = LoadBE32(d.data.data(),5);
+              if (!checkpoint_sender.tick && !offset && checkpoint_sender.Prepare(*history))
+                CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint offer seat={} tick={} bytes={}",
+                                       from, checkpoint_sender.tick, checkpoint_sender.data.size());
+              if (checkpoint_sender.tick)
+                checkpoint_sender.Respond(tag, offset, [&](const Bytes& b) { send(from,b); });
+              else if (!offset) {
+                if (history->checkpoint) {
+                  const auto& cp = *history->checkpoint;
+                  CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint fallback tick={} setup={} animations={} cars={} equipment={} random={}",
+                      cp.tick, jip::SetupDuration(cp), cp.animations.size(), cp.parked ? cp.parked->cars.size() : 0,
+                      cp.equipment.has_value(), cp.action_random.has_value());
+                }
+                history->Respond(jip::opening, [&](const Bytes& b) { send(from,b); });
+              }
+            } else if (kind == jip::pull && d.data.size() == 9 && LoadBE32(d.data.data(),1) == tag) {
               history->Respond(LoadBE32(d.data.data(),5), [&](const Bytes& b) { send(from,b); },
                                admission ? admission->tick : jip::max_ticks);
             } else if (kind == jip::proof && !admission && history->cursor.mask == engine->mask() &&
@@ -350,7 +397,14 @@ struct Session {
                 admission = *a;
             }
           } else if (from == 1 && slot > 1 && !engine && !lobby.locked() && (lobby.ready & Bit(slot))) {
-            receiver.Receive(tag, std::move(d.data), {Layout().campaign_version});
+            if (kind == jip::checkpoint_page) {
+              if (!Mp16CheckpointJoinTest() || failed || receiver.start || !receiver.manifest.empty()) continue;
+              if (!checkpoint_receiver.Receive(tag, d.data)) continue;
+              if (checkpoint_receiver.Complete() && !checkpoint_receiver.Open(tag, receiver))
+                return FailJoin("checkpoint-data");
+            } else if (kind != jip::page || !checkpoint_receiver.tick) {
+              receiver.Receive(tag, std::move(d.data), {Layout().campaign_version});
+            }
             if (receiver.start && (!receiver.start->settings.late_join ||
                 !jip::LaunchRoster::Eligible(party.slots, receiver.start->settings.mask, slot)))
               return FailJoin("roster");
@@ -374,8 +428,13 @@ struct Session {
         return;
       }
       if (slot > 1 && !lobby.locked() && (lobby.ready & Bit(slot)) && now >= pull_at) {
-        send(1, jip::Header(jip::pull, tag, jip::opening));
-        pull_at = now + .2;
+        if (Mp16CheckpointJoinTest() && !failed && receiver.manifest.empty()) {
+          send(1, jip::Header(jip::checkpoint_pull, tag, checkpoint_receiver.next));
+          pull_at = now + .04;
+        } else if (!failed) {
+          send(1, jip::Header(jip::pull, tag, jip::opening));
+          pull_at = now + .2;
+        }
       }
       if (history && admission && now >= grant_at && engine->tick() < admission->tick+180) {
         const auto b = admission->Encode(tag);
@@ -647,41 +706,11 @@ struct ReplayTest {
       if (!limit || limit > 18000 || limit % 30) return Finish("invalid-length");
       if (checkpoint && (checkpoint->tick < jip::setup_ticks || checkpoint->tick >= limit || Mp16ExportCheckpoint()))
         return Finish("invalid-checkpoint");
-      if (checkpoint && length.size() == 14) {
-        const auto extras = length[13];
-        if (!extras || extras > 15 || Layout().campaign_version != 6 || !checkpoint->combat) return Finish("invalid-extras");
-        if (extras & 1) {
-          parked_preview = ParkedFrame::Decode(ReadRecord(file));
-          if (!parked_preview || parked_preview->tick != checkpoint->tick) return Finish("invalid-parked");
-        }
-        if (extras & 2) {
-          for (int seat = 1; seat <= kSeats; ++seat) {
-            if (!(start->settings.mask & Bit(seat))) continue;
-            auto animation = jip::AgentAnimation::Decode(ReadRecord(file), seat, checkpoint->tick, checkpoint->hash);
-            if (!animation) return Finish("invalid-animation");
-            checkpoint->animations.emplace(seat, *animation);
-          }
-        }
-        if (extras & 4) {
-          checkpoint->equipment = jip::Equipment::Decode(ReadRecord(file), start->settings.mask,
-                                                         checkpoint->tick, checkpoint->hash);
-          if (!checkpoint->equipment) return Finish("invalid-equipment");
-        }
-        if (extras & 8) {
-          auto damage = jip::ExpiredDamage::Decode(ReadRecord(file), start->settings.mask,
-                                                   checkpoint->tick, checkpoint->hash);
-          if (!damage) return Finish("invalid-damage");
-          checkpoint->damage = std::move(*damage);
-        }
-      }
-      if (checkpoint && length.size() >= 13) {
-        for (unsigned i = 0; i < jip::setup_ticks; ++i) {
-          const auto f = Frame::Decode(start->settings.epoch, ReadRecord(file));
-          if (!f || !prefix.Append(*f, start->settings.mask)) return Finish("invalid-prefix");
-        }
-        if (!prefix.Complete(*checkpoint) || prefix.hash != LoadBE64(length.data(), 5))
-          return Finish("invalid-prefix");
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint inputs={} hash={:016X}", prefix.frames.size(), prefix.hash);
+      if (checkpoint) {
+        if (auto error = jip::ReadTailData(file, length, *checkpoint, prefix)) return Finish(error);
+        parked_preview = std::exchange(checkpoint->parked, {});
+        if (!prefix.frames.empty())
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint inputs={} hash={:016X}", prefix.frames.size(), prefix.hash);
       }
       state.slot = 1;
     }

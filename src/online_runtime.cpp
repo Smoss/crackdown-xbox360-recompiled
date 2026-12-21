@@ -364,6 +364,11 @@ bool Mp16MultiJoinTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+bool Mp16CheckpointJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_CHECKPOINT_JOIN") == "1";
+  return enabled && Mp16JoinTest() && Mp16AutoSeats() == 4 && !Mp16MultiJoinTest() && !Mp16ReconnectTest();
+}
+
 bool Mp16JoinTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_JOIN_TEST") == "1";
   return Mp16ReconnectTest() || Mp16MultiJoinTest() || (enabled && Mp16StreetTest() && Mp16AutoRoom());

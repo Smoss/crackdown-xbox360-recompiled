@@ -1,0 +1,123 @@
+#pragma once
+
+#include "mp16/join.h"
+#include <sstream>
+
+namespace crackdown::mp16::jip {
+constexpr uint8_t checkpoint_pull = 39, checkpoint_page = 40;
+constexpr unsigned max_checkpoint_bytes = 256 * 1024;
+constexpr unsigned checkpoint_window = 8;
+
+// Pin one immutable export for the duration of a join. New captures
+// must not replace pages that a slow receiver is still requesting.
+struct CheckpointSender {
+  uint32_t tick = 0;
+  std::string data;
+
+  bool Prepare(const History& history) {
+    if (!history.valid || !history.checkpoint || !history.joins.empty()) return false;
+    const auto& cp = *history.checkpoint;
+    if (cp.tick <= settled_ticks || cp.tick >= history.frames.size() || cp.tick >= max_ticks ||
+        cp.resume.settings.mask != history.cursor.mask || !cp.action_random || !cp.equipment ||
+        cp.animations.empty() || SetupDuration(cp) != settled_ticks) return false;
+    const auto start = ReplayStart::Decode(history.manifest, history.format);
+    if (!start || start->settings.mask != history.cursor.mask) return false;
+    SetupInputs prefix;
+    for (uint32_t i = 0; i < setup_ticks; ++i) {
+      auto bytes = history.frames[i].input;
+      if (bytes.empty()) return false;
+      bytes.front() = Frame::kBundle;
+      const auto f = Frame::Decode(history.cursor.epoch, bytes);
+      if (!f || !prefix.Append(*f, history.cursor.mask)) return false;
+    }
+    auto pair = history.frames[cp.tick];
+    if (pair.input.empty() || pair.world.empty()) return false;
+    pair.input.front() = Frame::kBundle;
+    pair.world.front() = WorldFrame::kType;
+    const auto sample = WorldFrame::Decode(1, history.cursor.epoch, pair.world);
+    if (!sample || !sample->blasts.empty() ||
+        (!sample->cars.empty() && (!cp.parked || cp.parked->cars.size() != sample->cars.size() ||
+                                  !cp.parked->Matches(*sample)))) return false;
+    std::ostringstream out;
+    if (!WriteTailStart(out, cp, prefix, max_ticks, start->campaign.records.empty()) ||
+        !WriteRecord(out, pair.input) || !WriteRecord(out, pair.world) ||
+        out.tellp() > max_checkpoint_bytes) return false;
+    data = std::move(out).str();
+    tick = cp.tick;
+    return true;
+  }
+
+  template<class Send>
+  void Respond(uint32_t epoch, uint32_t offset, const Send& send) const {
+    if (offset % page_bytes || offset >= data.size()) return;
+    for (unsigned n = 0; n < checkpoint_window && offset < data.size(); ++n, offset += page_bytes) {
+      auto page_data = Header(checkpoint_page, epoch, offset);
+      page_data.resize(17);
+      StoreBE32(page_data.data(), 9, tick);
+      StoreBE32(page_data.data(), 13, uint32_t(data.size()));
+      const size_t count = std::min<size_t>(page_bytes, data.size() - offset);
+      page_data.insert(page_data.end(), data.begin()+offset, data.begin()+offset+count);
+      send(page_data);
+    }
+  }
+};
+
+struct CheckpointReceiver {
+  uint32_t tick = 0, next = 0;
+  Bytes data;
+  std::vector<bool> received;
+  std::optional<Checkpoint> capture;
+  SetupInputs prefix;
+  uint32_t setup = 0;
+
+  bool Receive(uint32_t epoch, const Bytes& packet) {
+    if (capture || packet.size() <= 17 || packet[0] != checkpoint_page ||
+        LoadBE32(packet.data(), 1) != epoch) return false;
+    const auto offset = LoadBE32(packet.data(), 5);
+    const auto frame = LoadBE32(packet.data(), 9);
+    const auto size = LoadBE32(packet.data(), 13);
+    if (!size || size > max_checkpoint_bytes || offset >= size || offset % page_bytes ||
+        frame <= settled_ticks || frame >= max_ticks || frame % 30 ||
+        packet.size() != 17 + std::min(size - offset, page_bytes) ||
+        (tick && (frame != tick || size != data.size()))) return false;
+    if (!tick) {
+      tick = frame;
+      data.resize(size);
+      received.resize((size + page_bytes - 1) / page_bytes);
+    }
+    const auto index = offset / page_bytes;
+    if (received[index]) return std::equal(packet.begin()+17, packet.end(), data.begin()+offset);
+    std::copy(packet.begin()+17, packet.end(), data.begin()+offset);
+    received[index] = true;
+    while (next < size && received[next/page_bytes]) next += page_bytes;
+    return true;
+  }
+  bool Complete() const { return tick && next >= data.size(); }
+
+  bool Open(uint32_t epoch, Receiver& receiver) {
+    if (!Complete() || receiver.start || capture) return false;
+    std::istringstream in(std::string(data.begin(), data.end()));
+    auto cp = Checkpoint::Decode(ReadRecord(in));
+    const auto length = ReadRecord(in);
+    if (!cp || cp->tick != tick || !cp->action_random || !cp->resume.settings.late_join ||
+        cp->resume.settings.epoch != epoch || length.size() != 14 || length[4] > 1 ||
+        LoadBE32(length.data(), 0) != max_ticks || ReadTailData(in, length, *cp, prefix) ||
+        !cp->equipment || SetupDuration(*cp) != settled_ticks) return false;
+    const auto boundary = PreviewBoundary(in, *cp);
+    if (!boundary || !boundary->blasts.empty() ||
+        (cp->parked && !cp->parked->Matches(*boundary)) ||
+        (!boundary->cars.empty() && (!cp->parked || cp->parked->cars.size() != boundary->cars.size()))) return false;
+    auto input = Frame::Decode(epoch, ReadRecord(in));
+    if (!input || ReadRecord(in).empty() || in.peek() != EOF) return false;
+    receiver.start = cp->resume;
+    if (length[4]) receiver.start->campaign.records.clear();
+    receiver.cursor.emplace(receiver.start->settings);
+    receiver.cursor->tick = tick;
+    receiver.cursor->hash = cp->hash;
+    receiver.inputs.emplace(tick, std::move(*input));
+    receiver.samples.emplace(tick, *boundary);
+    capture = std::move(cp);
+    return true;
+  }
+};
+}  // namespace crackdown::mp16::jip
