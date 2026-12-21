@@ -213,6 +213,7 @@ list(APPEND CRACKDOWN_SOURCES
     src/lockstep16/engine.cpp
     src/mp16/overlay.cpp
     src/mp16/input.cpp
+    src/mp16/ai_hooks.cpp
     src/mp16/world.cpp
     src/online_bridge.cpp
     src/online_live_hooks.cpp
@@ -337,7 +338,7 @@ if(UNIX AND NOT APPLE)
     # The AppImage's usr/lib holds a fallback C++ runtime that only AppRun may select.
     set_target_properties(crackdown PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif()
-target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem)
+target_link_libraries(crackdown PRIVATE trg::launcher SDL3::SDL3-shared crackdown::rexhid crackdown::rexui crackdown::rexfilesystem crackdown::rexgpu)
 target_compile_definitions(crackdown PRIVATE
     CRACKDOWN_PORT_VERSION="${PROJECT_VERSION}"
     CRACKDOWN_TRG_VERSION="${CRACKDOWN_TRG_VERSION}"
@@ -428,12 +429,15 @@ add_custom_command(TARGET crackdown POST_BUILD
 # every function optnone, so LTO would optimize nothing there.
 function(crackdown_enable_thinlto target)
     set(_lto "$<CONFIG:Release,RelWithDebInfo>")
+    # Prune on every link, including consecutive rebuilds in the same minute.
+    set(_policy "cache_size_bytes=5368709120:prune_interval=0s")
     if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
         # lld-link runs the LTO backend at -O2 unless told otherwise; Release compiles at -O3.
         set(_link -flto=thin "$<$<CONFIG:Release>:-Wl,/opt:lldlto=3>"
-            "-Wl,/lldltocache:${CMAKE_BINARY_DIR}/lto-cache")
+            "-Wl,/lldltocache:${CMAKE_BINARY_DIR}/lto-cache" "-Wl,/lldltocachepolicy:${_policy}")
     elseif(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(_link -flto=thin -fuse-ld=lld "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache")
+        set(_link -flto=thin -fuse-ld=lld "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache"
+            "-Wl,--thinlto-cache-policy=${_policy}")
     else()
         return()
     endif()

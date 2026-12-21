@@ -78,6 +78,37 @@ site,crackdown_jump_launch_displacement,,8231EAA0,,7D6903A6,,,mtctr before the s
 site,crackdown_hit_merge_window,822E191C,823128E0,396B000A,48000008,,,addi r11,r11,5 in TU6
 site,crackdown_ragdoll_tick_window,822BA48C,822E74F8,394B000F,394B000F,,,addi r10,r11,15 same
 site,crackdown_projectile_probe_dt,823672B0,8239E708,392101DC,392101DC,,,same stack slot r1+476
+site,crackdown_mp16_crowd_center_0,823366F0,8236B8F0,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_1,82336754,8236B954,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_2,823367D4,8236B9D4,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_3,82336888,8236BA88,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_center_4,8233692C,8236BB2C,141C0470,141C0470,,,replace camera center before pedestrian distance v124 minus v0
+site,crackdown_mp16_crowd_owner,82341284,823765F0,8174000C,8174000C,,,select r10 fallback controller before testing supplied reference in r20
+site,crackdown_mp16_pedestrian_region,823383F0,8236D5F8,140DE053,140DE053,,,nearest streaming region before v13 minus v124 in pedestrian loop
+site,crackdown_mp16_character_region,82336C1C,8236BE34,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_vehicle_region,82336E08,8236C020,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_entity_region,823370E4,8236C2FC,141FA473,141FA473,,,nearest streaming region before v127 minus v116 in city loop
+site,crackdown_mp16_gang_actor,821A40AC,821B8114,3D6082DE,3D6082E8,,,Individual gang alert for the nearest controller before AI actor branch
+site,crackdown_mp16_gang_scan,821AD210,821C3430,7D6BEA14,7D6BEA14,,,Individual gang alert for the nearest controller before AI scan branch
+site,crackdown_mp16_gang_response,821AF018,821C51E0,3D6082DE,3D6082E8,,,Individual gang alert for the nearest controller before AI response branch
+site,crackdown_mp16_facing_search,821AB9C4,821C190C,FF00F800,FF00F800,,,Search MP16 tracker centers after subject transform and resume at r28 check
+site,crackdown_mp16_nearest_tracker_owner,821ABA68,821C19B0,817D0080,817D0080,,,Resolve nearest tracker to controller before facing test
+site,crackdown_mp16_district_prepare,82514AB4,8257B9EC,807F0000,807F0000,,,r3 holds district tracker from embedded array
+site,crackdown_mp16_district_traffic,82511B2C,82578AB4,809E0000,809E0000,,,r4 holds district tracker from embedded array
+site,crackdown_mp16_district_population,825131D0,8257A138,83DF0000,83DF0000,,,r30 holds district tracker from embedded array
+site,crackdown_mp16_district_ai_index,821A2000,821B5F98,814A0014,814A0014,,,r10 selects the district counter record at +484 before the two halfword reads
+site,crackdown_mp16_district_candidate_index,82514AC0,8257B9F8,81230014,81230014,,,r9 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_count_index,82511F28,82578ECC,81720014,81720014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_density_index,82512004,82578FD8,81520014,81520014,,,r10 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_population_index,8251361C,8257A56C,81550014,81550014,,,r10 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_traffic_index,82512570,82579540,817F0014,817F0014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_district_location_index,82513944,8257A894,817F0014,817F0014,,,r11 holds tracker index for paired spawn banks
+site,crackdown_mp16_crowd_member,82344540,82379BE8,8169041C,8169041C,,,second member test before publishing crowd positions
+site,crackdown_mp16_crowd_single,82344568,82379C10,83EB3F3C,83EBB3DC,,,primary crowd controller with one district
+site,crackdown_mp16_crowd_primary,82344668,82379D10,83CB3F3C,83CBB3DC,,,primary crowd controller with two districts
+site,crackdown_mp16_crowd_controller,82344674,82379D1C,83AB3F40,83ABB3E0,,,controller supplying second crowd position
+site,crackdown_mp16_grid_cache,82137454,8214818C,3B39F200,3B39F200,,,Both builds r25 holds grid bounds cache for tracker r24 before first access
+site,crackdown_mp16_stream_step,821317C4,82141C9C,48003CFD,480045ED,,,Update external trackers before draining activation queues. Manager in base r31 and TU6 r28
 site,crackdown_crowd_anim_step,823308DC,82365AA4,C00AD7CC,C00A8154,,,lfs f0 of 1/30 (value verified)
 site,crackdown_crowd_move_step,8233871C,8236D92C,EC000372,EC000372,,,fmuls f0,f0,f13 of the crowd move (speed * step; same instruction in both builds)
 site,crackdown_crowd_smoothing_step,82338850,8236DAA8,11A06A8C,11A06A8C,,,vspltw v13,v13,0 of the 0.05 velocity smoothing factor (same instruction in both builds)
@@ -96,6 +127,17 @@ site,crackdown_camera_lift_divisor,8228FDDC,822B763C,EC006824,EF806824,,,fdivs f
 site,crackdown_mouse_look_camera_a,824FC15C,8255EC60,7F83E378,7F63DB78,,,yaw f22 pitch f30
 site,crackdown_mouse_look_camera_b,824FABF0,8255D588,7F63DB78,7F63DB78,,,yaw f28 pitch f31
 site,crackdown_audio_pcm_firewall,82A4BF40,82AD4EC8,4811BEB5,4811D5D5,,,bl XAudioSubmitRenderDriverFrame
+site,crackdown_mp16_wave_distance,822511DC,822754BC,894B00A4,894B00A4,,,bank readiness before wave acquisition
+call,MP16 find weapon profile,,823D2B10,,3D6082E8,,288,TU6 minigame equipment
+call,MP16 give tag weapon,,822E40F8,,7D8802A6,,504,TU6 minigame equipment
+call,MP16 stash tag weapons,,822288A0,,7D8802A6,,208,TU6 minigame equipment
+call,MP16 clear tag weapons,,82228AC0,,7D8802A6,,232,TU6 minigame equipment
+call,MP16 restore tag weapons,,82228BA8,,7D8802A6,,264,TU6 minigame equipment
+data,mp16_profile_manager,,82E79AD8,,,,,TU6 minigame equipment
+data,mp16_weapon_profile_type,,83090ACC,,,,,TU6 minigame equipment
+data,mp16_keys_skill_table,,82E7B44C,,,,,TU6 82570958 assigns active skill table from normal at +4 or fast at +8
+data,mp16_tag_launcher_name,,820B13E0,,,,,TU6 minigame equipment
+data,mp16_listener_position,82D33F48,82DC72B0,,,,,X3DAudio listener position used by wave instance setup
 site,crackdown_audio_wave_timeout_tick,8225B254,8227FFC4,396B0001,396B0001,,,same function r=1.0
 site,crackdown_variable_step_frame_ms,82287194,822AE244,39600010,39600010,,,li rN,16 with the same register
 site,crackdown_variable_step_frame_ms,82388E98,823C9008,39200010,39200010,,,li rN,16 with the same register
@@ -150,12 +192,21 @@ layout,character_ragdoll_mask,255,32,,,,,start ragdoll: byte set became bit 0x20
 layout,character_primary_equipment,6304,4304,,,,,weapon equip code
 layout,character_secondary_equipment,6308,4308,,,,,weapon swap code
 layout,character_vehicle,5580,3588,,,,,driving checks
+layout,character_last_damage,9016,7020,,,,,Last damage time in level milliseconds followed by three view floats
 layout,character_vehicle_flags,5457,3473,,,,,driving checks; bit 0x10 unchanged
 layout,character_targeting,5152,3188,,,,,targeting input and aim update
 layout,controller_zoomed,4976,7503,,,,,zoom getter of the controller vtable; stick scaling
 layout,targeting_forced_target,1956,1968,,,,,lock update and target selection
 layout,camera_aim_framing,6059,6091,,,,,camera update flag raised by a locked target
 layout,camera_state,6508,6540,,,,,camera update state; 4 is the aim view
+note,MP16 spectator switch,823C5578,82407860,,,,,Native two-player input ownership change
+note,MP16 attach camera,82284948,822AB778,,,,,Native player camera assignment from manager list
+data,mp16_camera_manager,82DE2574,82E799C0,,,,,Local camera selection global
+layout,mp16_camera_allocation,7584,7632,,,,,Full object size in 822840E8 and 822AADA8
+layout,mp16_camera_player_flag,5672,5688,,,,,Player camera filter in 82284A90 and 822AB8C0
+layout,mp16_camera_active,6500,6532,,,,,Local camera selection clears previous active mask
+layout,mp16_controller_camera,5692,7808,,,,,82284948 and 822AB778 attach camera to controller
+layout,mp16_controller_input_enabled,2748,2732,,,,,823C5578 and 82407860 spectator switch input flag
 layout,camera_controller,5696,5712,,,,,state 4 handler controller load before the yaw call
 layout,controller_yaw,5268,5884,,,,,yaw setter and the state 4 read back
 layout,controller_pitch,5264,5880,,,,,state 4 pitch store after the pitch compare
@@ -281,83 +332,247 @@ fn,startup initial screen,8266C7D8,826E7608,,,832,800,initial screen state machi
 fn,startup save steps,826739B8,826EFBD8,,,588,588,new save write and close steps; state at +8; ratio 1.00
 fn,online mute list query,829297D0,829B28A0,,,80,80,XUserMuteListQuery: XMsgInProcessCall 0x5800E; identical code; ratio 1.00
 fn,online network error raised,823C49A0,82406A78,,,152,168,sets the network manager error byte; TU6 adds error states; ratio 0.80
-data,mp16_network,,82E79C44,,,,,TU6 82406CC8 network member table owner
-data,mp16_level,,82E79AD0,,,,,TU6 824C3198 level instance
-data,mp16_streaming,,82E79778,,,,,TU6 82566D60 streaming manager
-data,mp16_remote,,82E7B3E0,,,,,TU6 823CAB90 second controller
-data,mp16_water_manager,,82E7B7F0,,,,,TU6 ocean surface manager
-fn,MP16 water height,,82640AB8,,7D8802A6,,788,TU6 surface height with optional render texture displacement
-fn,MP16 vehicle update,,82524C40,,7D8802A6,,2820,TU6 vehicle update and chassis registration
-fn,MP16 explosion,,823B4380,,7D8802A6,,132,TU6 explosion manager dispatch
-call,MP16 move rigid body,,82A12C78,,7D8802A6,,68,TU6 Havok setTransform and world notification
-call,MP16 vehicle destruction,,8253C228,,7D8802A6,,320,TU6 vehicle destruction and explosion
-call,MP16 recompute sync checksum,,8234F5B8,,7D8802A6,,236,TU6 checksum manager recompute called from type 8 check
-call,MP16 point explosion,,823B3A08,,7D8802A6,,152,TU6 explosion manager point dispatch
-fn,MP16 controller update,,825646A0,,7D8802A6,,4500,TU6 controller tick calls both 825591D0 and 8255A3B8
-fn,MP16 controller provider,,82558858,,3D6082E8,,76,TU6 local and remote provider selection
-fn,MP16 controller release,,82557408,,7D8802A6,,608,TU6 controller deregistration and tracker release
-call,MP16 construct member,,82407DB8,,7D8802A6,,192,TU6 offline member construction in 82405B00
-call,MP16 reset member,,82407F30,,7D8802A6,,224,TU6 offline member initialization in 82405B00
-call,MP16 controller factory,,823CAB90,,7D8802A6,,180,TU6 level virtual method at offset 340
-fn,MP16 dossier request,,826C9AD0,,7D8802A6,,272,TU6 resets countdown then opens screen 63 or 95 for a pending dossier
-fn,MP16 campaign movie,,82696B20,,7D8802A6,,640,TU6 campaign playback checks video singleton at offset 152
-fn,MP16 campaign movie start,,82696E78,,7D8802A6,,116,TU6 movie start
-fn,MP16 campaign video stream,,82698AD8,,7D8802A6,,272,TU6 stream start
-fn,MP16 campaign video state,,826980E0,,7D8802A6,,392,TU6 video state transition
-fn,MP16 costume pool,,825A4498,,7D8802A6,,332,TU6 asset pool allocation
-data,mp16_district_manager,,82E7B9F0,,,,,TU6 district map owner
-fn,MP16 district spawn,,82579350,,7D8802A6,,460,TU6 spawn selection by tracker
-call,MP16 district_at,,8272CBF8,,3D40835D,,424,TU6 district lookup by XZ
-fn,MP16 unregister entity,,823D9AF8,,7D8802A6,,436,TU6 removes both embedded tracker memberships before resetting the entity
-call,MP16 forget_tracked_entity,,821400D0,,7D8802A6,,264,TU6 erase entity by key from tracker tree at +112
-fn,MP16 stream contains,,82146FE0,,7D8802A6,,116,TU6 tracker list proximity query
-fn,MP16 stream contains other,,82146F60,,7D8802A6,,128,TU6 tracker list excluding one tracker
-call,MP16 tracker_contains,,82140258,,C1A30060,,64,TU6 XZ tracker proximity virtual
-data,mp16_fade_scale,,82C3972C,,,,,TU6 distance fade scale
-data,mp16_fade_radius,,82C3B438,,,,,TU6 streaming radius
-fn,MP16 stream fade,,82147058,,3D6082C4,,204,TU6 tracker proximity opacity
-fn,MP16 stream priority,,821456E8,,3D408207,,300,TU6 nearest player object priority
-fn,MP16 character spawn,,82567198,,7D8802A6,,576,TU6 player controller virtual method at offset 516
-call,MP16 select local controller,,82566FC8,,7D8802A6,,84,TU6 local player change from 82407860
-call,MP16 remove entity,,823D2690,,7D8802A6,,148,TU6 entity manager destruction through registered type
-call,MP16 select local camera,,822ABAE8,,7D8802A6,,168,TU6 camera change from 82407860
-call,MP16 agent respawn,,822C8DC8,,7D8802A6,,404,TU6 character event with spawn transform
-call,MP16 checksum object,,8234F8A8,,7D8802A6,,128,TU6 per-object checksum dispatch from 8234F5B8
-fn,MP16 Mp16CharacterPool,,822C2570,,7D8802A6,,240,TU6 player character wrapper pool
-fn,MP16 Mp16CameraProperties,,822BCE08,,7D8802A6,,3492,TU6 serialized camera properties and registration
-fn,MP16 Mp16PlayerPool,,8216B000,,7D8802A6,,760,TU6 build AI player pool
-fn,MP16 Mp16Register,,82566D60,,7D8802A6,,612,TU6 controller lifecycle
-fn,MP16 Mp16BindMember,,82556C10,,7D8802A6,,1072,TU6 controller lifecycle
-call,MP16 insert_event,,825BD038,,7D8802A6,,452,TU6 controller lifecycle
-call,MP16 make_camera,,822AADA8,,7D8802A6,,116,TU6 allocate and construct player camera
-call,MP16 dispatch_member,,825B87B0,,7D8802A6,,472,TU6 remote member event dispatch
-call,MP16 link_camera,,822BF8E8,,7D8802A6,,240,TU6 camera list insertion
-call,MP16 tick_tracker,,82146288,,7D8802A6,,560,TU6 update external tracker
-call,MP16 make_tracker,,821458E0,,7D8802A6,,464,TU6 controller lifecycle
-call,MP16 bind_tracker,,82145BA8,,7D8802A6,,364,TU6 controller lifecycle
-call,MP16 release_tracker,,82145D18,,7D8802A6,,368,TU6 controller lifecycle
-call,MP16 destroy_tracker,,82145B18,,7D8802A6,,140,TU6 controller lifecycle
-call,MP16 destroy_tree,,8249D4F8,,7D8802A6,,104,TU6 controller lifecycle
+call,MP16 base tree node,8213A2F8,,7D8802A6,,152,,base 24 byte allocation helper called by tracker constructor and event insertion
+data,mp16_network,82DE27E4,82E79C44,,,,,824F6098 and 82556C10 network singleton with local member at +1240
+data,mp16_event_manager,82DE3FB4,82E7B46C,,,,,824F6098 and 82556C10 remote event map at +36
+layout,mp16_controller_member,4896,5264,,,,,824F6098 and 82556C10 controller member link
+layout,mp16_member_controller,476,484,,,,,824F6098 and 82556C10 member controller link
+layout,mp16_controller_bank,5904,8044,,,,,824F6098 and 82556C10 member bank followed by local flag
+return,mp16_supply_unlock_return,82533490,8259CEE8,7FE4FB78,7FE4FB78,,,Controller in r28 after the supply bank setter
+return,mp16_campaign_read_return,8254E420,825B90D8,38810050,38810058,,,Guest campaign reader with destination writer in r31
+return,mp16_campaign_finish_return,8254E65C,825B94A8,7FE3FB78,7FE3FB78,,,Open type 1 after personal records
+layout,mp16_boss_discovery,4468,4492,,,,,Discovery mask in controller
+layout,mp16_boss_stats,4888,5248,,,,,Statistics pointer in controller
+layout,mp16_boss_defeat,196,364,,,,,Low word of big endian defeat mask in statistics
+layout,mp16_campaign_version,4,6,,,,,Native campaign record version
+layout,mp16_weapon_stride,112,88,,,,,Weapon entry size in type 17 writer
+data,mp16_armory,835D3F84,835FB7EC,,,,,Weapon catalog singleton from 8250E0D8 and 82574C80
+data,mp16_campaign_time_reader,825671F8,825D1AC0,,,,,Type 6 reader in save vtable
+data,mp16_world_writers_0,82653620,826CC6C8,,,,,Type 4 campaign writer in save vtable
+data,mp16_world_writers_1,823CD8B8,82414DC0,,,,,Type 5 campaign writer in save vtable
+data,mp16_world_writers_2,82567210,825D1AD8,,,,,Type 6 campaign writer in save vtable
+data,mp16_world_writers_3,8266B7E0,826E66D0,,,,,Type 15 campaign writer in save vtable
+data,mp16_world_writers_4,82614F10,82688468,,,,,Type 19 campaign writer in save vtable
+data,mp16_world_writers_5,822007A0,822176B8,,,,,Type 8 campaign writer in save vtable
+layout,mp16_writer_data,60,64,,,,,Campaign writer buffer
+layout,mp16_writer_size,68,72,,,,,Total bytes in campaign writer
+layout,mp16_writer_valid,76,84,,,,,Writer still accepts data
+layout,mp16_controller_skills,2740,2724,,,,,824F6098 and 82556C10 event 3 listener
+layout,mp16_controller_event16,2852,2836,,,,,824F6098 and 82556C10 event 16 listener
+layout,mp16_ai_subject,352,400,,,,,AI tracker owner lookup at 821A1D10 and 821B5CC8
+layout,mp16_ai_vehicle,348,396,,,,,AI tracker owner lookup at 821A1E68 and 821B5E04
+layout,mp16_vehicle_seats,3136,3120,,,,,AI tracker owner lookup at 821A1E74 and 821B5E10
+layout,mp16_driver_link,188,188,,,,,AI tracker owner lookup at 821A1E78 and 821B5E14
+layout,mp16_controller_tracker,5388,5280,,,,,825034C8 and 82566D60 tracker reference target
+layout,mp16_gang_rating,80,84,,,,,First of two float ratings
+layout,mp16_gang_active,88,92,,,,,Two byte flags in gang transition
+layout,mp16_gang_dispatch,12193,12209,,,,,District skill dispatch bits
+layout,mp16_gang_id,100,104,,,,,Gang transition event identifier
+layout,mp16_npc_role,2740,2724,,,,,Traffic occupant district role
+layout,mp16_npc_ordinary,2744,2728,,,,,Ordinary traffic flag
+layout,mp16_npc_squad,2792,2776,,,,,NPC shared squad pointer
+layout,mp16_gang_pause,0,80,,,,,Only TU6 has a pause byte
+layout,mp16_gang_reset_register,29,30,,,,,Controller holding the bank in gang reset
+note,MP16 crowd view pass,82344F08,8237A5D0,,,,,Loads both view pointers before calling the frustum helper
+data,mp16_crowd_views,82FDE454,8300EE34,,,,,Pair of crowd scene view pointers
+layout,mp16_crowd_eligible,2697,2689,,,,,Allow controller recycling
+layout,mp16_member_name,416,424,,,,,823C5C28 and 82407F30 reset 16 UTF-16 characters
+layout,mp16_controller_preset,5361,5967,,,,,823893E8 and 823C9598 copy member byte 315
+layout,mp16_vehicle_wreck,3056,3040,,,,,Byte checked and set by vehicle wreck transition
+note,MP16 wreck transition,824D6868,82534E68,,,,,Read and write wreck byte
+layout,mp16_controller_spawn_state,5912,8052,,,,,Controller state after respawn
+note,MP16 agent animation,,82239A88,,,,,TU6 animation controller at agent+4560. Calls 82246128 on six 176-byte layers starting at agent+4704. Last layer contributes three times
+note,MP16 animation layer,,82246128,,,,,TU6 resource pointer at +64 stays local. Clip ID +68 timing +72 to +80 transform +96 and event bits +160
+note,MP16 parked wheel history,,8253F7F8,,,,,TU6 BD790 only. Filter flag at +6128 and wheel vectors starting at +6144. Local wheel array via +5212 then +572 with count at +576. Constructor 8253EC50 and sync reader 8253EF18
+note,MP16 parked direction history,,8252F1D0,,,,,TU6 sync reads +2032 and +2176. See also 8252FC08 and 82502810. Common object float +228 read in 823D9240
+note,MP16 damage timestamp,822A38D0,822CC508,,,,,Damage stores level clock milliseconds at agent+9016 base or +7020 TU6. Regeneration reads at 822A5938 and 822CE7D0
+note,MP16 agent view,822A11D8,822C9F60,,,,,Three floats immediately after damage timestamp at agent+9020 base or +7024 TU6
+note,MP16 respawn delay,82500E20,825646A0,,,,,State 2 compares level+628 clock+32 against spawn state+4 plus 4000 ms before resource recheck
+note,MP16 respawn state,82504940,82568530,,,,,Controller takes respawn transform and sets state 1
+layout,mp16_controller_spawn,4912,5296,,,,,82503788 and 82567020 controller spawn transform
+layout,mp16_member_ready,405,413,,,,,8238982C and 823C99A4 remote data ready
+layout,mp16_member_data,408,416,,,,,remote buffer pointer followed by size
+data,mp16_orbs,82DE3F34,82E7B3D4,,,,,Pickup manager ordered table used by type 12
+return,mp16_save_closed_return,82673ACC,826EFCEC,38210080,38210080,,,Success callback following file close rather than no-write continuation
+return,mp16_orb_return,82313D50,82346DBC,817A0010,817D0010,,,Bank in r28 on retail and r26 on TU6 after native clear
+return,mp16_boss_dossier_return,826503E8,,3D6082DE,,,,Retail death dispatcher resumes with campaign event 10
+fn,MP16 boss dossier,8264FDA8,,7D8802A6,,224,,Retail death dispatcher without a cinematic target
+fn,MP16 boss death camera,82650650,,7D8802A6,,456,,Retail death dispatcher with cinematic target in r5
+fn,MP16 boss presentation,826500C0,826C8618,7D8802A6,7D8802A6,608,656,event type 2 boss introduction and death or type 4 dossier; ratio 0.94
+fn,MP16 boss killed,823CBA98,824129E8,7D8802A6,7D8802A6,804,804,cBossInfo OnKilled updates controller stats and gang state; ratio 0.98
+fn,MP16 reveal boss,823CB840,824126A8,7D8802A6,7D8802A6,188,188,discovery flag and campaign save before intro camera; ratio 1.00
+fn,MP16 orb collected,824F0490,8254F710,7D8802A6,7D8802A6,184,196,Pickup effect following native bank clear at object+288; ratio 0.44
+site,crackdown_mp16_orb_owner,82313A08,82346A54,7F0A5840,7F085840,,,Per-agent pickup filter
+site,crackdown_mp16_orb_remote,82313A44,82346A80,7F0A5840,7F085840,,,Per-agent pickup filter
+site,crackdown_mp16_orb_walk,824EF7C0,8254E330,7D6648AE,7D7BF0AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_drive,824EF65C,8254E17C,7D7DF0AE,7D7DF0AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_controller,824EF814,8254E384,816309D4,816309D4,,,Per-agent pickup filter
+site,crackdown_mp16_orb_visible,824EF3F0,8254E040,7D6540AE,7D6540AE,,,Per-agent pickup filter
+site,crackdown_mp16_orb_nearby,824EF95C,8254E4F4,7D4858AE,7D4858AE,,,Per-agent pickup filter
+data,mp16_level,82DE2674,82E79AD0,,,,,82503900 and 82567198 level virtual +372
+data,mp16_streaming,82DE2338,82E79778,,,,,825034C8 and 82566D60 load manager and walk two 160-byte trackers at +288
+data,mp16_remote,82DE3F40,82E7B3E0,,,,,825034C8 and 82566D60 remote controller
+data,mp16_skill_defaults,82BA84E8,82C38AFC,,,,,registration five initial skill levels
+data,mp16_register_result,830A18A4,830C88BC,,,,,registration result word
+data,mp16_get_skills,82299350,822C1B10,,,,,Playable agent skill getter from live retail vtable 8208D850 and TU6 vtable 8208FBE8
+layout,mp16_skill_virtual,1220,1240,,,,,registration skill getter vtable slot
+layout,mp16_character_skills,9056,7104,,,,,skill component from getter
+data,mp16_water_manager,82DE4338,82E7B7F0,,,,,TU6 ocean surface manager
+fn,MP16 character impulse,,8234AF68,,7D8802A6,,80,TU6 linear impulse after character contact at 822E088C
+fn,MP16 water height,825D44D0,82640AB8,7D8802A6,7D8802A6,688,788,TU6 surface height with optional render texture displacement; ratio 0.93
+site,crackdown_mp16_crowd_view,82345378,8237AA40,3D608207,3D608207,,,Build crowd frustum from simulation pose
+fn,MP16 traffic driver filter,825942F0,825FFA18,3D6082C6,3D6082CF,492,492,AI vehicle link at +276 and previous pedal input at +2536 initialized to zero by 82593988 and 825FF0B0; ratio 1.00
+fn,MP16 vehicle update,824C74F8,82524C40,7D8802A6,7D8802A6,2800,2820,TU6 vehicle update and chassis registration; ratio 0.93
+fn,MP16 crowd nodes,82340268,82375450,7D8802A6,7D8802A6,208,208,Filter spatial results for a crowd cell; ratio 1.00
+fn,MP16 spatial query,82A24880,82AADA80,7D8802A6,7D8802A6,352,352,Query indexed points into descriptor scratch; ratio 1.00
+fn,MP16 crowd grid,823337E8,82368AB8,7D8802A6,7D8802A6,1456,1280,Different allocation calls. Both consume config +4 and build eight-byte links at grid +1396; ratio 0.62
+fn,MP16 grid insert,82335168,8236A368,7D8802A6,7D8802A6,112,112,Attach object to crowd grid; ratio 1.00
+fn,MP16 leaderboard rows,8242A910,8247ACA0,7D8802A6,7D8802A6,1880,1904,XL statistics result reader view at request+64 then +4; ratio 0.99
+fn,MP16 Keys activation,,8256A7A8,,7D8802A6,,344,TU6 Keys dispatch uses menu +1448 index and r4 controller
+fn,MP16 Keys launch,,82688D00,,7D8802A6,,736,TU6 session selection +228 value 3 loads Free-For-All Cheat Mode.sav via 82408108
+fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
+fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
+fn,MP16 explosion,82374E60,823B4380,7D8802A6,7D8802A6,132,132,TU6 explosion manager dispatch; ratio 1.00
+call,MP16 set parked transform,,82A11A00,,7C6B1B78,,16,TU6 motion virtual +80 without world activation
+call,MP16 wake parked body,,82A140F8,,80830054,,88,TU6 request activation of a sleeping Havok island without changing the transform
+call,MP16 move rigid body,82989DA0,82A12C78,7D8802A6,7D8802A6,68,68,TU6 Havok setTransform and world notification; ratio 1.00
+call,MP16 vehicle destruction,824DDB58,8253C228,7D8802A6,7D8802A6,320,320,TU6 vehicle destruction and explosion; ratio 1.00
+call,MP16 recompute sync checksum,8231B8E8,8234F5B8,7D8802A6,7D8802A6,236,236,TU6 checksum manager recompute called from type 8 check; ratio 1.00
+call,MP16 point explosion,82374528,823B3A08,7D8802A6,7D8802A6,152,152,TU6 explosion manager point dispatch; ratio 1.00
+fn,MP16 controller update,82500E20,825646A0,7D8802A6,7D8802A6,4488,4500,TU6 controller tick calls both 825591D0 and 8255A3B8; ratio 0.96
+fn,MP16 controller provider,824F78A8,82558858,3D6082DE,3D6082E8,72,72,Paired input instruction skeleton ratio 1.00
+fn,MP16 controller release,824F6768,82557408,7D8802A6,7D8802A6,564,608,TU6 controller deregistration and tracker release; ratio 0.96
+call,MP16 construct member,823C5AB0,82407DB8,7D8802A6,7D8802A6,192,192,TU6 offline member construction in 82405B00; ratio 1.00
+call,MP16 reset member,823C5C28,82407F30,7D8802A6,7D8802A6,216,224,TU6 offline member initialization in 82405B00; ratio 0.98
+call,MP16 controller factory,8238A7F8,823CAB90,7D8802A6,7D8802A6,180,180,TU6 level virtual method at offset 340; ratio 1.00
+fn,MP16 dossier request,82651478,826C9AD0,7D8802A6,7D8802A6,248,272,resets countdown then opens screen 63 or 95 for a pending dossier; ratio 0.95
+fn,MP16 campaign movie,826247B0,82696B20,7D8802A6,7D8802A6,640,640,campaign playback checks video singleton at offset 152; ratio 0.99
+fn,MP16 campaign movie start,82624B08,82696E78,7D8802A6,7D8802A6,116,116,movie start; ratio 1.00
+fn,MP16 campaign video stream,826268F8,82698AD8,7D8802A6,7D8802A6,264,272,stream start; ratio 0.97
+fn,MP16 campaign video state,82625F00,826980E0,7D8802A6,7D8802A6,392,392,video state transition; ratio 1.00
+fn,MP16 costume pool,8253A808,825A4498,7D8802A6,7D8802A6,320,332,TU6 asset pool allocation; ratio 0.96
+data,mp16_district_manager,82DE44F4,82E7B9F0,,,,,District map owner
+fn,MP16 district spawn,82512380,82579350,7D8802A6,7D8802A6,460,460,Spawn selection by tracker; ratio 1.00
+call,MP16 district_at,826A4E70,8272CBF8,3D40835B,3D40835D,424,424,District lookup by XZ; ratio 1.00
+fn,MP16 unregister entity,823993C8,823D9AF8,7D8802A6,7D8802A6,436,436,TU6 removes both embedded tracker memberships before resetting the entity; ratio 1.00
+call,MP16 forget_tracked_entity,821300D0,821400D0,7D8802A6,7D8802A6,264,264,ratio 1.00; erase entity by key from tracker tree at +112
+fn,MP16 stream contains,82136200,82146FE0,7D8802A6,7D8802A6,116,116,ratio 1.00; tracker list proximity query
+fn,MP16 stream contains other,82136180,82146F60,7D8802A6,7D8802A6,128,128,ratio 1.00; tracker list excluding one tracker
+call,MP16 tracker_contains,82130258,82140258,C1A30060,C1A30060,64,64,ratio 1.00; XZ tracker proximity virtual
+data,mp16_fade_scale,82BA9054,82C3972C,,,,,82136278 and 82147058 first float load before scale squared
+data,mp16_fade_radius,82BAAC08,82C3B438,,,,,82136278 and 82147058 second float load before radius squared
+fn,MP16 stream fade,82136278,82147058,3D6082BB,3D6082C4,204,204,ratio 1.00; tracker proximity opacity
+fn,MP16 stream priority,821349D8,821456E8,3D408207,3D408207,300,300,ratio 1.00; nearest player object priority
+fn,MP16 initial route,8215FDE8,821711F8,7D8802A6,7D8802A6,88,88,Stores route at brain +132 and assigns graph via 8215FD00 or 82171110; ratio 1.00
+return,mp16_route_retry_return,821914A4,821A41F4,38600001,38600001,,,Retryable route search after both navigation points were checked in 821913E8 or 821A4138
+fn,MP16 AI tracker owner,821A1D00,821B5CB8,7D8802A6,7D8802A6,664,632,Resolve character or vehicle driver to controller for tracker check; ratio 0.91
+fn,MP16 nearest agent,82504188,82567A18,7D8802A6,7D8802A6,292,292,TU6 nearest controller by squared distance from aligned r3 vector; ratio 1.00
+fn,MP16 indexed agent,825042D8,82215298,2B030001,2B030001,76,76,TU6 zero-based controller lookup via network members; ratio 1.00
+return,mp16_district_owner_return,825103FC,82577144,7C7D1B78,7C7D1B78,,,after TU6 district spawner calls 82215298 with bank number; base after 825042D8
+fn,MP16 gang event,823C69E8,8240D520,7D8802A6,7D8802A6,672,736,TU6 enforcer event bank in r6; ratio 0.48; base type zero directly rates gang and ally without controller eligibility calls
+fn,MP16 gang decay,823C6C88,8240D800,7D8802A6,7D8802A6,568,580,TU6 gang rating and timer update; ratio 0.95
+scan,MP16 squad event,8214E338,8215EF00,7D8802A6,7D8802A6,288,288,NPC loads shared squad before posting threat event; ratio 1.00
+fn,MP16 squad candidate,82170068,82181858,7D8802A6,7D8802A6,296,296,Shared squad r3 accepts candidate controller r4 for the shared threat list; ratio 1.00
+fn,MP16 traffic occupant,825162B8,8257D1F0,7D8802A6,7D8802A6,216,216,District occupant creation returns the NPC controller after assigning vehicle r3 and seat r8; ratio 1.00
+fn,MP16 gang vehicle,82512710,82579650,7D8802A6,7D8802A6,540,540,District vehicle request uses gang r5 and bank r4 before selecting skill; ratio 1.00
+fn,MP16 district skill,825103C0,82577108,7D8802A6,7D8802A6,404,404,TU6 average skill of agent under gang alert; ratio 1.00
+fn,MP16 gang rating,823CA378,824110E0,81430038,81430038,100,100,TU6 clamp and store rating for bank r5; ratio 1.00
+call,MP16 gang transition,823CA1B8,82410F20,7D8802A6,7D8802A6,444,440,TU6 enforcer event 130; ratio 1.00
+data,mp16_gang_manager,82DE27F4,82E79C54,,,,,TU6 pointer vector at gang manager+128; base vector +128
+data,mp16_gang_clock,83071080,83095FAC,,,,,TU6 millisecond clock sampled in 8240D800; base 823C6C88
+return,mp16_gang_reset_return,824F3BE4,82554658,3929FFFF,3929FFFF,,,TU6 controller r30 clears its gang ratings; base controller r29
+return,mp16_enforcer_event_return,824F40BC,82554A9C,817A141C,7F23CB78,,,TU6 controller r25 reports event type zero; base controller r25 bank r31
+return,mp16_character_impulse_return,,822E0890,,39610870,,,TU6 character contact after applying linear impulse
+return,mp16_enforcer_actor_return,,8240D5AC,,2B030000,,,TU6 enforcer initial controller check
+return,mp16_enforcer_ally_return,,8240D64C,,2B030000,,,TU6 enforcer second controller check
+note,MP16 city loop,82336190,8236B390,,,,,Walks character controller list at manager+276
+note,MP16 character owner,822A30D8,822CBDB0,,,,,Agent respawn resolves character controller
+layout,mp16_character_visible,888,892,,,,,Character streaming probe at 822A1450 and 822CA1D8
+layout,mp16_character_model,9400,7448,,,,,Character streaming probe at 8229B404 and 822C4084
+layout,mp16_character_actor,4672,3008,,,,,Character streaming probe at 822A1C54 and 822CA9B4
+layout,mp16_character_distance,9024,7028,,,,,Character streaming probe at 822A149C and 822CA224
+layout,mp16_character_lod,9035,7069,,,,,Character streaming probe at 822A1204 and 822C9F8C
+layout,mp16_character_owner,5148,3184,,,,,Controller link on the character
+layout,mp16_owner_bias,32,0,,,,,Base stores controller+32. TU6 stores controller
+data,mp16_city_characters,82DE2368,82E797A8,,,,,Character controller list owner
+fn,MP16 city vehicle flag,,82222518,,3D6082E8,,132,TU6 city update 8221EF28 writes controller+7804 for agents in vehicles
+fn,MP16 city vehicle state,,822225A0,,7D8802A6,,444,TU6 city update and reset query the vehicle type before writing state+109
+data,mp16_offline_serial,,82C3A190,,,,,TU6 offline entity serial initialized to -1000 by 823D23B0 and decremented by 823D9E00 for object+192
+data,mp16_action2_vtable,,8208E2C0,,,,,TU6 action 2 deadline at +36 armed at +44. Scheduled by 8233B888 and tested in 8233BEA0
+data,mp16_action_random,,82EE6A58,,,,,TU6 action random state advanced by 8233B888 and 8233BEA0
+data,mp16_idle_clock,,83095FA8,,,,,TU6 frame counter advanced by 823C8F00 before the gang millisecond clock
+data,mp16_action15_vtable,,8208E518,,,,,TU6 character+3292 action with random byte at +113 initialized in 82335C18 and read by 82336098
+data,mp16_vehicle_physics_vtable,,820BC5A8,,,,,TU6 BD790 object+5212 with owner+32 at +232. Virtual +48 (824F7080) uses wheel array at +76 stride 192 and suspension length +80
+data,mp16_agent_drift_vtable,,8208C6D4,,,,,TU6 movement+448 component with floats at +32 to +40 read by 822D0700
+data,mp16_animation_manager,82DE23D4,82E7981C,,,,,Animation manager loaded by 822A2688 and 822CB320
+layout,mp16_character_animation,6560,4560,,,,,Animation controller passed to 82215F90 and 822395E0
+layout,mp16_character_animation_map,8272,6240,,,,,Primary map at controller +1712 and +1680. Secondary map follows
+layout,mp16_character_animation_clip,6804,4772,,,,,First layer at controller +176 and +144 with clip ID at layer +68
+data,mp16_action12_vtable,,8208D230,,,,,TU6 character+3280 action with owner character+3200 and checksum 8231FBD0 at vtable+12
+data,mp16_city_vehicle_type,,830C51EC,,,,,TU6 822225A0 loads r31 with 830C0000 and reads the type at +51EC at 8222260C and 822226D8
+fn,MP16 crowd candidate,82340B38,82375E90,39630010,39630010,288,288,TU6 furthest eligible controller in inline crowd list called by 82375FB0; ratio 1.00
+fn,MP16 character spawn,82503900,82567198,7D8802A6,7D8802A6,456,576,TU6 player controller virtual method at offset 516; ratio 0.76; TU0 virtual +496 reads tracker +5388 and preset +5361
+call,MP16 select local controller,82503730,82566FC8,7D8802A6,7D8802A6,84,84,Local controller published before camera selection ratio 1.00
+call,MP16 remove entity,82392140,823D2690,7D8802A6,7D8802A6,148,148,TU6 entity manager destruction through registered type; ratio 1.00
+call,MP16 select local camera,82284CB8,822ABAE8,7D8802A6,7D8802A6,168,168,823C5578 and 82407860 call local camera selection ratio 1.00
+call,MP16 agent respawn,8229FF18,822C8DC8,7D8802A6,7D8802A6,368,404,TU6 character event with spawn transform; ratio 0.65; TU0 event at 83071034 passes transform to 82504940
+call,MP16 checksum object,8231BBD8,8234F8A8,7D8802A6,7D8802A6,128,128,TU6 per-object checksum dispatch from 8234F5B8; ratio 1.00
+fn,MP16 Mp16CharacterPool,82299B18,822C2570,7D8802A6,7D8802A6,216,240,TU6 player character wrapper pool; ratio 0.91
+fn,MP16 Mp16CameraProperties,82294710,822BCE08,7D8802A6,7D8802A6,3720,3720,Camera property load and registration at manager +256 ratio 0.94
+fn,MP16 Mp16PerceptionProfile,82A17828,82AA0748,7D8802A6,7D8802A6,192,192,AI entity profile constructor with name in r5 and MaxCount in r6; ratio 1.00
+fn,MP16 Mp16PlayerPool,8215A080,8216B000,7D8802A6,7D8802A6,760,760,TU6 build AI player pool; ratio 1.00
+fn,MP16 Mp16Register,825034C8,82566D60,7D8802A6,7D8802A6,612,612,ratio 1.00 and tracker and skill immediates checked against both images
+fn,MP16 Mp16BindMember,824F6098,82556C10,7D8802A6,7D8802A6,792,1072,ratio 0.80; remote member link and event keys 3 and 16
+call,MP16 insert_event,821399A0,825BD038,7D8802A6,7D8802A6,452,452,ratio 1.00; remote listener insertion called by both member binders
+call,MP16 make_camera,822840E8,822AADA8,7D8802A6,7D8802A6,104,116,Player camera allocation at source line 105 ratio 0.91
+call,MP16 dispatch_member,8254DBF8,825B87B0,7D8802A6,7D8802A6,344,472,ratio 0.63; both level startup passes look up the remote tree at +36; TU6 also checks +60
+call,MP16 link_camera,82297210,822BF8E8,7D8802A6,7D8802A6,216,240,12-byte list node inserted by property loader ratio 0.74
+call,MP16 tick_tracker,821354C0,82146288,7D8802A6,7D8802A6,560,560,ratio 1.00; update external tracker
+call,MP16 make_tracker,82134BB0,821458E0,7D8802A6,7D8802A6,360,464,ratio 0.47; identical +112 and +124 tree heads and +136 flags; base uses two node helpers
+call,MP16 bind_tracker,82134E10,82145BA8,7D8802A6,7D8802A6,364,364,ratio 1.00; controller lifecycle
+call,MP16 release_tracker,82134F80,82145D18,7D8802A6,7D8802A6,368,368,ratio 1.00; controller lifecycle
+call,MP16 destroy_tracker,82134D80,82145B18,7D8802A6,7D8802A6,140,140,ratio 1.00; controller lifecycle
+call,MP16 destroy_tree,8244A670,8249D4F8,7D8802A6,7D8802A6,104,104,ratio 1.00; both tracker destructors destroy two trees
 call,MP16 allocate_node,,823C03C0,,7D8802A6,,164,TU6 controller lifecycle
-call,MP16 set_skill,,825ADE28,,7D8802A6,,188,TU6 controller lifecycle
-call,MP16 set_streaming,,82145E88,,7D8802A6,,440,TU6 controller lifecycle
+call,MP16 set_skill,82543DB0,825ADE28,7D8802A6,7D8802A6,188,188,ratio 1.00 called five times by controller registration
+fn,MP16 unlock supply point,823911A0,823D16A0,7D8802A6,7D8802A6,108,108,Supply banks at +2616 and +2656; ratio 1.00
+fn,MP16 load host world,82389620,823C97D0,7D8802A6,7D8802A6,928,968,Campaign controller creation and two member reader passes; ratio 0.98
+fn,MP16 read prior guest campaign,8254C940,825B7438,7D8802A6,7D8802A6,276,220,Local campaign reader called by the guest save path; ratio 0.69
+fn,MP16 preserve guest campaign,8254D4A0,825B7F90,7D8802A6,7D8802A6,180,180,Begin record. Base always writes version 4 and TU6 defaults to the stream version; ratio 0.76
+call,MP16 make_save_stream,8254D288,825B7D88,7D8802A6,7D8802A6,164,152,Memory save writer constructor. TU6 takes a version in r4; ratio 0.78
+call,MP16 destroy_save_stream,8254D330,825B7E20,7D8802A6,7D8802A6,364,364,Release buffer and script references without deleting the receiver; ratio 1.00
+call,MP16 insert_damage_entry,,82349958,,7D8802A6,,384,TU6 822CCAD0 inserts a 20-byte character damage entry at the supplied position
+call,MP16 close_save_record,8254D558,825B8048,81230048,80C30050,140,152,Finalize record length and XOR. Base length at +72 and TU6 at +80; ratio 0.60
+call,MP16 write_campaign_bytes,8254D638,825B8130,7D8802A6,7D8802A6,252,252,Bounded byte writer; ratio 1.00
+fn,MP16 save agent skills,82504128,825679B8,7D8802A6,7D8802A6,84,84,Skill chunk writer from controller+2740 on base and +2724 on TU6; ratio 1.00
+call,MP16 set_streaming,821350F0,82145E88,7D8802A6,7D8802A6,440,440,ratio 1.00; controller lifecycle
 call,MP16 shared_listener,,825976F0,,7D8802A6,,196,TU6 controller lifecycle
-call,MP16 activate_agent,,822CA540,,7D8802A6,,512,TU6 agent activation after loading
-call,MP16 display_agent,,822CA860,,7D8802A6,,84,TU6 enable agent display
-call,MP16 character position,,822CB3D0,,7D8802A6,,92,TU6 character virtual method at offset 164 updates physics and transform history
-call,MP16 controller registration,,823C9598,,7D8802A6,,332,TU6 level spawn and controller registration
-data,mp16_action_vtable,,820B14C8,,,,,TU6 first of twelve action handler vtables in 8245ABC8
-data,mp16_respawn_event,,83095F60,,,,,Character event ID compared by the TU6 respawn handler
-data,mp16_sync_enabled,,82E79A1B,,,,,Byte enabling the checksum pass in 8234F5B8
-data,mp16_explosion_manager,,82E79A9C,,,,,Global manager used for point explosions
-data,mp16_motion_transform,,82A11A00,,,,,Motion virtual at +80
-data,mp16_motion_linear,,82A11A20,,,,,Motion virtual at +84
-data,mp16_motion_angular,,82A11A30,,,,,Motion virtual at +88
-data,mp16_action_count,,82E79D98,,,,,TU6 action loop bound in 82461318
-fn,MP16 input pump,,8245CE80,,7D8802A6,,868,TU6 action capture and independent network input banks
-fn,MP16 local provider,,8245D328,,3D6082E8,,100,TU6 action capture and independent network input banks
-call,MP16 read action,,8245B420,,7D8802A6,,164,TU6 action capture and independent network input banks
-call,MP16 provider constructor,,8245B9F8,,3D60820B,,96,TU6 action capture and independent network input banks
-call,MP16 state constructor,,8245AB60,,7D8802A6,,104,TU6 action capture and independent network input banks
-call,MP16 state binding,,8245B5F0,,98A30005,,12,TU6 action capture and independent network input banks
-call,MP16 apply pad,,82461318,,7D8802A6,,332,TU6 action capture and independent network input banks
+call,MP16 bind agent animation,822A2688,822CB320,7D8802A6,7D8802A6,176,176,Character animation and render registration. Both index manager +408 by character type then attach render +368
+call,MP16 activate_agent,822A1728,822CA540,7D8802A6,7D8802A6,624,512,TU6 agent activation after loading; ratio 0.82
+call,MP16 display_agent,822A1AC8,822CA860,7D8802A6,7D8802A6,116,84,TU6 enable agent display; ratio 0.60; TU0 resolves link +5148 minus 32 before virtual +120
+call,MP16 character position,822A2738,822CB3D0,7D8802A6,7D8802A6,92,92,TU6 character virtual method at offset 164 updates physics and transform history; ratio 0.96
+call,MP16 controller registration,823893E8,823C9598,7D8802A6,7D8802A6,332,332,TU6 level spawn and controller registration; ratio 1.00
+data,mp16_action_vtable,820AAD18,820B14C8,,,,,First of twelve action handler vtables in 8240C368 and 8245ABC8
+data,mp16_position_agent,822A2738,822CB3D0,,,,,Character virtual method at +164
+layout,mp16_position_body,2004,1260,,,,,Base embedded component +1344 has a body at +660. TU6 loads the component directly
+layout,mp16_position_bytes,9005,7007,,,,,Extent including the final position dirty flag
+data,mp16_respawn_event,83071034,83095F60,,,,,Character event ID compared by the TU6 respawn handler
+data,mp16_sync_enabled,82DE25C7,82E79A1B,,,,,Byte enabling the checksum pass in 8234F5B8
+note,MP16 explosion caller,8236D7BC,823AC524,,,,,Load manager for explosion dispatch
+data,mp16_explosion_manager,82DE2644,82E79A9C,,,,,Global manager used for point explosions
+data,mp16_motion_transform,82988AC0,82A11A00,,,,,Motion virtual at +80
+data,mp16_motion_linear,82988AE0,82A11A20,,,,,Motion virtual at +84
+data,mp16_motion_angular,82988AF0,82A11A30,,,,,Motion virtual at +88
+data,mp16_action_count,82DE2920,82E79D98,,,,,Native apply pad action loop bound
+fn,MP16 input pump,8240E518,8245CE80,7D8802A6,7D8802A6,868,868,Paired input instruction skeleton ratio 1.00
+fn,MP16 local provider,8240E880,8245D328,3D6082DE,3D6082E8,100,100,Paired input instruction skeleton ratio 1.00
+call,MP16 read action,8240CB30,8245B420,7D8802A6,7D8802A6,164,164,Paired input instruction skeleton ratio 1.00
+call,MP16 provider constructor,8240D128,8245B9F8,3D60820B,3D60820B,96,96,Paired input instruction skeleton ratio 1.00
+call,MP16 state constructor,8240C300,8245AB60,7D8802A6,7D8802A6,104,104,Paired input instruction skeleton ratio 1.00
+call,MP16 state binding,8240CD00,8245B5F0,98A30005,98A30005,12,12,Paired input instruction skeleton ratio 1.00
+call,MP16 apply pad,82412638,82461318,7D8802A6,7D8802A6,332,332,Paired input instruction skeleton ratio 1.00
+call,MP16 save manager,82691308,827167A8,7D8802A6,7D8802A6,248,260,save coordinator with busy byte at +4; ratio 0.90
+fn,MP16 request save,82672DD8,826EEFA8,7D8802A6,7D8802A6,352,380,mode 2 campaign autosave; ratio 0.94
+call,MP16 save reason,826906E0,827120A8,7D8802A6,7D8802A6,168,196,pending save action; ratio 0.81
+call,MP16 skip save,82673178,826EF378,7D8802A6,7D8802A6,84,76,no-write continuation for retired campaigns; ratio 0.95
+fn,MP16 save completed,826732A0,826EF498,7D8802A6,7D8802A6,516,532,success callback after asynchronous close; ratio 0.92

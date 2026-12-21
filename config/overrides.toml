@@ -11,6 +11,49 @@
 0x82A1DD18 = {}
 0x823F0668 = {}
 
+# Preserve the collecting agent across the native two-bank pickup checks.
+[[midasm_hook]]
+address = 0x82313A08
+name = "crackdown_mp16_orb_owner"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82313A44
+name = "crackdown_mp16_orb_remote"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x824EF7C0
+name = "crackdown_mp16_orb_walk"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF65C
+name = "crackdown_mp16_orb_drive"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF814
+name = "crackdown_mp16_orb_controller"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x824EF3F0
+name = "crackdown_mp16_orb_visible"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x824EF95C
+name = "crackdown_mp16_orb_nearby"
+registers = ["ctx"]
+after_instruction = true
+
 # The rendezvous spin in sub_82A50000 (audio workers) has no kernel wait, so title termination cannot stop it.
 [[midasm_hook]]
 address = 0x82A500DC
@@ -33,6 +76,14 @@ address = 0x822541D8
 name = "crackdown_visibility_grid_guard"
 registers = ["r11", "r10", "r27", "r29"]
 after_instruction = false
+
+# Take the native exhausted-wave branch for distant disposable MP16 voices.
+[[midasm_hook]]
+address = 0x822511DC
+name = "crackdown_mp16_wave_distance"
+registers = ["ctx"]
+after_instruction = true
+jump_address_on_true = 0x822512C4
 
 # The head look-at target and the audio listener built from it can go NaN after a ragdoll.
 [[midasm_hook]]
@@ -488,3 +539,200 @@ address = 0x823105B0
 name = "crackdown_grenade_throw_spent"
 registers = ["r31"]
 after_instruction = false
+
+# Keep external MP16 trackers out of the three embedded grid records.
+[[midasm_hook]]
+address = 0x82137454
+name = "crackdown_mp16_grid_cache"
+registers = ["r24", "r25"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x821317C4
+name = "crackdown_mp16_stream_step"
+registers = ["ctx"]
+
+# City region selection and crowd views during MP16 fixed steps.
+[[midasm_hook]]
+address = 0x823366F0
+name = "crackdown_mp16_crowd_center_0"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82336754
+name = "crackdown_mp16_crowd_center_1"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x823367D4
+name = "crackdown_mp16_crowd_center_2"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82336888
+name = "crackdown_mp16_crowd_center_3"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8233692C
+name = "crackdown_mp16_crowd_center_4"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82341284
+name = "crackdown_mp16_crowd_owner"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x823383F0
+name = "crackdown_mp16_pedestrian_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82336C1C
+name = "crackdown_mp16_character_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82336E08
+name = "crackdown_mp16_vehicle_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x823370E4
+name = "crackdown_mp16_entity_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82344540
+name = "crackdown_mp16_crowd_member"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82344568
+name = "crackdown_mp16_crowd_single"
+registers = ["r31"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82344668
+name = "crackdown_mp16_crowd_primary"
+registers = ["r30"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82344674
+name = "crackdown_mp16_crowd_controller"
+registers = ["r29"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82345378
+name = "crackdown_mp16_crowd_view"
+registers = ["r5"]
+
+# Rotate external district trackers and map their IDs to stock spawn banks.
+[[midasm_hook]]
+address = 0x82514AB4
+name = "crackdown_mp16_district_prepare"
+registers = ["r3"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82511B2C
+name = "crackdown_mp16_district_traffic"
+registers = ["r4"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x825131D0
+name = "crackdown_mp16_district_population"
+registers = ["r30"]
+after_instruction = true
+
+# Read the same district counter bank used during population updates.
+[[midasm_hook]]
+address = 0x821A2000
+name = "crackdown_mp16_district_ai_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82514AC0
+name = "crackdown_mp16_district_candidate_index"
+registers = ["r9"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82511F28
+name = "crackdown_mp16_district_count_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82512004
+name = "crackdown_mp16_district_density_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8251361C
+name = "crackdown_mp16_district_population_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82512570
+name = "crackdown_mp16_district_traffic_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82513944
+name = "crackdown_mp16_district_location_index"
+registers = ["r11"]
+after_instruction = true
+
+# Query the nearest controller's own alert instead of the shared remote byte.
+[[midasm_hook]]
+address = 0x821A40AC
+name = "crackdown_mp16_gang_actor"
+registers = ["ctx"]
+jump_address_on_true = 0x821A411C
+
+[[midasm_hook]]
+address = 0x821AD210
+name = "crackdown_mp16_gang_scan"
+registers = ["ctx"]
+jump_address_on_true = 0x821AD218
+
+[[midasm_hook]]
+address = 0x821AF018
+name = "crackdown_mp16_gang_response"
+registers = ["ctx"]
+jump_address_on_true = 0x821AF08C
+
+# Use the subject position returned by its virtual getter to search all active trackers.
+[[midasm_hook]]
+address = 0x821AB9C4
+name = "crackdown_mp16_facing_search"
+registers = ["ctx"]
+jump_address_on_true = 0x821AB9F0
+
+# Resolve the selected tracker before testing the owner's facing direction.
+[[midasm_hook]]
+address = 0x821ABA68
+name = "crackdown_mp16_nearest_tracker_owner"
+registers = ["r28", "r31"]
+jump_address_on_true = 0x821AB9F8

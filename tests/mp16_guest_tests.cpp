@@ -7,10 +7,56 @@
 #include "check.h"
 #include "guest/guest_world.h"
 #include "mp16/players.h"
+#include "guest/mp16_events.h"
+#include "guest/mp16_camera.h"
+#include "guest/mp16_world.h"
+#include "guest/mp16_actions.h"
+#include "guest/mp16_animation.h"
+#include "guest/mp16_grid.h"
+#include "guest/mp16_crowd.h"
+#include "guest/mp16_save.h"
+#include "mp16/ai.h"
+#include "mp16/gangs.h"
 
 using namespace crackdown;
 using namespace crackdown::mp16;
 using namespace guest_test;
+
+static unsigned activations = 0, impulses = 0;
+static constexpr uint32_t kApplyLinear = 0x82200020;
+static constexpr uint32_t kIsland = world + 1536;
+REX_EXTERN(activate_island) {
+  CHECK(ctx.r3.u32 == world && ctx.r4.u32 == kIsland);
+  ++activations;
+}
+
+static void CheckWake(uint8_t* base) {
+  StoreBE32(base + chassis, 84, kIsland);
+  auto wake = [&] {
+    auto ctx = Registers(chassis);
+    wake_body(ctx, base);
+  };
+  StoreBE32(base + chassis, 8, 0);
+  wake();
+  StoreBE32(base + chassis, 8, world);
+  base[kIsland + 40] = 1;
+  wake();
+  base[kIsland + 40] = 0;
+  base[chassis + 145] = 1;
+  wake();
+  CHECK(activations == 0);
+  base[chassis + 145] = 0;
+  wake();
+  CHECK(activations == 1 && moved == 1);
+
+  // A real impulse wakes the body and invokes the motion's linear
+  // impulse virtual. The standalone wake above must not invoke it.
+  CHECK(!impulses);
+  StoreBE32(base + world, 92, kApplyLinear);
+  auto ctx = Registers(chassis, transform + 48);
+  apply_impulse(ctx, base);
+  CHECK(activations == 2 && impulses == 1);
+}
 
 static std::set<uint32_t> nodes;
 static uint32_t next_node = kHeap + 0x200000;
@@ -19,7 +65,10 @@ constexpr uint32_t kSector = kHeap + 0x300000;
 constexpr uint32_t kRecords = kHeap + 0x400000;
 static unsigned render_buffers = 0;
 REX_EXTERN(render_pool_tag) { ctx.r3.u64 = 57; }
+REX_EXTERN(register_action_debug) { CHECK(false); }
 REX_EXTERN(allocate_node) {
+  if (testing_action) return AllocateAction(ctx);
+  if (pending_camera_node) return AllocateCameraNode(ctx);
   if (ctx.r3.u32 == 64) {
     ctx.r3.u64 = kRecords;
     return;
@@ -45,7 +94,232 @@ REX_EXTERN(water_floor) { ctx.f1.f64 = std::floor(ctx.f1.f64); }
 REX_EXTERN(fixed_delta) { ctx.f1.f64 = 1.0 / 30.0; }
 constexpr uint32_t kPhysicsMove = 0x82200004;
 static uint32_t moved_body = 0;
-void GuestIndirectCall(PPCContext& ctx, u8*, u32 target) {
+constexpr uint32_t kTestCars = kHeap + 0x360000;
+static unsigned type_checks = 0;
+static CombatRoster gang_roster;
+static unsigned gang_lookups;
+REX_EXTERN(gang_controller) {
+  CHECK(ctx.r3.u32 == 1);
+  CHECK(ctx.lr == (gang_lookups ? kTu6EnforcerAllyReturn : kTu6EnforcerActorReturn));
+  ++gang_lookups;
+  const auto actor = GangEvent::Controller(gang_roster, ctx.lr, ctx.r3.u32);
+  ctx.r3.u64 = actor ? actor : gang_roster.controllers[1];
+}
+
+static void TestGangEvent(uint8_t* base) {
+  constexpr uint32_t gangs = kHeap + 0x700000, gang = gangs + 4096, ally = gang + 4096;
+  const auto old_network = LoadBE32(base + kNetwork, 0);
+  StoreBE32(base + kNetwork, 0, gangs + 0x4000);
+  StoreBE32(base + kGangs, 0, gangs);
+  StoreBE32(base + gangs, 144, gang);
+  StoreBE32(base + gangs, 148, ally);
+  StoreBE32(base + 0x82070F68, 0, std::bit_cast<uint32_t>(1.f));
+  StoreBE32(base + 0x820F7EB0, 0, 0x4e6e6b28);
+  gang_roster.session = 1;
+  gang_roster.controllers[1] = gangs + 0x8000;
+  for (int seat = 3; seat <= kSeats; ++seat) {
+    const auto actor = gangs + 0x10000 + seat * 8192;
+    gang_roster.controllers[seat - 1] = actor;
+    for (bool blocked : {true, false}) {
+      base[gang_roster.controllers[1] + 7504] = !blocked;
+      base[actor + 7504] = blocked;
+      for (auto p : {gang, ally}) {
+        StoreBE32(base + p, 56, 5);
+        StoreBE32(base + p, 84, std::bit_cast<uint32_t>(3.f));
+        StoreBE32(base + p, 88, 0);
+        StoreBE32(base + p, 92, 0x0000abcd);
+      }
+      gang_lookups = 0;
+      auto ctx = Registers(gangs, 0, 0, 1, 0);
+      {
+        GangEvent event(kLayoutTitleUpdate6.enforcer_event_return, 0, 1, actor);
+        CHECK(!GangEvent::Controller(gang_roster, kLayoutTitleUpdate6.district_owner_return, 1));
+        {
+          GangEvent nested(0, 1, 1, actor);
+          CHECK(!GangEvent::Controller(gang_roster, kTu6EnforcerActorReturn, 1));
+        }
+        gang_event(ctx, base);
+      }
+      CHECK(!GangEvent::Controller(gang_roster, kTu6EnforcerActorReturn, 1));
+      CHECK(gang_lookups == (blocked ? 1 : 2));
+      for (auto p : {gang, ally}) {
+        CHECK(LoadBE32(base + p, 84) == std::bit_cast<uint32_t>(3.f));
+        CHECK(LoadBE32(base + p, 88) == std::bit_cast<uint32_t>(blocked ? 0.f : 1.f));
+        CHECK(LoadBE32(base + p, 92) == 0x0000abcd);
+      }
+    }
+  }
+  StoreBE32(base + kNetwork, 0, old_network);
+  StoreBE32(base + kGangs, 0, 0);
+}
+
+REX_EXTERN(gang_transition) {
+  // Keep the guest's local flag write, excluding event allocation and HUD.
+  CHECK(ctx.r4.u32 == 0);
+  base[ctx.r3.u32 + 92] = ctx.r5.u8;
+}
+
+static void TestGangDecay(uint8_t* base) {
+  constexpr uint32_t manager = kHeap + 0x780000, timer = manager + 512;
+  constexpr uint32_t address = manager + 4096;
+  auto* gang = base + address;
+  StoreBE32(base + kGangs, 0, manager);
+  StoreBE32(base + manager, 128, manager + 148);
+  StoreBE32(base + manager, 144, address);
+  StoreBE32(base + 0x82072330, 0, std::bit_cast<uint32_t>(30.f));
+  StoreBE32(gang, 56, 2);
+  StoreBE32(gang, 64, 1);
+  StoreBE32(gang, 68, 1);
+  StoreBE32(gang, 72, 2);
+  for (float initial : {1.f, 2.f}) {
+    GangThreat agent{initial};
+    StoreBE32(gang, 84, std::bit_cast<uint32_t>(initial));
+    StoreBE32(gang, 60, 0);
+    StoreBE32(base + timer, 12, 0);
+    for (uint32_t pass = 0; pass < 360; ++pass) {
+      const auto now = (pass / 2 + 1) * 1000 / 30;
+      const auto delta = now - LoadBE32(base + timer, 12);
+      StoreBE32(base + kLayoutTitleUpdate6.gang_clock, 0, now);
+      gang[80] = pass >= 10 && pass < 20;
+      auto ctx = Registers(timer);
+      gang_decay(ctx, base);
+      agent.Advance(gang, delta, kLayoutTitleUpdate6.gang_pause);
+      CHECK(LoadBE32(gang, 60) == agent.elapsed);
+      CHECK(LoadBE32(gang, 84) == std::bit_cast<uint32_t>(agent.rating));
+      CHECK(bool(gang[92]) == agent.active);
+    }
+    CHECK(!agent.active && agent.rating == 0);
+  }
+
+  // Three agents provoke the same gang. Reaching the threshold and
+  // restarting the delay on one agent must not affect either neighbor.
+  CombatRoster roster;
+  roster.session = 42;
+  for (int i = 0; i < kSeats; ++i) roster.controllers[i] = 100 + i;
+  GangTable table;
+  const std::array<uint32_t, GangTable::capacity> list{address};
+  StoreBE32(gang, 60, 0);
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
+  auto& g = table.gangs[0];
+  auto provoke = [&](int seat) {
+    const uint8_t old = gang[93];
+    g.Begin(gang, seat - 1);
+    auto ctx = Registers(address, 0, 1);
+    ctx.f1.f64 = std::bit_cast<float>(LoadBE32(gang, 88)) + 1.f;
+    set_rating(ctx, base);
+    StoreBE32(gang, 60, 0);
+    g.End(gang, seat - 1, old);
+  };
+  unsigned transitions = 0;
+  auto advance = [&](uint32_t delta) {
+    table.Advance(base, delta, [&](uint32_t p, int bank, bool active, int owner) {
+      CHECK(p == address && bank == 1);
+      CHECK(active == (transitions == 0));
+      CHECK(owner == (active ? 16 : 0));
+      ++transitions;
+    });
+  };
+  provoke(2);
+  advance(1000);
+  provoke(16);
+  provoke(16);
+  advance(1);
+  CHECK(g.agents[1].rating < 1 && g.agents[15].rating == 2);
+  CHECK(g.Remote() == 15 && transitions == 1);
+  for (int i = 1; i < kSeats; ++i)
+    CHECK(table.Alert(roster, roster.controllers[i], address) == (i == 15));
+  CHECK(!table.Alert(roster, roster.controllers[15], address + 4).has_value());
+  auto replacement = roster;
+  replacement.controllers[15] = 999;
+  CHECK(!table.Alert(replacement, 999, address).has_value());
+  CHECK(!table.Alert(replacement, roster.controllers[15], address).has_value());
+  replacement = roster;
+  ++replacement.session;
+  CHECK(!table.Alert(replacement, roster.controllers[15], address).has_value());
+  provoke(3);
+  provoke(3);
+  advance(0);
+  CHECK(g.Remote() == 2 && transitions == 1);
+  // Only a known inactive candidate near a living, actively sought
+  // Agent is deferred. The table must still own both controllers.
+  AgentDistances scene;
+  scene.agents[15] = {5, 0, 0, 100};
+  scene.agents[3] = {0, 0, 0, 100};
+  const auto bystander = roster.controllers[3];
+  CHECK(table.DeferCandidate(roster, scene, bystander, address));
+  CHECK(!table.DeferCandidate(roster, scene, roster.controllers[15], address));
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address + 4));
+  CHECK(!table.DeferCandidate(replacement, scene, bystander, address));
+  auto changed = roster;
+  changed.controllers[15] = 999;
+  CHECK(!table.DeferCandidate(changed, scene, bystander, address));
+  scene.agents[15].health = 0;
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address));
+  scene.agents[15] = {20, 0, 0, 100};
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address));
+  scene.agents[15] = {5, 0, 0, 100};
+  scene.agents[2] = {6, 0, 0, 100};
+  CHECK(!table.DeferCandidate(roster, scene, roster.controllers[2], address));
+
+  std::array<int, kSeats> regions{};
+  regions[2] = 3;
+  regions[15] = 4;
+  gang[12209] = 0xa0;
+  g.Route(gang, regions, 2);
+  CHECK(gang[12209] == 0xa0);
+  g.Route(gang, regions, 4);
+  CHECK(gang[12209] == 0xa2 && g.owners[1] == 16);
+  regions[2] = 1;
+  g.Route(gang, regions, 4);
+  CHECK(gang[12209] == 0xa3 && g.owners[0] == 3 && g.owners[1] == 16);
+  regions[15] = 1;
+  g.Route(gang, regions, 0);
+  CHECK(gang[12209] == 0xa1 && g.owners[0] == 3 && !g.owners[1]);
+  roster.controllers[2] = 0;
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
+  advance(0);
+  CHECK(g.Remote() == 15 && transitions == 1);
+  for (int step = 0; step < 180; ++step) advance(34);
+  CHECK(g.Remote() == 0 && transitions == 2 && gang[93] == 0);
+  CHECK(LoadBE32(gang, 88) == 0 && LoadBE32(gang, 84) == 0);
+  provoke(2);
+  provoke(16);
+  provoke(16);
+  CHECK(LoadBE32(gang, 88) == std::bit_cast<uint32_t>(2.f));
+  for (int s = 2; s < kSeats; ++s) roster.controllers[s] = 0;
+  table.Sync(roster, base, list, 1, kLayoutTitleUpdate6);
+  advance(0);
+  CHECK(g.Remote() == 1 && LoadBE32(gang, 88) == std::bit_cast<uint32_t>(1.f));
+  CHECK(!gang[93] && transitions == 2);
+  StoreBE32(base + kGangs, 0, 0);
+}
+
+void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
+  if (AnimationVirtual(ctx, base, target)) return;
+  if (SkillVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
+  if (FacingVirtual(ctx, target)) return;
+  if (guest_test::CrowdVirtual(ctx, target)) return;
+  if (target == kApplyLinear) {
+    CHECK(ctx.r3.u32 == motion && ctx.r4.u32 == transform + 48);
+    CHECK(LoadBE32(base + ctx.r4.u32, 0) == std::bit_cast<uint32_t>(34.f));
+    ++impulses;
+    return;
+  }
+  if (WorldVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
+  if (CameraVirtual(ctx, target)) return;
+  if (target == kGridRadius || target == kGridHeight) {
+    ctx.f1.f64 = 150.;
+    return;
+  }
+  if (target == 0x8220000C) {
+    CHECK(ctx.r4.u32 == 1234);
+    const auto offset = ctx.r3.u32 - kTestCars - 52;
+    CHECK(offset % 8192 == 0 && offset < 6 * 8192);
+    ++type_checks;
+    // Only the low byte is significant in the original routine.
+    ctx.r3.u64 = offset == 8192 ? 256 : 257;
+    return;
+  }
   if (target == 0x82200008) {
     CHECK(ctx.r3.u32 == kSector + 24);
     ctx.r3.u64 = 42;
@@ -66,6 +340,17 @@ void GuestUnexpected(const char* name) {
 int main() {
   uint8_t* base = ReserveGuestMemory();
   if (!base) return 1;
+  CheckPersonalRecords(base, kLayoutTitleUpdate6);
+  CheckWorld(base, kLayoutTitleUpdate6);
+  CheckWake(base);
+  CheckAgentAnimation(base, kLayoutTitleUpdate6);
+  CheckActions(base, kLayoutTitleUpdate6);
+  CheckLocalViews(base, kLayoutTitleUpdate6);
+  TestGrid(base);
+  CheckTrackerOwner(base, kLayoutTitleUpdate6);
+  CheckCrowd(base, kLayoutTitleUpdate6);
+  TestGangEvent(base);
+  TestGangDecay(base);
   StoreBE32(base + kActionCount, 0, 80);
   // Compare the external tracker curve with the actual TU6 routine.
   // The synthetic guest heap doesn't include the image constants.
@@ -147,6 +432,7 @@ int main() {
     CHECK(LoadBE32(base + kRecords, i * 8 + 4) == 0xffffffff);
   }
   PlayerRegistry16 players;
+  CHECK(!players.HasPlayers());
   Frame frame;
   frame.mask = 0x3f;
   constexpr auto manager = kHeap + InputPool::kBytes + 4096;
@@ -154,7 +440,7 @@ int main() {
   // transform and both history buffers must agree after placement.
   constexpr uint32_t actor = manager + 128 * 1024, body = actor + 8192;
   constexpr uint32_t vt = body + 256, xyz = vt + 256;
-  StoreBE32(base + actor, 1260, body);
+  StoreBE32(base + actor, kLayoutTitleUpdate6.position_body, body);
   StoreBE32(base + body, 0, vt);
   StoreBE32(base + vt, 40, kPhysicsMove);
   StoreBE32(base + xyz, 0, 0x40600000);
@@ -200,12 +486,15 @@ int main() {
     CHECK(players.Attach(s, {controller_at(s), 0, 0, point.x_mm / 1000, point.z_mm / 1000}));
     CHECK(!players.Attach(7, {controller_at(s)}));
     frame.pads[s - 1][s] = uint8_t(-s);
+    frame.pads[s - 1][kRespawnChoice] = uint8_t(s);
+    base[pool.At(s).pad + kActions] = 0xAB;
   });
   CHECK(players.Cluster(4).leaders == 1);
   auto apply = [&](auto... args) { call(apply_pad, args...); };
   CHECK(pool.Apply(base, frame, apply));
   for (int s = 1; s <= 6; ++s) {
     const auto p = pool.At(players.Slot(controller_at(s)));
+    CHECK(base[p.pad + kActions] == 0xAB);
     CHECK(LoadBE32(base + p.address, 8) == p.state[0]);
     for (int j = 0; j < 80; ++j) {
       const auto action = base + p.address + 12 + 24 * j;
@@ -326,6 +615,7 @@ int main() {
   CHECK(LoadBE32(base + kSector, 244) == 0 && base[kSector + 248] == 0);
   CHECK(nodes.empty());
   players.Detach(controller_at(1));
+  CHECK(players.HasPlayers());
   CHECK(!players.Find(1) && players.Slot(controller_at(1)) == 0 && players.Cluster(4).leaders == 30);
   // Keep the engine index at 1. Exercise the title's actual member bind
   // and unbind calls against six independent maps at remote offset +36.
@@ -345,12 +635,94 @@ int main() {
     StoreBE32(base + kEventManager, 0, table);
     base[member(s) + 312] = 1;
     call(bind_member, controller_at(s), member(s));
+    CheckPrivateEvents(base, kLayoutTitleUpdate6, controller_at(s), member(s), table, kHeap + 0x310000);
     CHECK(LoadBE32(base + member(s), 484) == controller_at(s));
     CHECK(LoadBE32(base + controller_at(s), 8044) == 1);
     CHECK(!base[controller_at(s) + 8048]);
     CHECK(LoadBE32(base + table, 44) == 3);
   }
   CHECK(nodes.size() == 24);
+  // Compare each pair with the guest broadcast, then run a single
+  // six-controller update without swapping the network's member slots.
+  CombatRoster city;
+  for (int i = 0; i < 6; ++i) {
+    const auto controller = city.controllers[i] = controller_at(i + 1);
+    const auto character = city.characters[i] = kHeap + 0x350000 + i * 4096;
+    StoreBE32(base + controller, 292, character + 32);
+    StoreBE32(base + character, 3588, i % 3 == 1 ? 0 : kSector);
+    base[controller + 7804] = 7;
+  }
+  for (uint8_t value : {1, 0}) {
+    std::array<uint8_t, 6> expected{};
+    for (int i = 0; i < 6; i += 2) {
+      StoreBE32(base + network, 1048, member(i + 1));
+      StoreBE32(base + network, 1052, member(i + 2));
+      call(city_vehicle_flag, 0, value);
+      for (int j : {i, i + 1}) {
+        auto& flag = base[city.controllers[j] + 7804];
+        expected[j] = flag;
+        CHECK(flag == (j % 3 == 1 ? 7 : value));
+        flag = 7;
+      }
+    }
+    CityVehicleFlag(city, 3588, value,
+        [&](uint32_t p) { return LoadBE32(base + p, 0); },
+        [&](uint32_t p, uint8_t byte) { base[p] = byte; });
+    for (int i = 0; i < 6; ++i) CHECK(base[city.controllers[i] + 7804] == expected[i]);
+  }
+  StoreBE32(base + kCityVehicleType, 0, 1234);
+  auto car = [](int i) { return kTestCars + 8192 * i; };
+  for (int i = 0; i < 6; ++i) {
+    StoreBE32(base + city.characters[i], 3588, i == 2 ? 0 : car(i));
+    StoreBE32(base + car(i), 52, car(i) + 256);
+    StoreBE32(base + car(i), 260, 0x8220000C);
+    StoreBE32(base + car(i), 5212, i == 3 ? 0 : car(i) + 5500);
+    StoreBE32(base + car(i), 5544, i == 4 ? 0 : car(i) + 5600);
+  }
+  auto load = [&](uint32_t p) { return LoadBE32(base + p, 0); };
+  auto store = [&](uint32_t p, uint8_t value) { base[p] = value; };
+  for (uint8_t value : {1, 0}) {
+    type_checks = 0;
+    std::array<uint8_t, 6> expected{};
+    for (int i = 0; i < 6; i += 2) {
+      StoreBE32(base + network, 1048, member(i + 1));
+      StoreBE32(base + network, 1052, member(i + 2));
+      for (int j : {i, i + 1}) base[car(j) + 5709] = 7;
+      call(city_vehicle_state, 0, value);
+      for (int j : {i, i + 1}) {
+        auto& flag = base[car(j) + 5709];
+        expected[j] = flag;
+        CHECK(flag == (j == 0 || j == 5 ? value : 7));
+        flag = 7;
+      }
+    }
+    CHECK(type_checks == 5);
+    unsigned checks = 0;
+    CityVehicleState(city, 3588, value, load,
+        [&](uint32_t vehicle) { ++checks; return vehicle != car(1); }, store);
+    CHECK(checks == type_checks);
+    for (int i = 0; i < 6; ++i) CHECK(base[car(i) + 5709] == expected[i]);
+  }
+  // Detaching inside the virtual call must not write to the old vehicle.
+  CityVehicleState(city, 3588, 1, load, [&](uint32_t vehicle) {
+    if (vehicle == car(5)) StoreBE32(base + city.characters[5], 3588, 0);
+    return true;
+  }, store);
+  CHECK(base[car(5) + 5709] == 0);
+  StoreBE32(base + city.characters[5], 3588, car(5));
+  StoreBE32(base + city.characters[2], 3588, car(2));
+  StoreBE32(base + network, 1048, 0);
+  StoreBE32(base + network, 1052, 0);
+  // A released seat and a controller that changed characters since
+  // the roster snapshot must not receive a stale broadcast.
+  city.characters[2] = 0;
+  StoreBE32(base + city.controllers[5], 292, city.characters[0] + 32);
+  CityVehicleFlag(city, 3588, 1,
+      [&](uint32_t p) { return LoadBE32(base + p, 0); },
+      [&](uint32_t p, uint8_t byte) { base[p] = byte; });
+  CHECK(base[city.controllers[0] + 7804] == 1);
+  CHECK(base[city.controllers[2] + 7804] == 0);
+  CHECK(base[city.controllers[5] + 7804] == 0);
   for (int s : {4, 1, 6, 3, 5, 2}) {
     const auto table = events(s);
     StoreBE32(base + kEventManager, 0, table);

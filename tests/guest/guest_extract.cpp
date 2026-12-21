@@ -70,13 +70,16 @@ int main(int argc, char** argv) {
     const std::string name = file.path().filename().string();
     if (name.find("_recomp.") == std::string::npos || file.path().extension() != ".cpp") continue;
     const std::string text = ReadFile(file.path());
-    constexpr std::string_view kHook = "extern void crackdown_";
-    for (size_t at = text.find(kHook); at != std::string::npos; at = text.find(kHook, at + 1)) {
-      const size_t name_start = at + std::string_view("extern void ").size();
-      const size_t name_end = text.find('(', name_start);
-      const size_t line_end = text.find('\n', at);
-      if (name_end != std::string::npos && line_end != std::string::npos) {
-        hook_declarations[text.substr(name_start, name_end - name_start)] = text.substr(at, line_end - at);
+    // Conditional midasm hooks return bool to branch to a guest label.
+    for (std::string_view prefix : {"extern void ", "extern bool "}) {
+      const auto marker = std::string(prefix) + "crackdown_";
+      for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + 1)) {
+        const size_t name_start = at + prefix.size();
+        const size_t name_end = text.find('(', name_start);
+        const size_t line_end = text.find('\n', at);
+        if (name_end < line_end && line_end != std::string::npos) {
+          hook_declarations[text.substr(name_start, name_end - name_start)] = text.substr(at, line_end - at);
+        }
       }
     }
     constexpr std::string_view kDefine = "DEFINE_REX_FUNC(";

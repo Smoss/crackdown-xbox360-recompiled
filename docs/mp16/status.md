@@ -305,6 +305,24 @@ Reusing a name after play creates a fresh attempt under the seat's
 Existing saves stay untouched. The fresh attempt also has its own settings
 and online identity. MP16 does not merge or import campaign progress.
 
+Each game started by `mp16-instance.ps1` starts a hidden cleanup process
+for that profile. It waits for the game and the rest of the batch to close.
+`-PrepareOnly` leaves staged content in place. To check for leftovers
+after a batch or recover from an interrupted watcher, close all game
+windows, preview the disposable data, then run the second command.
+
+```powershell
+.\tools\mp16-clean.ps1
+.\tools\mp16-clean.ps1 -Apply
+```
+
+This covers both retail and TU6, including earlier attempts. It keeps
+saves, identities, settings, logs, replays and checkpoint tails. It clears
+generated caches and removes copied TU6 and mode content only when the
+files match the originals in `build/user_data`. Relaunch through
+`mp16-instance.ps1` with the same mode flags to stage those files again.
+The first load can take longer while the game rebuilds its caches.
+
 Use **Start** on the local pad in each window. Host on the first window. Select
 **Find rooms** and **Join** on each other window. Choose presets and select **Ready**
 everywhere before entering the campaign so the spawn hook has the full roster.
@@ -325,7 +343,8 @@ Pass the four log paths to `python tools/mp16-check-parity.py`.
 - With `-TunnelTest`, leave controls idle through frame 1500. Check
   with `--tunnel --seconds 50` for the Door 1 split, road height,
   dossier dismissal, tracker masks and regroup.
-- With `-DriverTest`, hide the panel on slot 3. After frame 300 press
+- With `-AutoRoom -DriverTest`, slot 3 requests entry at frame 360 and
+  accelerates at 690. For manual `-DriverTest`, hide the panel on slot 3. After frame 300 press
   P to enter the nearby car before frame 900. Stay in the garage.
   Press Space during the three seconds after the wreck and confirm
   the map stays closed. Check with `--driver --seconds 40`.

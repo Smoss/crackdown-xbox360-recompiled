@@ -2,6 +2,7 @@
 #include "mp16/combat.h"
 #include "mp16/input.h"
 #include "online_log.h"
+#include "online_runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -515,9 +516,46 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
     const auto info = ctx.r4.u32;
     const auto source = Load32(base, info + 104);
     const bool blocked = roster.Friendly(source, character);
+    if (roster.tag)
+      mp16::combat.Hit(roster, source, character, Load32(base, info + 128), LoadFloat(base, info + 96));
     if (roster.Slot(character)) {
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "damage from={} to={} amount={} blocked={} type={}",
-          roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128));
+      // A zero source slot alone cannot distinguish an NPC from fall
+      // damage. Verify both directions of the controller/character link.
+      bool npc = false;
+      if (!roster.Slot(source) && guest::Plausible(source)) {
+        const auto mem = guest::CheckedMemory::ForGuestThread();
+        const auto link = mem.Load32(source + 292).value_or(0);
+        npc = guest::Plausible(link) && !roster.Slot(link - 32) &&
+              mem.Load32(link - 32 + Layout().character_owner) == source + Layout().owner_bias;
+      }
+      if (npc && Mp16AlertTest()) {
+        const auto body = Load32(base, source + 292) - 32;
+        const auto mem = guest::CheckedMemory::ForGuestThread();
+        // Both games rank shared threats in the squad list starting at +128.
+        const auto squad = mem.Load32(source + Layout().npc_squad).value_or(0);
+        const auto first = squad && mem.Load32(squad + 112).value_or(0) > squad + 128
+            ? mem.Load32(squad + 128).value_or(0) : 0;
+        const int focus = first ? roster.Slot(mem.Load32(first + 40).value_or(0) - 32) : 0;
+        const auto position = [&](uint32_t actor) {
+          const auto p = actor + kCharacterPositionOffset;
+          if (!actor || !mem.Readable(p, 12)) return std::string("missing");
+          return std::format("{},{},{}", LoadFloat(base, p), LoadFloat(base, p+4), LoadFloat(base, p+8));
+        };
+        static LogBudget attackers(1024, 2);
+        WriteOnlineLog(attackers, "[MP16]", std::format(
+            "alert damage frame={} npc={:08X} body={:08X} serial={:08X} target={} type={} amount={} focus={} source_xyz={} owner_xyz={} other_xyz={}",
+            mp16::AppliedTicks(), source, body, mem.Load32(body + 192).value_or(0),
+            roster.Slot(character), Load32(base, info + 128), LoadFloat(base, info + 96), focus,
+            position(body), position(roster.characters[2]), position(roster.characters[3])),
+            OnlineLogKind::kDetail);
+      }
+      // The street test compares each hit by simulation tick. A normal
+      // event budget can sample different hits on different machines.
+      static LogBudget hits, test_hits(512, 2);
+      WriteOnlineLog(Mp16StreamingTest() ? test_hits : hits, "[MP16]",
+          std::format("damage from={} to={} amount={} blocked={} type={} npc={} frame={}",
+          roster.Slot(source), roster.Slot(character), LoadFloat(base,info+96), blocked, Load32(base,info+128),
+          npc, mp16::AppliedTicks()), OnlineLogKind::kEvent);
     }
     if (blocked) return;
   }

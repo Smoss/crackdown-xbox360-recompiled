@@ -2,10 +2,10 @@ import { sha256Hex } from './sha256.js';
 
 export const SERVICE = 'crackdown';
 export const PROTOCOL = 1;
-// Stock co-op retains its two-player limit. Only the TU6 MP16 build advertises the full wire capacity.
+// Stock co-op retains its two-player limit. MP16 uses build 3 within each guest pool.
 export const MAX_PARTY = 2;
 export const ROOM_SLOTS = 16;
-export const isMp16 = client => client?.guest === 'tu6' && client.build === 3;
+export const isMp16 = client => client?.build === 3 && GUESTS.includes(client.guest);
 export const GAME_ID = 'crackdown-recompiled-pc';
 // Base (title update 0) and Title Update 6 are separate recompilations whose network traffic is not known to interoperate.
 export const GUESTS = ['base', 'tu6'];

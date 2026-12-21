@@ -1,0 +1,68 @@
+diff --git a/include/rex/gpu/replay.h b/include/rex/gpu/replay.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/gpu/replay.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++#include <atomic>
++#include <cstdint>
++#include <rex/platform.h>
++
++namespace rex::gpu {
++
++// Only for deterministic input replay that does not consume raster results.
++// Keep the command stream, fences, UI swaps and guest wakeups running.
++struct ReplayDrawing {
++  std::atomic<bool> suppress{false};
++  std::atomic<uint64_t> skipped{0};
++};
++
++REX_GPU_API ReplayDrawing& GetReplayDrawing();
++
++}  // namespace rex::gpu
+diff --git a/src/gpu/graphics_system.cpp b/src/gpu/graphics_system.cpp
+--- a/src/gpu/graphics_system.cpp
++++ b/src/gpu/graphics_system.cpp
+@@ -5,12 +5,18 @@
+ #include <rex/logging/log_category.h>
+ #include <rex/platform.h>
+ #include <rex/gpu/graphics_driver.h>
++#include <rex/gpu/replay.h>
+ #include <rex/xenos/register.h>
+ #include <rex/utility.h>
+ 
+ #include "gpu/graphics_state.h"
+ 
+ namespace rex::gpu {
++
++ReplayDrawing& GetReplayDrawing() {
++  static ReplayDrawing state;
++  return state;
++}
+ 
+ namespace {
+ 
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -42,6 +42,7 @@
+ #include <rex/memory/stream.h>
+ #include <rex/utility.h>
+ #include <rex/platform/sync.h>
++#include <rex/gpu/replay.h>
+ 
+ namespace rex::gpu {
+ 
+@@ -1424,6 +1425,11 @@
+   if (draw_succeeded) {
+     auto viz_query = register_file_->Get<xenos::reg::PA_SC_VIZ_QUERY>();
+     if (!(viz_query.viz_query_ena && viz_query.kill_pix_post_hi_z)) {
++      static auto& replay = GetReplayDrawing();
++      if (replay.suppress.load(std::memory_order_relaxed)) {
++        replay.skipped.fetch_add(1, std::memory_order_relaxed);
++        return true;
++      }
+       bool major_mode_explicit =
+           xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode, vgt_draw_initiator.prim_type);
+       draw_succeeded = IssueDraw(vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,

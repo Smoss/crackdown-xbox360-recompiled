@@ -80,6 +80,20 @@ void TestAllInvalidFrameIsSilence() {
   CHECK(counts.sanitized_frames == 1);
 }
 
+void TestReplaySilence() {
+  constexpr size_t size = kPcmFirewallSamples * sizeof(uint32_t);
+  std::vector<uint8_t> frame(size + 4, 0xAB);
+  for (size_t i = 0; i < kPcmFirewallSamples; ++i) StoreBE(frame, i, 0.25f);
+  PrepareMixerFrame(frame.data(), true);
+  for (size_t i = 0; i < size; ++i) CHECK(frame[i] == 0);
+  for (size_t i = size; i < frame.size(); ++i) CHECK(frame[i] == 0xAB);
+  StoreBE(frame, 0, 0.5f);
+  StoreBE(frame, 1, kNan);
+  PrepareMixerFrame(frame.data(), false);
+  CHECK(LoadBE(frame, 0) == 0.5f);
+  CHECK(LoadBE(frame, 1) == 0.0f);
+}
+
 void TestCleanFrameUnchanged() {
   std::vector<uint8_t> bytes(kPcmFirewallSamples * sizeof(uint32_t));
   for (size_t i = 0; i < kPcmFirewallSamples; ++i) StoreBE(bytes, i, (i % 3) * 0.25f - 0.25f);
@@ -99,6 +113,7 @@ int main() {
   TestSampleRules();
   TestMixedFrame();
   TestAllInvalidFrameIsSilence();
+  TestReplaySilence();
   TestCleanFrameUnchanged();
   return check::Finish("audio_pcm_firewall_tests");
 }

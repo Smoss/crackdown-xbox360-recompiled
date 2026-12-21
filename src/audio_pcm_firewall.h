@@ -59,4 +59,14 @@ inline void SanitizeBigEndianPcm(uint8_t* bytes, size_t sample_count, PcmFirewal
   if (counts.Replaced() != replaced_before) ++counts.sanitized_frames;
 }
 
+// Leave the driver's submit cadence intact even during silent catch-up.
+inline void PrepareMixerFrame(uint8_t* frame, bool silent) {
+  if (silent) {
+    std::memset(frame, 0, kPcmFirewallSamples * sizeof(uint32_t));
+    return;
+  }
+  PcmFirewallCounts counts;
+  SanitizeBigEndianPcm(frame, kPcmFirewallSamples, counts);
+}
+
 }  // namespace crackdown

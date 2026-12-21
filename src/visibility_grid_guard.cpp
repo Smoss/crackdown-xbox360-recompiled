@@ -20,6 +20,7 @@ void crackdown_visibility_grid_guard(PPCRegister& first_column, PPCRegister& las
   last_row.u64 = static_cast<uint32_t>(safe.last_row);
   first_column.u64 = static_cast<uint32_t>(safe.first_column);
   last_column.u64 = static_cast<uint32_t>(safe.last_column);
+  crackdown::visibility_grid_clamps.fetch_add(1, std::memory_order_relaxed);
   static std::atomic_flag logged;
   if (!logged.test_and_set()) {
     REXLOG_WARN("[GRID_GUARD] Clamped audio grid rows {}..{} columns {}..{}: the read would leave the table",

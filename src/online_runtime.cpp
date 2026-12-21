@@ -30,6 +30,7 @@
 #include "online_setting.h"
 #include "player_match.h"
 #include "service_endpoints.h"
+#include "save_compat.h"
 #include "settings.h"
 
 namespace crackdown {
@@ -162,8 +163,11 @@ void ConfigureOnline(const std::filesystem::path& user_dir, const std::string& g
 #endif
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_configured) return;
-  g_mp16 = guest == online::kGuestTu6 && EnvironmentValue("CRACKDOWN_MP16") == "1" &&
-           mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv)) != mp16::Endpoint::Disabled;
+  const auto mode = EnvironmentValue("CRACKDOWN_MP16");
+  const auto endpoint = mp16::TestEndpoint(EnvironmentValue(kOnlineServiceEnv));
+  g_mp16 = endpoint != mp16::Endpoint::Disabled &&
+           ((guest == online::kGuestTu6 && mode == "1") ||
+            (guest == online::kGuestBase && mode == "base"));
   g_user_dir = user_dir;
   g_guest = guest;
   g_content = content & (online::kContentMask | online::kContentUnverified);
@@ -231,14 +235,249 @@ bool Mp16DriverTest() {
   return driver && Mp16StreamingTest();
 }
 
+bool Mp16TwoDriverJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TWO_DRIVERS") == "1";
+  return enabled && Mp16DriverTest() && Mp16CheckpointJoinTest() && Mp16JoinTest();
+}
+
+uint32_t Mp16DriverApproachTick() {
+  // Leave the driver standing through the chosen on-foot capture.
+  static const bool rolling = EnvironmentValue("CRACKDOWN_MP16_DRIVER_ROLLING") == "1";
+  if (!Mp16CheckpointJoinTest()) return 300;
+  return rolling ? 10950 : 1050;
+}
+
 bool Mp16TunnelTest() {
   static const bool tunnel = EnvironmentValue("CRACKDOWN_MP16_TUNNEL") == "1";
   return tunnel && Mp16StreamingTest();
 }
 
+bool Mp16EncounterTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_ENCOUNTER") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16ProvokeTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_PROVOKE") == "1";
+  return enabled && Mp16EncounterTest();
+}
+
+bool Mp16SwapTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SWAP") == "1";
+  return enabled && Mp16EncounterTest() && Mp16DocksSlot() > 2;
+}
+
+int Mp16DocksSlot() {
+  static const auto seat = EnvironmentValue("CRACKDOWN_MP16_DOCKS_SLOT");
+  if (!Mp16StreetTest()) return 2;
+  if (seat == "6" && Mp16BubbleTest()) return 6;
+  return seat == "4" ? 4 : seat == "3" ? 3 : 2;
+}
+
 bool Mp16StreetTest() {
   static const bool street = EnvironmentValue("CRACKDOWN_MP16_STREET") == "1";
   return street && Mp16StreamingTest();
+}
+
+bool Mp16TagAvailable() {
+  std::lock_guard lock(g_mutex);
+  constexpr auto packs = online::kContentFreeForAll | online::kContentGettingBusy;
+  return g_guest == online::kGuestTu6 && (g_content & (packs | online::kContentUnverified)) == packs;
+}
+
+bool Mp16KeysTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16TagAvailable();
+}
+
+bool Mp16KeysSmoke() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_SMOKE") == "1";
+  return enabled && Mp16KeysTest();
+}
+
+bool Mp16KeysXp() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_XP") == "1";
+  return enabled && Mp16KeysTest() && Mp16AutoSeats() == 4 && !Mp16KeysSmoke();
+}
+
+bool Mp16KeysDamage() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_KEYS_DAMAGE") == "1";
+  return enabled && Mp16KeysSmoke() && Mp16AutoSeats() == 4 && Mp16DocksSlot() == 3;
+}
+
+bool Mp16RetaliationTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RETALIATION") == "1";
+  return enabled && (Mp16KeysDamage() || (Mp16EncounterTest() && Mp16DocksSlot() == 3));
+}
+
+bool Mp16AlertTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_ALERT") == "1";
+  return enabled && Mp16RetaliationTest();
+}
+
+bool Mp16RapidPatrolTest() {
+  static const bool rapid = EnvironmentValue("CRACKDOWN_MP16_PATROL") == "2";
+  return rapid;
+}
+
+bool Mp16PatrolTest() {
+  static const bool enabled = Mp16RapidPatrolTest() || EnvironmentValue("CRACKDOWN_MP16_PATROL") == "1";
+  return enabled && Mp16RetaliationTest() && Mp16KeysDamage() && !Mp16AlertTest() && !Mp16GangTest();
+}
+
+bool Mp16BystanderTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BYSTANDER") == "1";
+  return enabled && Mp16AlertTest();
+}
+
+bool Mp16RoadTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "2";
+  return enabled && Mp16DriverTest() && Mp16AutoRoom();
+}
+
+bool Mp16RoadCombat() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "5";
+  return enabled && Mp16DriverTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16RoadTie() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "4";
+  if (Mp16RoadCombat()) return true;
+  return enabled && Mp16DriverTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16RaceTie() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "3";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16RaceTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RACE_TEST") == "1";
+  return Mp16RoadTest() || Mp16RoadTie() || Mp16RaceTie() || (enabled && (Mp16StreetTest() || Mp16DriverTest()) && Mp16AutoRoom());
+}
+
+bool Mp16TagTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TAG_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16AudioProbe() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_AUDIO_PROBE") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16EndRoomTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_END_ROOM_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16LeaveTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_LEAVE_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16SupplyTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SUPPLY_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16TrafficTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_TRAFFIC_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16BubbleTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BUBBLE_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom() && Mp16AutoSeats() == 6;
+}
+
+bool Mp16ReconnectTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_JOIN_TEST") == "2";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16MultiJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_JOIN_TEST") == "3";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16StaggerSupplyJoin() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_STAGGER_SUPPLY") == "1";
+  return enabled && Mp16SupplyJoinTest();
+}
+
+bool Mp16SupplyJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SUPPLY_JOIN") == "1";
+  return enabled && Mp16JoinTest() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16OccupiedJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_OCCUPIED_JOIN") == "1";
+  return enabled && Mp16MultiJoinTest() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16IdleJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_IDLE_JOIN") == "1";
+  return enabled && Mp16CheckpointJoinTest() && Mp16AutoSeats() == 4 && !Mp16ReconnectTest();
+}
+
+bool Mp16DocksJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_DOCKS_JOIN") == "1";
+  return enabled && (Mp16CheckpointJoinTest() || Mp16ReplayTest()) &&
+         Mp16AutoSeats() == 4 && !Mp16ReconnectTest();
+}
+
+bool Mp16CheckpointJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_CHECKPOINT_JOIN") == "1";
+  return enabled && Mp16JoinTest() && !Mp16MultiJoinTest() &&
+         (!Mp16ReconnectTest() || Mp16AutoSeats() == 4);
+}
+
+bool Mp16JoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_JOIN_TEST") == "1";
+  return Mp16ReconnectTest() || Mp16MultiJoinTest() || (enabled && Mp16StreetTest() && Mp16AutoRoom());
+}
+
+bool Mp16BossPairTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BOSS_PAIR") == "1";
+  return enabled && Mp16BossTest() && Mp16AutoSeats() == 4;
+}
+
+bool Mp16BossTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BOSS_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+bool Mp16GangTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_GANG_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+int Mp16OrbTest() {
+  static const auto mode = EnvironmentValue("CRACKDOWN_MP16_ORB_TEST");
+  if (!Mp16StreetTest() || !Mp16AutoRoom()) return 0;
+  return mode == "2" ? 2 : mode == "1" ? 1 : 0;
+}
+
+bool Mp16WeaponTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_WEAPON_TEST") == "1";
+  return enabled && Mp16SkillTest();
+}
+
+bool Mp16SkillTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SKILL_TEST") == "1";
+  return enabled && Mp16StreetTest() && Mp16AutoRoom();
+}
+
+int Mp16AutoSeats() {
+  static const auto six = EnvironmentValue("CRACKDOWN_MP16_AUTO_SEATS") == "6";
+  return six ? 6 : 4;
+}
+
+char Mp16AutoRoom() {
+  static const auto label = EnvironmentValue("CRACKDOWN_MP16_AUTO_ROOM");
+  return label.size() == 1 && label[0] >= 'a' && label[0] < 'a' + Mp16AutoSeats() && Mp16StreamingTest()
+      ? label[0] : 0;
 }
 
 bool Mp16StreamingTest() {
@@ -248,6 +487,42 @@ bool Mp16StreamingTest() {
 }
 
 bool Mp16Enabled() { return g_mp16.load(); }
+std::filesystem::path Mp16ReplayPath() {
+  std::lock_guard lock(g_mutex);
+  return g_user_dir / "mp16.replay";
+}
+unsigned Mp16RecordTicks() {
+  static const auto value = EnvironmentValue("CRACKDOWN_MP16_RECORD");
+  if (Mp16AutoRoom() != 'a' || !Mp16StreetTest() || value.size() > 5) return 0;
+  unsigned ticks = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') return 0;
+    ticks = ticks*10 + (c-'0');
+  }
+  return ticks <= 18000 && ticks % 30 == 0 ? ticks : 0;
+}
+unsigned Mp16ExportCheckpoint() {
+  static const auto value = EnvironmentValue("CRACKDOWN_MP16_EXPORT_CHECKPOINT");
+  if ((!Mp16ReplayTest() && !Mp16RecordTicks()) || value.size() > 5) return 0;
+  unsigned tick = 0;
+  for (char c : value) {
+    if (c < '0' || c > '9') return 0;
+    tick = tick*10 + (c-'0');
+  }
+  return tick >= 150 && tick < 18000 && !(tick % 30) ? tick : 0;
+}
+bool Mp16FastReplay() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_FAST_REPLAY") == "1";
+  return enabled && Mp16ReplayTest();
+}
+bool Mp16ReplayTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_REPLAY") == "1";
+  return enabled && Mp16AutoRoom() == 'a' && Mp16StreetTest();
+}
+std::filesystem::path Mp16CampaignPath() {
+  std::lock_guard lock(g_mutex);
+  return CampaignSavePath(g_user_dir);
+}
 
 bool OnlineRunning() {
   if (!Settings().online_enabled.Get()) return false;

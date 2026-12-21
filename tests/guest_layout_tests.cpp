@@ -79,6 +79,97 @@ using Accessor = std::function<uint32_t(const GuestLayout&)>;
 // Every layout field the record carries, by its record name.
 std::map<std::string, Accessor> Accessors() {
   std::map<std::string, Accessor> a;
+  a["mp16_network"] = [](const GuestLayout& l) { return l.network; };
+  a["mp16_event_manager"] = [](const GuestLayout& l) { return l.event_manager; };
+  a["mp16_controller_member"] = [](const GuestLayout& l) { return l.controller_member; };
+  a["mp16_member_controller"] = [](const GuestLayout& l) { return l.member_controller; };
+  a["mp16_controller_bank"] = [](const GuestLayout& l) { return l.controller_bank; };
+  a["mp16_boss_dossier_return"] = [](const GuestLayout& l) { return l.boss_dossier_return; };
+  a["mp16_supply_unlock_return"] = [](const GuestLayout& l) { return l.supply_unlock_return; };
+  a["mp16_campaign_read_return"] = [](const GuestLayout& l) { return l.campaign_read_return; };
+  a["mp16_campaign_finish_return"] = [](const GuestLayout& l) { return l.campaign_finish_return; };
+  a["mp16_boss_discovery"] = [](const GuestLayout& l) { return l.boss_discovery; };
+  a["mp16_boss_stats"] = [](const GuestLayout& l) { return l.boss_stats; };
+  a["mp16_boss_defeat"] = [](const GuestLayout& l) { return l.boss_defeat; };
+  a["mp16_campaign_version"] = [](const GuestLayout& l) { return l.campaign_version; };
+  a["mp16_weapon_stride"] = [](const GuestLayout& l) { return l.weapon_stride; };
+  a["mp16_armory"] = [](const GuestLayout& l) { return l.armory; };
+  a["mp16_campaign_time_reader"] = [](const GuestLayout& l) { return l.campaign_time_reader; };
+  a["mp16_world_writers_0"] = [](const GuestLayout& l) { return l.world_writers[0]; };
+  a["mp16_world_writers_1"] = [](const GuestLayout& l) { return l.world_writers[1]; };
+  a["mp16_world_writers_2"] = [](const GuestLayout& l) { return l.world_writers[2]; };
+  a["mp16_world_writers_3"] = [](const GuestLayout& l) { return l.world_writers[3]; };
+  a["mp16_world_writers_4"] = [](const GuestLayout& l) { return l.world_writers[4]; };
+  a["mp16_world_writers_5"] = [](const GuestLayout& l) { return l.world_writers[5]; };
+  a["mp16_writer_data"] = [](const GuestLayout& l) { return l.writer_data; };
+  a["mp16_writer_size"] = [](const GuestLayout& l) { return l.writer_size; };
+  a["mp16_writer_valid"] = [](const GuestLayout& l) { return l.writer_valid; };
+  a["mp16_controller_skills"] = [](const GuestLayout& l) { return l.controller_skills; };
+  a["mp16_controller_event16"] = [](const GuestLayout& l) { return l.controller_event16; };
+  a["mp16_ai_subject"] = [](const GuestLayout& l) { return l.ai_subject; };
+  a["mp16_ai_vehicle"] = [](const GuestLayout& l) { return l.ai_vehicle; };
+  a["mp16_vehicle_seats"] = [](const GuestLayout& l) { return l.vehicle_seats; };
+  a["mp16_driver_link"] = [](const GuestLayout& l) { return l.driver_link; };
+  a["mp16_controller_tracker"] = [](const GuestLayout& l) { return l.controller_tracker; };
+  a["mp16_level"] = [](const GuestLayout& l) { return l.level; };
+  a["mp16_member_name"] = [](const GuestLayout& l) { return l.member_name; };
+  a["mp16_controller_preset"] = [](const GuestLayout& l) { return l.controller_preset; };
+  a["mp16_controller_spawn"] = [](const GuestLayout& l) { return l.controller_spawn; };
+  a["mp16_district_owner_return"] = [](const GuestLayout& l) { return l.district_owner_return; };
+  a["mp16_enforcer_event_return"] = [](const GuestLayout& l) { return l.enforcer_event_return; };
+  a["mp16_gang_reset_return"] = [](const GuestLayout& l) { return l.gang_reset_return; };
+  a["mp16_gang_clock"] = [](const GuestLayout& l) { return l.gang_clock; };
+  a["mp16_gang_manager"] = [](const GuestLayout& l) { return l.gang_manager; };
+  a["mp16_gang_rating"] = [](const GuestLayout& l) { return l.gang_rating; };
+  a["mp16_gang_active"] = [](const GuestLayout& l) { return l.gang_active; };
+  a["mp16_gang_dispatch"] = [](const GuestLayout& l) { return l.gang_dispatch; };
+  a["mp16_gang_id"] = [](const GuestLayout& l) { return l.gang_id; };
+  a["mp16_route_retry_return"] = [](const GuestLayout& l) { return l.route_retry_return; };
+  a["mp16_npc_role"] = [](const GuestLayout& l) { return l.npc_role; };
+  a["mp16_npc_ordinary"] = [](const GuestLayout& l) { return l.npc_ordinary; };
+  a["mp16_npc_squad"] = [](const GuestLayout& l) { return l.npc_squad; };
+  a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
+  a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
+  a["mp16_district_manager"] = [](const GuestLayout& l) { return l.district_manager; };
+  a["mp16_city_characters"] = [](const GuestLayout& l) { return l.city_characters; };
+  a["mp16_character_visible"] = [](const GuestLayout& l) { return l.character_visible; };
+  a["mp16_character_model"] = [](const GuestLayout& l) { return l.character_model; };
+  a["mp16_animation_manager"] = [](const GuestLayout& l) { return l.animation_manager; };
+  a["mp16_character_animation"] = [](const GuestLayout& l) { return l.character_animation; };
+  a["mp16_character_animation_map"] = [](const GuestLayout& l) { return l.character_animation_map; };
+  a["mp16_character_animation_clip"] = [](const GuestLayout& l) { return l.character_animation_clip; };
+  a["mp16_character_actor"] = [](const GuestLayout& l) { return l.character_actor; };
+  a["mp16_character_distance"] = [](const GuestLayout& l) { return l.character_distance; };
+  a["mp16_character_lod"] = [](const GuestLayout& l) { return l.character_lod; };
+  a["mp16_character_owner"] = [](const GuestLayout& l) { return l.character_owner; };
+  a["mp16_owner_bias"] = [](const GuestLayout& l) { return l.owner_bias; };
+  a["mp16_crowd_views"] = [](const GuestLayout& l) { return l.crowd_views; };
+  a["mp16_crowd_eligible"] = [](const GuestLayout& l) { return l.crowd_eligible; };
+  a["mp16_water_manager"] = [](const GuestLayout& l) { return l.water_manager; };
+  a["mp16_sync_enabled"] = [](const GuestLayout& l) { return l.sync_enabled; };
+  a["mp16_explosion_manager"] = [](const GuestLayout& l) { return l.explosion_manager; };
+  a["mp16_motion_transform"] = [](const GuestLayout& l) { return l.motion_transform; };
+  a["mp16_motion_linear"] = [](const GuestLayout& l) { return l.motion_linear; };
+  a["mp16_motion_angular"] = [](const GuestLayout& l) { return l.motion_angular; };
+  a["mp16_respawn_event"] = [](const GuestLayout& l) { return l.respawn_event; };
+  a["mp16_vehicle_wreck"] = [](const GuestLayout& l) { return l.vehicle_wreck; };
+  a["mp16_controller_spawn_state"] = [](const GuestLayout& l) { return l.controller_spawn_state; };
+  a["mp16_member_ready"] = [](const GuestLayout& l) { return l.member_ready; };
+  a["mp16_member_data"] = [](const GuestLayout& l) { return l.member_data; };
+  a["mp16_remote"] = [](const GuestLayout& l) { return l.remote; };
+  a["mp16_skill_defaults"] = [](const GuestLayout& l) { return l.skill_defaults; };
+  a["mp16_action_vtable"] = [](const GuestLayout& l) { return l.action_vtable; };
+  a["mp16_position_agent"] = [](const GuestLayout& l) { return l.position_agent; };
+  a["mp16_position_body"] = [](const GuestLayout& l) { return l.position_body; };
+  a["mp16_position_bytes"] = [](const GuestLayout& l) { return l.position_bytes; };
+  a["mp16_action_count"] = [](const GuestLayout& l) { return l.action_count; };
+  a["mp16_register_result"] = [](const GuestLayout& l) { return l.register_result; };
+  a["mp16_get_skills"] = [](const GuestLayout& l) { return l.get_skills; };
+  a["mp16_skill_virtual"] = [](const GuestLayout& l) { return l.skill_virtual; };
+  a["mp16_character_skills"] = [](const GuestLayout& l) { return l.character_skills; };
+  a["mp16_streaming"] = [](const GuestLayout& l) { return l.streaming; };
+  a["mp16_fade_radius"] = [](const GuestLayout& l) { return l.fade_radius; };
+  a["mp16_fade_scale"] = [](const GuestLayout& l) { return l.fade_scale; };
   a["camera_aspect"] = [](const GuestLayout& l) { return l.camera_aspect; };
   a["time_scale"] = [](const GuestLayout& l) { return l.time_scale; };
   a["timing_object"] = [](const GuestLayout& l) { return l.timing_object; };
@@ -109,6 +200,7 @@ std::map<std::string, Accessor> Accessors() {
   a["character_primary_equipment"] = [](const GuestLayout& l) { return l.character_primary_equipment; };
   a["character_secondary_equipment"] = [](const GuestLayout& l) { return l.character_secondary_equipment; };
   a["character_vehicle"] = [](const GuestLayout& l) { return l.character_vehicle; };
+  a["character_last_damage"] = [](const GuestLayout& l) { return l.character_last_damage; };
   a["character_vehicle_flags"] = [](const GuestLayout& l) { return l.character_vehicle_flags; };
   a["vehicle_state"] = [](const GuestLayout& l) { return l.vehicle_state; };
   a["controller_desired_velocity"] = [](const GuestLayout& l) { return l.controller_desired_velocity; };
@@ -126,6 +218,10 @@ std::map<std::string, Accessor> Accessors() {
   a["jump_gravity_constant"] = [](const GuestLayout& l) { return l.jump_gravity_constant; };
   a["orb_pickup_vtable"] = [](const GuestLayout& l) { return l.orb_pickup_vtable; };
   a["orb_list_vtable"] = [](const GuestLayout& l) { return l.orb_list_vtable; };
+  a["mp16_listener_position"] = [](const GuestLayout& l) { return l.listener_position; };
+  a["mp16_orbs"] = [](const GuestLayout& l) { return l.orbs; };
+  a["mp16_save_closed_return"] = [](const GuestLayout& l) { return l.save_closed_return; };
+  a["mp16_orb_return"] = [](const GuestLayout& l) { return l.orb_return; };
   a["orb_supply_points"] = [](const GuestLayout& l) { return l.orb_supply_points; };
   a["orb_unset_pan"] = [](const GuestLayout& l) { return l.orb_unset_pan; };
   a["orb_pan_factor"] = [](const GuestLayout& l) { return l.orb_pan_factor; };
@@ -138,6 +234,12 @@ std::map<std::string, Accessor> Accessors() {
   a["targeting_forced_target"] = [](const GuestLayout& l) { return l.targeting_forced_target; };
   a["camera_aim_framing"] = [](const GuestLayout& l) { return l.camera_aim_framing; };
   a["camera_state"] = [](const GuestLayout& l) { return l.camera_state; };
+  a["mp16_camera_manager"] = [](const GuestLayout& l) { return l.camera_manager; };
+  a["mp16_camera_allocation"] = [](const GuestLayout& l) { return l.camera_allocation; };
+  a["mp16_camera_player_flag"] = [](const GuestLayout& l) { return l.camera_player_flag; };
+  a["mp16_camera_active"] = [](const GuestLayout& l) { return l.camera_active; };
+  a["mp16_controller_camera"] = [](const GuestLayout& l) { return l.controller_camera; };
+  a["mp16_controller_input_enabled"] = [](const GuestLayout& l) { return l.controller_input_enabled; };
   a["camera_controller"] = [](const GuestLayout& l) { return l.camera_controller; };
   a["controller_yaw"] = [](const GuestLayout& l) { return l.controller_yaw; };
   a["controller_pitch"] = [](const GuestLayout& l) { return l.controller_pitch; };
@@ -168,22 +270,24 @@ void TestRecordMatchesTheLayout() {
   const std::map<std::string, Accessor> accessors = Accessors();
   std::set<std::string> covered;
   std::map<std::string, uint32_t> tu6_data = {
-      {"mp16_action_vtable", crackdown::kTu6ActionVtable},
-      {"mp16_respawn_event", crackdown::kTu6RespawnEvent},
-      {"mp16_sync_enabled", crackdown::kTu6SyncEnabled},
-      {"mp16_explosion_manager", crackdown::kTu6ExplosionManager},
-      {"mp16_motion_transform", crackdown::kTu6MotionTransform},
-      {"mp16_motion_linear", crackdown::kTu6MotionLinear},
-      {"mp16_motion_angular", crackdown::kTu6MotionAngular},
-      {"mp16_action_count", crackdown::kTu6ActionCount}, {"mp16_network", crackdown::kTu6Network},
-      {"mp16_level", crackdown::kTu6Level}, {"mp16_streaming", crackdown::kTu6Streaming},
-      {"mp16_water_manager", crackdown::kTu6WaterManager},
-      {"mp16_fade_scale", crackdown::kTu6FadeScale},
-      {"mp16_fade_radius", crackdown::kTu6FadeRadius},
-      {"mp16_district_manager", crackdown::kTu6DistrictManager},
-      {"mp16_remote", crackdown::kTu6RemoteController}};
+      {"mp16_profile_manager", crackdown::kTu6ProfileManager},
+      {"mp16_weapon_profile_type", crackdown::kTu6WeaponProfileType},
+      {"mp16_keys_skill_table", crackdown::kTu6KeysSkillTable},
+      {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
+      {"mp16_offline_serial", crackdown::kTu6OfflineSerial},
+      {"mp16_action2_vtable", crackdown::kTu6Action2Vtable},
+      {"mp16_action_random", crackdown::kTu6ActionRandom},
+      {"mp16_idle_clock", crackdown::kTu6IdleClock},
+      {"mp16_action15_vtable", crackdown::kTu6Action15Vtable},
+      {"mp16_character_impulse_return", crackdown::kTu6CharacterImpulseReturn},
+      {"mp16_vehicle_physics_vtable", crackdown::kTu6VehiclePhysicsVtable},
+      {"mp16_agent_drift_vtable", crackdown::kTu6AgentDriftVtable},
+      {"mp16_action12_vtable", crackdown::kTu6Action12Vtable},
+      {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
+      {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
+      {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};
   for (const Row& row : LoadMap()) {
-    if (row.kind == "data" && tu6_data.contains(row.name)) {
+    if ((row.kind == "data" || row.kind == "return") && tu6_data.contains(row.name)) {
       CHECK(row.tu0.empty() && Hex(row.tu6) == tu6_data.at(row.name));
       tu6_data.erase(row.name);
       continue;
@@ -199,6 +303,10 @@ void TestRecordMatchesTheLayout() {
     covered.insert(row.name);
     const bool hex = row.kind != "layout";
     CHECK(it->second(kLayoutBase) == (hex ? Hex(row.tu0) : uint32_t(std::stoul(row.tu0))));
+    if (row.name == "mp16_boss_dossier_return") {
+      CHECK(row.kind == "return" && row.tu6.empty() && it->second(kLayoutTitleUpdate6) == 0);
+      continue;
+    }
     CHECK(it->second(kLayoutTitleUpdate6) == (hex ? Hex(row.tu6) : uint32_t(std::stoul(row.tu6))));
   }
   CHECK(tu6_data.empty());
@@ -308,14 +416,22 @@ void TestSharedSourcesNameNoGuestAddress() {
 
 void TestEveryCriticalTitleUpdate6TargetIsMapped() {
   std::printf("the critical hooks of the base build all have a Title Update 6 target\n");
-  const std::set<std::string> unmapped = {"jump launch"};
+  // Both direct retail death paths enter the shared dispatcher on TU6.
+  std::set<std::string> retail_boss_paths = {"MP16 boss dossier", "MP16 boss death camera"};
+  bool shared_boss_dispatch = false;
   size_t functions = 0;
   for (const Row& row : LoadMap()) {
     if (row.kind != "fn") {
       continue;
     }
     ++functions;
-    if (unmapped.count(row.name)) {
+    if (row.name == "MP16 boss presentation")
+      shared_boss_dispatch = !row.tu0.empty() && !row.tu6.empty();
+    if (retail_boss_paths.erase(row.name)) {
+      CHECK(!row.tu0.empty() && row.tu6.empty());
+      continue;
+    }
+    if (row.name == "jump launch") {
       CHECK(row.tu6.empty());
       continue;
     }
@@ -327,6 +443,8 @@ void TestEveryCriticalTitleUpdate6TargetIsMapped() {
     // A one-branch import thunk is identified by the import it reaches, not by its length.
     CHECK(std::stoul(row.tu6_size) >= 8 || row.evidence.starts_with("import thunk of "));
   }
+  CHECK(retail_boss_paths.empty() && shared_boss_dispatch);
+  CHECK(Read("src/guest_bindings_tu6.cpp").find("Mp16BossPresentation)") != std::string::npos);
   CHECK(functions >= 45);
 }
 

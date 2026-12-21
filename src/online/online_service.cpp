@@ -620,7 +620,8 @@ void OnlineService::HostPlayerMatch(const PlayerMatchRules& rules, int slots, co
     return;
   }
   hosting_ = rules;
-  const bool mp16 = config_.build == kMp16Build && config_.guest == kGuestTu6;
+  const bool mp16 = config_.build == kMp16Build &&
+                    (config_.guest == kGuestBase || config_.guest == kGuestTu6);
   hosting_slots_ = std::clamp(slots, 2, mp16 ? kMp16Slots : kMaxParty);
   hosting_options_ = options;
   hosting_options_.required = config_.content & kContentMask;

@@ -98,6 +98,244 @@ registers = ["ctx"]
 after_instruction = false
 
 [[midasm_hook]]
+address = 0x82346A54
+name = "crackdown_mp16_orb_owner"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x82346A80
+name = "crackdown_mp16_orb_remote"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8254E330
+name = "crackdown_mp16_orb_walk"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E17C
+name = "crackdown_mp16_orb_drive"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E384
+name = "crackdown_mp16_orb_controller"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8254E040
+name = "crackdown_mp16_orb_visible"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8254E4F4
+name = "crackdown_mp16_orb_nearby"
+registers = ["ctx"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8236B8F0
+name = "crackdown_mp16_crowd_center_0"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236B954
+name = "crackdown_mp16_crowd_center_1"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236B9D4
+name = "crackdown_mp16_crowd_center_2"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BA88
+name = "crackdown_mp16_crowd_center_3"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BB2C
+name = "crackdown_mp16_crowd_center_4"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x823765F0
+name = "crackdown_mp16_crowd_owner"
+registers = ["ctx"]
+after_instruction = false
+
+# The candidate vector is live immediately before each distance comparison.
+[[midasm_hook]]
+address = 0x8236D5F8
+name = "crackdown_mp16_pedestrian_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236BE34
+name = "crackdown_mp16_character_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236C020
+name = "crackdown_mp16_vehicle_region"
+registers = ["ctx"]
+after_instruction = false
+
+[[midasm_hook]]
+address = 0x8236C2FC
+name = "crackdown_mp16_entity_region"
+registers = ["ctx"]
+after_instruction = false
+
+# Query the nearest controller's own alert instead of the shared remote byte.
+[[midasm_hook]]
+address = 0x821B8114
+name = "crackdown_mp16_gang_actor"
+registers = ["ctx"]
+jump_address_on_true = 0x821B8184
+
+[[midasm_hook]]
+address = 0x821C3430
+name = "crackdown_mp16_gang_scan"
+registers = ["ctx"]
+jump_address_on_true = 0x821C3438
+
+[[midasm_hook]]
+address = 0x821C51E0
+name = "crackdown_mp16_gang_response"
+registers = ["ctx"]
+jump_address_on_true = 0x821C5254
+
+# Use the subject position returned by its virtual getter to search all active trackers.
+[[midasm_hook]]
+address = 0x821C190C
+name = "crackdown_mp16_facing_search"
+registers = ["ctx"]
+jump_address_on_true = 0x821C1938
+
+# The closest streaming tracker may belong to any MP16 controller.
+[[midasm_hook]]
+address = 0x821C19B0
+name = "crackdown_mp16_nearest_tracker_owner"
+registers = ["r28", "r31"]
+jump_address_on_true = 0x821C1940
+
+# Project the rotating remote district onto TU6's second spawn bank.
+[[midasm_hook]]
+address = 0x8257B9EC
+name = "crackdown_mp16_district_prepare"
+registers = ["r3"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578AB4
+name = "crackdown_mp16_district_traffic"
+registers = ["r4"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A138
+name = "crackdown_mp16_district_population"
+registers = ["r30"]
+after_instruction = true
+
+# Read the same district counter bank used during population updates.
+[[midasm_hook]]
+address = 0x821B5F98
+name = "crackdown_mp16_district_ai_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257B9F8
+name = "crackdown_mp16_district_candidate_index"
+registers = ["r9"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578ECC
+name = "crackdown_mp16_district_count_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82578FD8
+name = "crackdown_mp16_district_density_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A56C
+name = "crackdown_mp16_district_population_index"
+registers = ["r10"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82579540
+name = "crackdown_mp16_district_traffic_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8257A894
+name = "crackdown_mp16_district_location_index"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82379BE8
+name = "crackdown_mp16_crowd_member"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8237AA40
+name = "crackdown_mp16_crowd_view"
+registers = ["r5"]
+
+[[midasm_hook]]
+address = 0x82379C10
+name = "crackdown_mp16_crowd_single"
+registers = ["r31"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82379D10
+name = "crackdown_mp16_crowd_primary"
+registers = ["r30"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82379D1C
+name = "crackdown_mp16_crowd_controller"
+registers = ["r29"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8214818C
+name = "crackdown_mp16_grid_cache"
+registers = ["r24", "r25"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82141C9C
+name = "crackdown_mp16_stream_step"
+registers = ["ctx"]
+
+[[midasm_hook]]
 address = 0x82365AA4
 name = "crackdown_crowd_anim_step"
 registers = ["f0"]
@@ -211,6 +449,13 @@ address = 0x82AD4EC8
 name = "crackdown_audio_pcm_firewall"
 registers = ["r4"]
 after_instruction = false
+
+[[midasm_hook]]
+address = 0x822754BC
+name = "crackdown_mp16_wave_distance"
+registers = ["ctx"]
+after_instruction = true
+jump_address_on_true = 0x822755A4
 
 [[midasm_hook]]
 address = 0x8227FFC4

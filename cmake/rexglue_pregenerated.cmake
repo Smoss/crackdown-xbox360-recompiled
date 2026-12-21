@@ -35,6 +35,7 @@ endfunction()
 crackdown_add_sdk_import(hid)
 crackdown_add_sdk_import(ui)
 crackdown_add_sdk_import(filesystem)
+crackdown_add_sdk_import(gpu)
 
 # Guest SEH scopes need asynchronous EH to trap hardware faults.
 set(REXGLUE_RECOMP_OPTIONS "")
