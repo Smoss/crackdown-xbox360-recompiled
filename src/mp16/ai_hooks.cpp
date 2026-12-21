@@ -323,6 +323,22 @@ void Mp16NearestAgent(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   }
 }
 
+// TU6 can see the newly streamed navigation graph a tick apart.
+// Only the retrying path search can wait for the next shared AI cycle.
+// One-shot assignments, including the spawn setup, must run immediately.
+void Mp16InitialRoute(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (mp16::fixed_step && uint32_t(ctx.lr) == kTu6RouteRetryReturn && mp16::combat.load().session) {
+    const auto mem = guest::CheckedMemory::ForGuestThread();
+    const auto brain = ctx.r3.u32;
+    const auto path = mem.Load32(brain + 120).value_or(0);
+    if (guest::Plausible(path) &&
+        mp16::DeferInitialRoute(mp16::AppliedTicks(), mem.Load32(ctx.r4.u32 + 20).value_or(0),
+            mem.Load32(brain + 132).value_or(UINT32_MAX), mem.Load32(path + 104).value_or(UINT32_MAX)))
+      return;
+  }
+  original(ctx, base);
+}
+
 void Mp16CrowdCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step) return original(ctx, base);
   const auto roster = mp16::combat.load();

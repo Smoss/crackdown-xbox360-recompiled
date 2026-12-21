@@ -457,6 +457,8 @@ data,mp16_fade_scale,82BA9054,82C3972C,,,,,82136278 and 82147058 first float loa
 data,mp16_fade_radius,82BAAC08,82C3B438,,,,,82136278 and 82147058 second float load before radius squared
 fn,MP16 stream fade,82136278,82147058,3D6082BB,3D6082C4,204,204,ratio 1.00; tracker proximity opacity
 fn,MP16 stream priority,821349D8,821456E8,3D408207,3D408207,300,300,ratio 1.00; nearest player object priority
+fn,MP16 initial route,,821711F8,,7D8802A6,,88,TU6 stores route at brain +132 and assigns graph via 82171110
+return,mp16_route_retry_return,,821A41F4,,38600001,,,TU6 retryable route search after both navigation points were checked
 fn,MP16 AI tracker owner,821A1D00,821B5CB8,7D8802A6,7D8802A6,664,632,Resolve character or vehicle driver to controller for tracker check; ratio 0.91
 fn,MP16 nearest agent,82504188,82567A18,7D8802A6,7D8802A6,292,292,TU6 nearest controller by squared distance from aligned r3 vector; ratio 1.00
 fn,MP16 indexed agent,825042D8,82215298,2B030001,2B030001,76,76,TU6 zero-based controller lookup via network members; ratio 1.00

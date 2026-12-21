@@ -255,6 +255,19 @@ void TestWaveDistance() {
   CHECK(!DisposableWave(1, 0, 2));
 }
 
+void TestInitialRoute() {
+  // Early and late sightings in the same scan reach a common boundary.
+  for (uint32_t start : {609u, 610u, 611u, 612u, 618u, 619u, 620u}) {
+    auto tick = start;
+    while (tick <= start + 3 && DeferInitialRoute(tick, 4, 0, 0)) ++tick;
+    CHECK(tick == (start <= 612 ? 612u : 620u));
+  }
+  CHECK(!DeferInitialRoute(611, 4, 1, 0));
+  CHECK(!DeferInitialRoute(611, 4, 0, 1));
+  CHECK(!DeferInitialRoute(611, 3, 0, 0));
+  CHECK(!DeferInitialRoute(611, 0, 0, 0));
+}
+
 void TestPlayerPerception() {
   CombatRoster roster;
   std::map<uint32_t, uint32_t> words;
@@ -2513,6 +2526,7 @@ int main() {
   TestKeys();
   TestRace();
   TestWaveDistance();
+  TestInitialRoute();
   TestPlayerPerception();
   TestAgentDistances();
   TestTraffic();

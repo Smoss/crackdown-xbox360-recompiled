@@ -276,6 +276,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_animation_manager", crackdown::kTu6AnimationManager},
       {"mp16_action12_vtable", crackdown::kTu6Action12Vtable},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
+      {"mp16_route_retry_return", crackdown::kTu6RouteRetryReturn},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};
   for (const Row& row : LoadMap()) {

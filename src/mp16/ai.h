@@ -11,6 +11,12 @@
 namespace crackdown::mp16 {
 inline constexpr char kPlayerProfile[] = "Player";
 
+// Allow a new type 4 route at the start of each four-tick AI scan.
+// An existing assignment or graph always takes the normal update.
+inline bool DeferInitialRoute(uint32_t tick, uint32_t type, uint32_t assigned, uint32_t graph) {
+  return tick % 4 != 0 && type == 4 && !assigned && !graph;
+}
+
 // The AI actor at controller+2516 joins a profile through a 20-byte
 // list node. Each observer uses that node's index as a matrix column.
 template <class Read>

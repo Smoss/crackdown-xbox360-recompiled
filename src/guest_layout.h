@@ -347,6 +347,7 @@ inline constexpr uint32_t kTu6AgentDriftVtable = 0x8208C6D4;
 inline constexpr uint32_t kTu6AnimationManager = 0x82E7981C;
 inline constexpr uint32_t kTu6Action12Vtable = 0x8208D230;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
+inline constexpr uint32_t kTu6RouteRetryReturn = 0x821A41F4;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
 

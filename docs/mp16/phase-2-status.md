@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. After three staggered departures from the garage, seat four joined at a shared rooftop supply point | Simultaneous relocation can diverge in traffic. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
+| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3733,4 +3733,68 @@ AI, projectile and wheel traces have been removed.
 ```powershell
 $logs = 1817..1820 | ForEach-Object { "build/mp16-evidence/1817/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 105 --late-seat 4 --supply-join --drop 4 @logs
+```
+
+### 2C · First route after a district loads (TU6)
+
+The simultaneous rooftop move exposed a difference before either
+the grenade launch or the car checks. In 1845–1848 seat four
+reversed the first two NPCs scanning targets at guest tick 835.
+In 1849–1852 actor 72 had a different deferred-work score before
+the sort at 760. Each target advances a shared four-phase scan.
+TU6 only permits one task 8 weapon check per frame. At simulation
+frame 905 some games had already spent that check. The same NPC
+chose the same grenade two frames later, changing its flight and
+the timing of damage to traffic.
+
+Changing the weapon budget, rotating the entire actor list and
+sending the host's scheduler scores all failed repeat tests.
+In 1869–1872 all guests corrected scores at 612 and 620 yet
+failed at 1290. None of these experiments remain in the build.
+
+In 1881–1884 the host and seat two started paths for actors 69 and
+72 at frame 611. Seats three and four started them at 612. Actors
+68 and 70 differed at 619 and 620. In 1897–1900 actor 69 was
+active everywhere at 611, but its pose differed by 612. In
+1909–1912 the host already had a route at brain +132 at 611.
+Seats two and four had no route or navigation graph until 612.
+Waiting a tick on the whole NPC update still failed at 2100.
+
+TU6 assigns a route through 821711F8. Delaying the first lookup
+alone passed 1921–1924 and failed 1925–1928 at 1290. Applying
+a delay to every assignment passed 1933–1936, but twelve calls
+from 821A3458 had no observed retry. Those calls must run normally.
+
+The MP16 hook only handles the retrying search at 821A41F4 after
+it has checked both navigation points. It lets a new type 4 route
+bind at a four-tick boundary when both route and graph are absent.
+The next boundary is at most three ticks away. Existing paths,
+one-shot assignments, the base build and sessions outside fixed
+stepping retain the guest behavior. Starts that fall in different
+four-tick windows can still diverge. No packet or checksum changes
+are required.
+
+With tracing in 1937–1940 every deferred assignment had a later
+retry. Seat four joined at 2637 and moved on all four machines.
+Each guest matched 1,520 object checks through 3150 and all 29
+local explosion requests and host dispatches. The survivors
+matched through 3660 after seat four left at 3338.
+
+Two consecutive release runs without tracing passed with fresh
+profiles. All three original players moved together at frame 600.
+Seat four replayed from launch, spawned at supply point 14 and
+moved on all four machines. In each run every guest matched 1,520
+object checks through 3150, 29 local explosion requests and all 29
+host dispatches. All 13 selected headless tests passed.
+
+| Logs | Live at tick | Join hash | Seat four left | Survivors matched through |
+| --- | ---: | --- | ---: | ---: |
+| 1941–1944 | 2614 | `79BA7F1F3A3ADBFC` | 3371 | 3690 |
+| 1945–1948 | 2637 | `74041B1E516127D7` | 3344 | 3660 |
+
+```powershell
+foreach ($first in 1941, 1945) {
+    $logs = $first..($first + 3) | ForEach-Object { "build/mp16-evidence/$first/crackdown_$_.log" }
+    python tools/mp16-check-parity.py --seconds 105 --late-seat 4 --supply-join --drop 4 @logs
+}
 ```
