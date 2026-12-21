@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat, cooldown and renewed threat after repeated district changes, and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
+| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | First movement can stall after reconnecting with an agility orb. Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -4284,3 +4284,34 @@ $dir = "build/mp16-evidence/2126"
 $logs = 2126,2127,2129,2130 | ForEach-Object { "$dir/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 96 --fast-output --reconnect-from "$dir/crackdown_2128.log" --orbs --hidden @logs
 ```
+
+### 2C · First movement after reconnecting
+
+In TU6 logs 2176–2180 the original seat three detached at 571. The
+replacement rejoined at 1931. The controller supplied forward input
+and all four simulations received it. The character stayed at the
+garage pad. Pressing A at 2495 and then Run at 2709 moved the player
+about 16 metres. The ordinary movement check accepted the later run.
+
+Use `--reconnect-run` with `--reconnect-from` to require the first
+scripted run. The checker compares the returning controller's local
+input with the applied actions and positions on every peer. It checks
+31 samples from 150 to 300 ticks after admission and requires at least
+one metre of horizontal movement. The second command below should fail
+with "returning agent did not move during the first run".
+
+```powershell
+$dir = "build/mp16-evidence/2141"
+$logs = 2141,2142,2144,2145 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 87 --fast-output --reconnect-from "$dir/crackdown_2143.log" --orbs --reconnect-run @logs
+$dir = "build/mp16-evidence/2176"
+$logs = 2176,2177,2179,2180 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 98 --fast-output --reconnect-from "$dir/crackdown_2178.log" --reconnect-run @logs
+```
+
+Logs 2141–2145 passed with 11.92 metres of movement and all four
+saves checked. The experimental original ring position failed on
+repeat in 2146–2150. Changing spawn height, refreshing floor contact
+and using the native respawn event also failed either movement or
+visibility checks. These experiments were reverted. The stall remains
+open. A successful manual recovery alone does not verify the fix.

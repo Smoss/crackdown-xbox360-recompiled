@@ -648,6 +648,36 @@ def check_join(paths, runs, late, end, returning=False, successive=False, driver
     return boundary[0]
 
 
+def check_reconnect_run(paths, runs, seat, tick):
+    """Require the initial local pad hold to move the same agent on all peers."""
+    reference = None
+    for path, (slot, *_) in zip(paths, runs):
+        log = path.read_text(encoding="utf8", errors="replace")
+        samples = [(int(t), int(age), pad, tuple(map(float, xyz.split(","))))
+                   for t, age, pad, xyz in re.findall(
+                       rf"reconnect movement seat={seat} frame=(\d+) age=(\d+) forward=(\S+) xyz=(\S+)", log)]
+        if ([(t, age) for t, age, _, _ in samples] != [(tick+a, a) for a in range(150, 301, 5)] or
+                any(len(xyz) != 3 or not all(map(math.isfinite, xyz)) for _, _, _, xyz in samples)):
+            raise ValueError(f"{path}: missing or invalid reconnect samples")
+        if reference is not None and samples != reference:
+            raise ValueError(f"{path}: reconnect actions or positions differ")
+        reference = samples
+        if slot == seat:
+            captured = [(int(t)-tick, int(missing), pad) for t, missing, pad in re.findall(
+                rf"reconnect capture seat={seat} frame=(\d+) missing=(\d+) forward=(\S+)", log)]
+            if any(mask for _, mask, _ in captured) or not any(
+                    165 <= age <= 180 and pad == "127,127,127" for age, _, pad in captured):
+                raise ValueError(f"{path}: forward input missing at the returning controller")
+    held = [age for _, age, pad, _ in reference if pad == "127,127,127"]
+    if len(held) < 6 or held[0] < 160 or held[-1] > 220:
+        raise ValueError("returning seat did not receive the initial forward input")
+    # Falling onto the pad alone must not count as a successful run.
+    distance = math.dist(reference[0][-1][::2], reference[-1][-1][::2])
+    if distance < 1:
+        raise ValueError("returning agent did not move during the first run")
+    print(f"Seat {seat} moved {distance:.2f} m on the first run. All peers matched {len(reference)} samples.")
+
+
 def check_reconnect(paths, runs, original, before, end):
     """Require one original guest log plus the surviving and restarted processes."""
     seat, started, samples, spawns = before
@@ -2398,6 +2428,7 @@ def main():
     parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
+    parser.add_argument("--reconnect-run", action="store_true", help="verify the returning player's first forward input")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--stagger-supply", action="store_true", help="verify staggered rooftop arrivals before a supply join")
     parser.add_argument("--supply-join", action="store_true", help="verify late spawn at an unlocked distant supply point")
@@ -2493,6 +2524,8 @@ def main():
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
         check_race(args.logs, args.driver, args.race_tie)
     returning = None
+    if args.reconnect_run and not args.reconnect_from:
+        parser.error("--reconnect-run requires --reconnect-from")
     if args.reconnect_from:
         if args.late_seat or args.reconnect_from in args.logs:
             parser.error("--reconnect-from needs a separate original guest log and no --late-seat")
@@ -2577,6 +2610,8 @@ def main():
                 check_occupied_pad(args.logs, expected[first], last)
     if returning:
         expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
+        if args.reconnect_run:
+            check_reconnect_run(args.logs, runs, returning, expected[returning])
     if args.checkpoints and args.late_seat:
         path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
         source = path.read_text(encoding="utf8", errors="replace")

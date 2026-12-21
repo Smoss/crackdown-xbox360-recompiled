@@ -670,6 +670,12 @@ struct Session {
         if (docks_walk && tick >= docks_walk && tick < docks_walk + 45)
           pad[3] = pad[44] = pad[60] = 127;
       }
+      if (Mp16ReconnectTest() && admission && slot == admission->slot &&
+          engine->tick() >= admission->tick + 150 && engine->tick() <= admission->tick + 180 &&
+          (engine->tick() - admission->tick) % 5 == 0) {
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "reconnect capture seat={} frame={} missing={} forward={},{},{}",
+            slot, engine->tick(), missing, pad[3], pad[44], pad[60]);
+      }
       if (missing) pad = {};
       if (awaiting_respawn && !missing) {
         pad[kRespawnChoice] = respawn_choice;

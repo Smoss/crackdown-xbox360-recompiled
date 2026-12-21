@@ -2626,6 +2626,21 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (Mp16ReconnectTest()) {
+        // Observe the returning player's first scripted run before
+        // a later manual move can conceal a stalled input handoff.
+        for (int i = 1; i < kSeats; ++i) {
+          const auto start = remotes[i].spawned;
+          const auto age = f.tick - start;
+          if (!roster.controllers[i] || start <= 30 || age < 150 || age > 300 || age % 5) continue;
+          const auto pose = SamplePose(base, roster.controllers[i]);
+          const auto& pad = f.pads[i];
+          static LogBudget movement(64, 1);
+          if (pose) WriteOnlineLog(movement, "[MP16]", std::format(
+              "reconnect movement seat={} frame={} age={} forward={},{},{} xyz={},{},{}",
+              i+1, f.tick, age, pad[3], pad[44], pad[60], pose->x, pose->y, pose->z), OnlineLogKind::kDetail);
+        }
+      }
       if (Mp16BystanderTest() && f.tick >= roadside_tick && f.tick % 30 == 0) {
         for (int i : {2, 3}) {
           if (!roster.controllers[i]) continue;
