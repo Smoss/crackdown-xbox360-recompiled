@@ -16,6 +16,15 @@ struct CampaignFormat {
   bool operator==(const CampaignFormat&) const = default;
   constexpr bool Supported() const { return version == 4 || version == 6; }
   constexpr size_t Weapons() const { return version == 4 ? 19 : 24; }
+  // Both builds use three bytes on the wire. Retail has only three
+  // meaningful bits in the final byte.
+  constexpr bool ValidUnlocks(const WeaponUnlocks& flags) const {
+    return Supported() && (flags.back() >> (Weapons() - 16)) == 0;
+  }
+  bool ValidLoadouts(const Start& start) const {
+    return std::all_of(start.weapons.begin(), start.weapons.end(),
+                       [this](const auto& flags) { return ValidUnlocks(flags); });
+  }
   constexpr size_t WorldBytes() const { return version == 4 ? 661 : 682; }
 };
 

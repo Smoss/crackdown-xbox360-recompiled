@@ -449,7 +449,8 @@ struct Session {
               }
             }
           } else if (from == 1 && kind == jip::grant && !admission) {
-            if (auto a = jip::Admission::Decode(tag, d.data); a && (mask & Bit(a->slot))) {
+            if (auto a = jip::Admission::Decode(tag, d.data, {Layout().campaign_version});
+                a && (mask & Bit(a->slot))) {
               if (engine && lobby.settings.late_join &&
                   jip::LaunchRoster::Eligible(party.slots, lobby.settings.mask, a->slot) &&
                   engine->mask() == (lobby.settings.mask & ~Bit(a->slot)) &&

@@ -100,7 +100,7 @@ class Lobby {
     return b.size() == 8 ? Bytes{} : b;
   }
   void MarkLoaded(const AgentSkills& skills, WeaponUnlocks weapons = {}, const OrbProfile& orbs = {}) {
-    if (!locked_ || (loaded & Bit(local_)) || !skills.Valid()) return;
+    if (!locked_ || (loaded & Bit(local_)) || !skills.Valid() || !format_.ValidUnlocks(weapons)) return;
     orbs_[local_-1] = orbs;
     AcceptSkills(local_, skills, weapons);
   }
@@ -159,7 +159,7 @@ class Lobby {
         std::copy_n(b.begin() + launch.size() + AgentSkills::bytes, weapons.size(), weapons.begin());
         OrbProfile orbs;
         std::copy_n(b.begin() + launch.size() + kProfileBytes, orbs.bits.size(), orbs.bits.begin());
-        if (!row.Valid() || ((loaded & Bit(from)) &&
+        if (!row.Valid() || !format_.ValidUnlocks(weapons) || ((loaded & Bit(from)) &&
             (collected_[from - 1] != row || unlocks_[from - 1] != weapons || orbs_[from-1] != orbs))) return false;
         orbs_[from-1] = orbs;
         AcceptSkills(from, row, weapons);
@@ -230,7 +230,8 @@ class Lobby {
     if (start->keys != settings.keys || (start->keys && (!keys_available_ || received != CampaignWorld{})))
       return false;
     if (start->HasSkills()) {
-      if (!locked_ || !(loaded & Bit(local_)) || start->skills[local_ - 1] != collected_[local_ - 1] ||
+      if (!format_.ValidLoadouts(*start) || !locked_ || !(loaded & Bit(local_)) ||
+          start->skills[local_ - 1] != collected_[local_ - 1] ||
           start->weapons[local_ - 1] != unlocks_[local_ - 1])
         return false;
       Start expected = settings;

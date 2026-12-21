@@ -1644,6 +1644,7 @@ void TestJoin() {
     CHECK(r.Receive(733, *it));
   }
   CHECK(r.start == start);
+  jip::History retail(ReplayStart{start.settings, TestWorldRecords({4}), {}, {4}});
   uint64_t hash = 0;
   for (unsigned t = 0; t <= 30; ++t) {
     Frame f{t, 7, false, 4, hash};
@@ -1656,8 +1657,10 @@ void TestJoin() {
     } else hash = f.NextHash();
     h.Input(f);
     h.World(w.Encode(733));
+    retail.Input(f);
+    retail.World(w.Encode(733));
   }
-  CHECK(h.valid);
+  CHECK(h.valid && retail.valid);
   jip::Checkpoint cp{30, hash, start, {}};
   cp.resume.campaign.supplies = {1, 8};
   for (int i = 0; i < 3; ++i) cp.agents[i] = Pose{float(i), 1, 2, 100, false, 30};
@@ -2053,6 +2056,17 @@ void TestJoin() {
   CHECK(!r.Receive(733,h.frames[0].input));
   jip::Admission a{30,4,3,TestSkills(4),{}, {}};
   a.orbs.Collect(799);
+  auto armed = a;
+  armed.weapons.back() = 4;
+  CHECK(jip::Admission::Decode(733, armed.Encode(733), {4}) == armed);
+  CHECK(retail.Verify(4, jip::Proof(733, armed, {30,5,57}, hash)) == armed);
+  for (unsigned bit = 3; bit < 8; ++bit) {
+    armed.weapons.back() = uint8_t(1u << bit);
+    CHECK(!jip::Admission::Decode(733, armed.Encode(733), {4}));
+    CHECK(jip::Admission::Decode(733, armed.Encode(733), {6}) == armed);
+    auto request = jip::Proof(733, armed, {30,5,57}, hash);
+    CHECK(!retail.Verify(4, request) && h.Verify(4, request) == armed);
+  }
   auto proof = jip::Proof(733,a,{30,5,57},hash);
   CHECK(h.Verify(4,proof) == a && !h.Verify(3,proof));
   proof.back() ^= 1;
@@ -2328,6 +2342,28 @@ void TestLobby() {
     CHECK(retail.Launch(1, 2, fresh ? CampaignWorld{} : TestWorldRecords({4})));
     CHECK(!other.Receive(1, retail.Announcement()) && !other.locked());
     CHECK(guest.Receive(1, retail.Announcement()) && guest.campaign() == retail.campaign());
+    retail.MarkLoaded(TestSkills(1), {0, 0, 8});
+    CHECK(!retail.loaded);
+    retail.MarkLoaded(TestSkills(1), {0, 0, 4});
+    guest.MarkLoaded(TestSkills(2), {0, 0, 7});
+    auto bad = guest.Announcement();
+    bad[bad.size() - sizeof(OrbProfile) - 1] |= 8;
+    CHECK(!retail.Receive(2, bad) && retail.loaded == 1);
+    CHECK(retail.Receive(2, guest.Announcement()));
+    // Keep the guest's own row intact. Reject invalid host unlocks too.
+    auto invalid = retail.settings;
+    invalid.weapons[0].back() |= 8;
+    bad = invalid.Encode();
+    bad.push_back(0);
+    CHECK(!guest.Receive(1, bad));
+    CHECK(guest.Receive(1, retail.Announcement()));
+    ReplayStart replay{retail.settings, retail.campaign(), retail.Orbs(), {4}};
+    auto data = replay.Encode();
+    CHECK(ReplayStart::Decode(data, {4}) == replay);
+    data[16 + retail.settings.Encode().size() - 1] |= 8;
+    CHECK(!ReplayStart::Decode(data, {4}));
+    replay.settings = invalid;
+    CHECK(replay.Encode().empty());
   }
   Lobby host(1), two(2), four(4);
   for (Lobby* p : {&host, &two, &four}) p->Roster(11);

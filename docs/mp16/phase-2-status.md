@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat, cooldown and renewed threat after repeated district changes, and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, changed weapon unlocks on reconnect in TU6 and retail, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Confirmed first movement and animation after reconnecting with agility and hidden orbs in TU6. Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
+| 2C · Joining in progress | Confirmed first movement and animation after reconnecting with agility and hidden orbs in TU6. Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. Seat three kept a changed weapon profile after launch history expired. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, reconnect animation and a sixth player joining and leaving a live world | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -4442,5 +4442,43 @@ In each room all four peers agreed on every seat's unlock flags at
 admission, 31 movement samples and the animation changes. The four
 campaign files retained individual skill records and selections 2, 1, 18.
 Only seat three saved the extra flag. This exercises a staged unlock
-during a short replay from launch. Earning a weapon during a mission
-and returning from a rolling checkpoint remain separate cases.
+during a short replay from launch. Earning a weapon during a mission remains unverified.
+
+### 2B and 2C · Returning with changed weapons after launch history expires
+
+TU6 logs 2246–2250 used the previous personal weapons test with
+`-CheckpointJoinTest` on all launches. Wait for the host's first
+`checkpoint ready` with a positive first frame and 9,000 retained frames
+before closing seat three. This run used build 096a131.
+
+The host retained frames 1–9000. Seat three detached at 9127 and
+restored the 61,141-byte checkpoint from tick 9000. Setup took 2.32 s
+and the next 1,532 ticks took 7.28 s including handoff. All peers
+admitted the changed armory at 10532 and matched the 16.51 m run,
+animation changes and 299 object checks per guest through 11220.
+The host requested saves at 11228 and received all acknowledgements
+by 11322. Each campaign retained its own skill record and only seat
+three saved the staged weapon. This was a garage restore with a
+short tail after the checkpoint.
+
+```powershell
+$dir = "build/mp16-evidence/2246"
+$logs = 2246,2247,2249,2250 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 374 --fast-output --rolling-join --reconnect-from "$dir/crackdown_2248.log" --reconnect-run --reconnect-animation --reconnect-weapons @logs
+```
+
+### 2E · Retail weapon catalog checks
+
+Retail and TU6 send the same three unlock bytes. Retail now rejects
+bits 19–23 at lobby load, replay startup and join admission, including
+the host's proof check and prior admissions during replay. The local
+executable determines the allowed bits. The packet layout is unchanged.
+
+The lockstep tests exercised the last retail weapon, each TU6-only
+bit, a guest submission, a host manifest and replay serialization.
+On the rebuilt Release executable, retail logs 2251–2255 repeated the
+four-player changed weapon test with `-Base` and `--seconds 88`.
+Seat three left at 572 and returned at 1892. All four peers agreed
+through 2640, including 31 movement samples and the three animation
+checks. All four saves passed and the host received all acknowledgements
+by tick 2754.

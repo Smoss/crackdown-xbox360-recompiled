@@ -66,7 +66,8 @@ struct Admission {
     b.insert(b.end(), orbs.bits.begin(), orbs.bits.end());
     return b;
   }
-  static std::optional<Admission> Decode(uint32_t epoch, std::span<const uint8_t> b) {
+  static std::optional<Admission> Decode(uint32_t epoch, std::span<const uint8_t> b,
+                                         CampaignFormat format = {}) {
     Admission a;
     if (b.size() != 11 + kProfileBytes + a.orbs.bits.size() || b[0] != grant ||
         LoadBE32(b.data(), 1) != epoch || b[9] <= 1 || !Bit(b[9]) || b[10] >= 8) return {};
@@ -77,7 +78,7 @@ struct Admission {
     std::copy_n(p, AgentSkills::bytes, a.skills.data.begin());
     std::copy_n(p+AgentSkills::bytes, a.weapons.size(), a.weapons.begin());
     std::copy_n(p+kProfileBytes, a.orbs.bits.size(), a.orbs.bits.begin());
-    if (!a.skills.Valid()) return {};
+    if (!a.skills.Valid() || !format.ValidUnlocks(a.weapons)) return {};
     return a;
   }
   void Apply(Start& start) const {
@@ -647,7 +648,7 @@ struct History {
     if (!Matches(check, LoadBE64(b.data(),n+12))) return {};
     b.resize(n);
     b.front() = grant;
-    auto a = Admission::Decode(cursor.epoch, b);
+    auto a = Admission::Decode(cursor.epoch, b, format);
     if (!a || a->slot != from || (cursor.mask & Bit(from))) return {};
     return a;
   }
@@ -692,7 +693,7 @@ struct Receiver {
     if (!cursor || epoch != cursor->epoch) return false;
     if (b[0] == prior_join) {
       b[0] = grant;
-      const auto a = Admission::Decode(epoch, b);
+      const auto a = Admission::Decode(epoch, b, format);
       if (!a || a->tick-cursor->tick >= window || a->tick >= max_ticks) return false;
       auto [it, inserted] = joins.try_emplace(a->tick, *a);
       return inserted || it->second == *a;
