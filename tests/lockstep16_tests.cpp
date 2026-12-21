@@ -440,7 +440,10 @@ void TestTraffic() {
     CHECK(BothParked(goal, local));
     local.type = goal.type = 1;
     auto parked = goal;
+    parked.position[1] += .0002f;
+    CHECK(CanCorrectSleepingPose(parked, local));
     parked.position[1] += .053f;
+    CHECK(!CanCorrectSleepingPose(parked, local));
     CHECK(CanPreloadParked(parked, local));
     ++parked.type;
     CHECK(!CanPreloadParked(parked, local));
@@ -454,6 +457,7 @@ void TestTraffic() {
       auto moving = goal;
       (moving.*field)[2] = .001f;
       CHECK(!BothParked(moving, local));
+      CHECK(!CanCorrectSleepingPose(moving, local));
       CHECK(!BothParked(local, moving));
     }
     auto wreck = goal;
@@ -461,6 +465,7 @@ void TestTraffic() {
     CHECK(!BothParked(wreck, local));
     CHECK(!BothParked(local, wreck));
     goal.basis[2][1] += .001f;
+    CHECK(!CanCorrectSleepingPose(goal, local));
     CHECK(NeedsMotionUpdate(goal, local, true));
     CHECK(!NeedsMotionUpdate(goal, local, false));
   }
@@ -492,6 +497,19 @@ void TestTraffic() {
       invalid.pop_back();
       CHECK(!ParkedFrame::Decode(invalid));
     }
+    parked.cars[1].suspension.emplace();
+    CHECK(parked.Encode().empty());
+    for (auto& [id, state] : parked.cars) state.suspension.emplace().fill(.01f);
+    auto extended = parked.Encode();
+    CHECK(extended.size() == 16 + WorldFrame::kCars * 176 && ParkedFrame::Decode(extended) == parked);
+    if (!extended.empty()) {
+      crackdown::StoreBE32(extended.data(), extended.size() - 4, 0x7fc00000);
+      CHECK(!ParkedFrame::Decode(extended));
+    }
+    CHECK(parked.cars[1].CanRestoreSuspension({.0102f, .01f, .01f, .01f}));
+    CHECK(!parked.cars[1].CanRestoreSuspension({.021f, .01f, .01f, .01f}));
+    parked.cars[1].suspension->front() = -1.f;
+    CHECK(parked.Encode().empty());
     boundary.cars[0].velocity[1] = .01f;
     CHECK(!parked.Matches(boundary));
     boundary.cars[0].velocity = {};

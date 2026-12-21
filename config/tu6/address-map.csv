@@ -380,7 +380,7 @@ note,MP16 wreck transition,824D6868,82534E68,,,,,Read and write wreck byte
 layout,mp16_controller_spawn_state,5912,8052,,,,,Controller state after respawn
 note,MP16 agent animation,,82239A88,,,,,TU6 animation controller at agent+4560. Calls 82246128 on six 176-byte layers starting at agent+4704. Last layer contributes three times
 note,MP16 animation layer,,82246128,,,,,TU6 resource pointer at +64 stays local. Clip ID +68 timing +72 to +80 transform +96 and event bits +160
-note,MP16 parked wheel history,,8253F7F8,,,,,TU6 BD790 only. Filter flag at +6128 and wheel vectors starting at +6144. Constructor 8253EC50 and sync reader 8253EF18
+note,MP16 parked wheel history,,8253F7F8,,,,,TU6 BD790 only. Filter flag at +6128 and wheel vectors starting at +6144. Local wheel array via +5212 then +572 with count at +576. Constructor 8253EC50 and sync reader 8253EF18
 note,MP16 parked direction history,,8252F1D0,,,,,TU6 sync reads +2032 and +2176. See also 8252FC08 and 82502810. Common object float +228 read in 823D9240
 note,MP16 damage timestamp,822A38D0,822CC508,,,,,Damage stores level clock milliseconds at agent+9016 base or +7020 TU6. Regeneration reads at 822A5938 and 822CE7D0
 note,MP16 agent view,822A11D8,822C9F60,,,,,Three floats immediately after damage timestamp at agent+9020 base or +7024 TU6
@@ -426,6 +426,7 @@ fn,MP16 Keys launch,,82688D00,,7D8802A6,,736,TU6 session selection +228 value 3 
 fn,MP16 race append,,8222E698,,7D8802A6,,64,TU6 append named checkpoint
 fn,MP16 race gate,,8222E6F0,,7D8802A6,,72,TU6 script add checkpoint
 fn,MP16 explosion,82374E60,823B4380,7D8802A6,7D8802A6,132,132,TU6 explosion manager dispatch; ratio 1.00
+call,MP16 set parked transform,,82A11A00,,7C6B1B78,,16,TU6 motion virtual +80 without world activation
 call,MP16 move rigid body,82989DA0,82A12C78,7D8802A6,7D8802A6,68,68,TU6 Havok setTransform and world notification; ratio 1.00
 call,MP16 vehicle destruction,824DDB58,8253C228,7D8802A6,7D8802A6,320,320,TU6 vehicle destruction and explosion; ratio 1.00
 call,MP16 recompute sync checksum,8231B8E8,8234F5B8,7D8802A6,7D8802A6,236,236,TU6 checksum manager recompute called from type 8 check; ratio 1.00
@@ -483,6 +484,7 @@ fn,MP16 city vehicle flag,,82222518,,3D6082E8,,132,TU6 city update 8221EF28 writ
 fn,MP16 city vehicle state,,822225A0,,7D8802A6,,444,TU6 city update and reset query the vehicle type before writing state+109
 data,mp16_offline_serial,,82C3A190,,,,,TU6 offline entity serial initialized to -1000 by 823D23B0 and decremented by 823D9E00 for object+192
 data,mp16_action15_vtable,,8208E518,,,,,TU6 character+3292 action with random byte at +113 initialized in 82335C18 and read by 82336098
+data,mp16_vehicle_physics_vtable,,820BC5A8,,,,,TU6 BD790 object+5212 with owner+32 at +232. Virtual +48 (824F7080) uses wheel array at +76 stride 192 and suspension length +80
 data,mp16_agent_drift_vtable,,8208C6D4,,,,,TU6 movement+448 component with floats at +32 to +40 read by 822D0700
 data,mp16_animation_manager,,82E7981C,,,,,TU6 animation manager with two buffers selected by 82243878 and read by 82239A88
 data,mp16_action12_vtable,,8208D230,,,,,TU6 character+3280 action with owner character+3200 and checksum 8231FBD0 at vtable+12

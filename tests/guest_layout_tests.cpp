@@ -267,6 +267,7 @@ void TestRecordMatchesTheLayout() {
       {"mp16_tag_launcher_name", crackdown::kTu6TagLauncherName},
       {"mp16_offline_serial", crackdown::kTu6OfflineSerial},
       {"mp16_action15_vtable", crackdown::kTu6Action15Vtable},
+      {"mp16_vehicle_physics_vtable", crackdown::kTu6VehiclePhysicsVtable},
       {"mp16_agent_drift_vtable", crackdown::kTu6AgentDriftVtable},
       {"mp16_animation_manager", crackdown::kTu6AnimationManager},
       {"mp16_action12_vtable", crackdown::kTu6Action12Vtable},

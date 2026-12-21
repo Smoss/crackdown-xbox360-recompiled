@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. All four agents and nine cars matched at frame 1500. Two agents and two cars diverged at 1530. This path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. All four agents and nine cars matched at frame 1500. All nine cars still matched at 1530. Seats 1 and 4 diverged. This path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2788,3 +2788,35 @@ through 2100. Log 1507 repeated the exact match at 1500 and the
 same four differences at 1530. All 13 selected tests passed.
 Next compare the first second of seat 4's simulation and the
 suspension of cars 8 and 9 against the uninterrupted run.
+
+### 2C · Parked suspension after the late restore
+
+At tick 1500 cars 27 and 28 were asleep, each about 0.14 mm from
+the recorded pose. A normal move woke the chassis. For offline
+TU6 restores of intact, sleeping BD790 cars within 1 mm and with
+near-identical axes, use the motion setter without the world wake
+notification. Logs 1512–1514 showed that this fixed the chassis.
+Only the vertical components of the four filtered wheel vectors
+still changed on each car.
+
+Logs 1515–1518 tested saving the local wheel heights (experimental
+PAR2). TU6 8253F7F8 calls 824F7080 before filtering, replacing those
+heights from the suspension lengths on every update. PAR3 saves
+the four lengths instead. Check ownership, class, wheel count and
+the difference from local lengths before writing. PAR1 remains
+readable. Reject the discarded PAR2 format. Live packets are unchanged.
+
+Log 1519 matched all 70 samples of the original four-player session.
+Log 1520 restored all 13 objects at 1500. All nine vehicle checksums
+were still exact at 1530. Seats 1 and 4 differed by +0.002037 and
+−17.148141. The late restore remains offline with full verification.
+Logs 1508–1511 localized those character differences to the camera
+distance and angle measurements and seat 4's target position.
+Compare the cameras used by 822C9F60, especially the difference in
+seat 4's camera distance from the character, before enabling late joins
+from this checkpoint.
+
+Logs 1521 and 1522 repeated the early control with PAR3. The
+tick 150 restore matched all 943 individual object checks through
+2100, including all 66 samples, spawn times and the input hash.
+The release build and 13 selected headless tests passed.

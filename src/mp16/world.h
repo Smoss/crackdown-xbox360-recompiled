@@ -59,6 +59,15 @@ inline bool BothParked(const Car& goal, const Car& local) {
          local.velocity == Point{} && local.spin == Point{};
 }
 
+inline bool CanCorrectSleepingPose(const Car& goal, const Car& local) {
+  if (goal.type != local.type || !BothParked(goal, local) ||
+      Distance(goal.origin, local.origin) > .5f || Distance(goal.position, local.position) > .001f)
+    return false;
+  for (int i = 0; i < 3; ++i)
+    if (Distance(goal.basis[i], local.basis[i]) > .0001f) return false;
+  return true;
+}
+
 inline bool CanPreloadParked(const Car& goal, const Car& local) {
   return goal.type == local.type && BothParked(goal, local) &&
          Distance(goal.origin, local.origin) <= .5f && Distance(goal.position, local.position) <= .5f;
@@ -194,9 +203,19 @@ struct ParkedCar {
   float interpolation = 0;
   Point forward{}, previous{};
   std::array<float, 32> wheel_history{};
+  std::optional<std::array<float, 4>> suspension;
   bool operator==(const ParkedCar&) const = default;
 
+  bool CanRestoreSuspension(const std::array<float, 4>& current) const {
+    if (!suspension) return false;
+    for (size_t i = 0; i < current.size(); ++i)
+      if (!(std::abs((*suspension)[i] - current[i]) < .01f)) return false;
+    return true;
+  }
+
   bool Valid() const {
+    if (suspension && !std::all_of(suspension->begin(), suspension->end(),
+                                [](float x) { return x >= 0.f && x < 2.f; })) return false;
     return std::abs(interpolation) <= 1.f && Bounded(forward, 1.01f) && Bounded(previous, 1.01f) &&
            std::all_of(wheel_history.begin(), wheel_history.end(),
                        [](float x) { return std::abs(x) < 32768.f; });
@@ -221,7 +240,8 @@ struct ParkedFrame {
 
   Bytes Encode() const {
     if (!tick || tick % 30 || cars.empty() || cars.size() > WorldFrame::kCars) return {};
-    Bytes b{'P','A','R','1'};
+    const bool extended = cars.begin()->second.suspension.has_value();
+    Bytes b{'P','A','R',uint8_t(extended ? '3' : '1')};
     auto put = [&](uint32_t word) {
       const auto offset = b.size();
       b.resize(offset + 4);
@@ -231,20 +251,23 @@ struct ParkedFrame {
     put(uint32_t(checksum >> 32));
     put(uint32_t(checksum));
     for (const auto& [id, state] : cars) {
-      if (!id || !state.Valid()) return {};
+      if (!id || !state.Valid() || state.suspension.has_value() != extended) return {};
       put(id);
       put(std::bit_cast<uint32_t>(state.interpolation));
       for (auto point : {state.forward, state.previous})
         for (float x : point) put(std::bit_cast<uint32_t>(x));
       for (float x : state.wheel_history) put(std::bit_cast<uint32_t>(x));
+      if (extended) for (float x : *state.suspension) put(std::bit_cast<uint32_t>(x));
     }
     return b;
   }
 
   static std::optional<ParkedFrame> Decode(std::span<const uint8_t> b) {
-    constexpr size_t stride = 40 * 4;
-    if (b.size() <= 16 || b.size() > 16 + WorldFrame::kCars * stride ||
-        (b.size() - 16) % stride || LoadBE32(b.data(), 0) != 0x50415231) return {};
+    if (b.size() <= 16) return {};
+    const auto tag = LoadBE32(b.data(), 0);
+    if (tag != 0x50415231 && tag != 0x50415233) return {};
+    const size_t stride = tag == 0x50415233 ? 44 * 4 : 40 * 4;
+    if (b.size() > 16 + WorldFrame::kCars * stride || (b.size() - 16) % stride) return {};
     ParkedFrame result{LoadBE32(b.data(), 4), LoadBE64(b.data(), 8), {}};
     if (!result.tick || result.tick % 30) return {};
     b = b.subspan(16);
@@ -259,6 +282,10 @@ struct ParkedFrame {
         state.previous[i] = get(5+i);
       }
       for (size_t i = 0; i < state.wheel_history.size(); ++i) state.wheel_history[i] = get(8+i);
+      if (tag == 0x50415233) {
+        auto& suspension = state.suspension.emplace();
+        for (size_t i = 0; i < suspension.size(); ++i) suspension[i] = get(40+i);
+      }
       if (!state.Valid()) return {};
       b = b.subspan(stride);
     }

@@ -123,13 +123,39 @@ void Observe(uint8_t* base, uint32_t vehicle) {
   }
 }
 
-void Move(PPCContext& ctx, uint8_t* base, uint32_t scratch, Vehicle& v, const Car& car) {
+// TU6 keeps filtered wheel vectors even on a sleeping chassis.
+bool HasParkedHistory(uint8_t* base, const Vehicle& v, const Car& goal) {
+  return Layout().campaign_version == 6 && goal.type == ParkedCar::type &&
+         v.state.type == goal.type && BothParked(goal, v.state) &&
+         CheckedMemory::ForGuestThread().Writable(v.object, 6272) &&
+         Load32(base, v.object) == 0x82000000u + goal.type && Load8(base, v.object + 6128) == 1 &&
+         Load32(base, v.object + 676) == v.body && Load32(base, v.body + 80) == v.motion;
+}
+
+bool SleepingCorrection(uint8_t* base, const Vehicle& v, const Car& goal) {
+  if (!SelectedGuest().calls->set_parked_transform || !HasParkedHistory(base, v, goal) ||
+      !CanCorrectSleepingPose(goal, v.state)) return false;
+  // TU6 82A140E0 reads the activation flag from the simulation island.
+  const auto island = Load32(base, v.body + 84);
+  return Plausible(island) && CheckedMemory::ForGuestThread().Readable(island, 41) &&
+         Load8(base, island + 40) == 0;
+}
+
+void Move(PPCContext& ctx, uint8_t* base, uint32_t scratch, Vehicle& v, const Car& car,
+          bool restoring = false) {
   for (int i = 0; i < 3; ++i) WritePoint(base, scratch+16*i, car.basis[i]);
   WritePoint(base, scratch+48, car.position);
   PPCContext call = ctx;
   call.r3.u64 = v.body;
   call.r4.u64 = scratch;
-  SelectedGuest().calls->move_body(call, base);
+  // A full move wakes the island and advances parked suspension on
+  // the next tick. Only correct rounding drift directly on the motion.
+  if (restoring && SleepingCorrection(base, v, car)) {
+    call.r3.u64 = v.motion;
+    SelectedGuest().calls->set_parked_transform(call, base);
+  } else {
+    SelectedGuest().calls->move_body(call, base);
+  }
   // Equivalent to the two verified motion virtual setters at +84/+88.
   if (Load32(base, v.body+80) == v.motion) {
     WritePoint(base, v.motion+208, car.velocity);
@@ -189,7 +215,7 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
     for (int i = 0; i < 3; ++i) goal.position[i] += c.velocity[i] * (std::min(3u,lag)/30.f);
     const bool move = NeedsMotionUpdate(goal, local, restoring);
     if (move) {
-      Move(ctx,base,scratch,*v,goal);
+      Move(ctx,base,scratch,*v,goal,restoring);
       // A sleeping body can skip the vehicle pass that copies its pose
       // into the game object. Preserve the fourth lane of each column.
       if (restoring && BothParked(goal, local) &&
@@ -209,14 +235,17 @@ void Apply(PPCContext& ctx, uint8_t* base, uint32_t scratch, const WorldFrame& p
   }
 }
 
-// TU6 updates the filtered wheel vectors only while the
-// vehicle is active. A parked chassis can retain them indefinitely.
-bool HasParkedHistory(uint8_t* base, const Vehicle& v, const Car& goal) {
-  return Layout().campaign_version == 6 && goal.type == ParkedCar::type &&
-         v.state.type == goal.type && BothParked(goal, v.state) &&
-         CheckedMemory::ForGuestThread().Writable(v.object, 6272) &&
-         Load32(base, v.object) == 0x82000000u + goal.type && Load8(base, v.object + 6128) == 1 &&
-         Load32(base, v.object + 676) == v.body && Load32(base, v.body + 80) == v.motion;
+// The guest computes local wheel positions from suspension lengths
+// every frame, even for a sleeping chassis. Only the four length
+// scalars belong in the checkpoint, never the contact references.
+uint32_t SuspensionArray(uint8_t* base, uint32_t object) {
+  const auto mem = CheckedMemory::ForGuestThread();
+  const auto vehicle = Load32(base, object + 5212);
+  if (!Plausible(vehicle) || !mem.Readable(vehicle, 236) ||
+      Load32(base, vehicle) != kTu6VehiclePhysicsVtable ||
+      Load32(base, vehicle + 232) != object + 32 || Load32(base, vehicle + 80) != 4) return 0;
+  const auto wheels = Load32(base, vehicle + 76);
+  return Plausible(wheels) && !(wheels & 15) && mem.Writable(wheels, 4*192) ? wheels : 0;
 }
 
 void CaptureParked(uint8_t* base, const WorldFrame& packet) {
@@ -231,9 +260,16 @@ void CaptureParked(uint8_t* base, const WorldFrame& packet) {
     state.previous = ReadPoint(base, object + 2176);
     for (uint32_t i = 0; i < state.wheel_history.size(); ++i)
       state.wheel_history[i] = LoadFloat(base, object + 6144 + 4*i);
+    if (const auto wheels = SuspensionArray(base, object)) {
+      auto& suspension = state.suspension.emplace();
+      for (int i = 0; i < 4; ++i) suspension[i] = LoadFloat(base, wheels + 192*i + 80);
+      if (!state.Valid()) state.suspension.reset();
+    }
     if (state.Valid()) saved.cars.emplace(goal.id, state);
   }
   if (saved.cars.empty()) return;
+  if (std::any_of(saved.cars.begin(), saved.cars.end(), [](const auto& item) { return !item.second.suspension; }))
+    for (auto& [id, state] : saved.cars) state.suspension.reset();
   std::lock_guard guard(world.mutex);
   if (world.epoch == sim.session) world.parked = std::move(saved);
 }
@@ -254,6 +290,15 @@ void RestoreParked(uint8_t* base, const WorldFrame& packet) {
         Distance(v->state.position, goal.position) > .01f) continue;
     const auto object = v->object;
     const auto& state = it->second;
+    if (state.suspension && SleepingCorrection(base, *v, goal)) {
+      if (const auto wheels = SuspensionArray(base, object)) {
+        std::array<float, 4> current;
+        for (int i = 0; i < 4; ++i) current[i] = LoadFloat(base, wheels + 192*i + 80);
+        if (state.CanRestoreSuspension(current)) {
+          for (int i = 0; i < 4; ++i) StoreFloat(base, wheels + 192*i + 80, (*state.suspension)[i]);
+        }
+      }
+    }
     StoreFloat(base, object + 228, state.interpolation);
     for (int i = 0; i < 3; ++i) {
       StoreFloat(base, object + 2032 + 4*i, state.forward[i]);

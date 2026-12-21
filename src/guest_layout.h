@@ -338,6 +338,7 @@ inline constexpr uint32_t kTu6KeysSkillTable = 0x82E7B44C;
 inline constexpr uint32_t kTu6TagLauncherName = 0x820B13E0;
 inline constexpr uint32_t kTu6OfflineSerial = 0x82C3A190;
 inline constexpr uint32_t kTu6Action15Vtable = 0x8208E518;
+inline constexpr uint32_t kTu6VehiclePhysicsVtable = 0x820BC5A8;
 inline constexpr uint32_t kTu6AgentDriftVtable = 0x8208C6D4;
 inline constexpr uint32_t kTu6AnimationManager = 0x82E7981C;
 inline constexpr uint32_t kTu6Action12Vtable = 0x8208D230;
