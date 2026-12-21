@@ -364,6 +364,7 @@ def check_parked_wake(source, comparison, first, end, offered_to=None):
 def check_driver_join(logs, admission, end, checkpoint=None, driver=3):
     """Compare the car attached to the selected seat on every machine."""
     reference = None
+    approach = None
     for slot, log in logs.items():
         rows = {}
         for frame, car, xyz, speed, wreck in re.findall(
@@ -376,8 +377,17 @@ def check_driver_join(logs, admission, end, checkpoint=None, driver=3):
                     or not all(map(math.isfinite, position)) or not 0 <= float(speed) <= 1000):
                 raise ValueError(f"slot {slot}: invalid occupied car at {frame}")
             rows[frame] = int(car), position, float(speed)
-        if not rows or min(rows) > (checkpoint + 450 if checkpoint else 600) or set(rows) != set(range(min(rows), end + 1, 30)):
+        if not rows or (not checkpoint and min(rows) > 600) or set(rows) != set(range(min(rows), end + 1, 30)):
             raise ValueError(f"slot {slot}: missing seated driver samples")
+        if checkpoint:
+            moves = re.findall(rf"stream move slot={driver} frame=(\d+) xyz=(\S+)", log)
+            # A later capture may be ineligible. Time the first occupied
+            # sample from the scripted approach, independent of export age.
+            if (len(moves) != 1 or int(moves[0][0]) not in (1050, 10950) or
+                    not checkpoint < int(moves[0][0]) or min(rows) != int(moves[0][0]) + 90 or
+                    (approach is not None and moves[0] != approach)):
+                raise ValueError(f"slot {slot}: missing or inconsistent approach for driver {driver}")
+            approach = moves[0]
         if len({row[0] for row in rows.values()}) != 1:
             raise ValueError(f"slot {slot}: driver changed cars")
         if reference is not None and rows != reference:
@@ -2334,8 +2344,8 @@ def main():
     if args.two_driver_join != (args.driver_setup is not None):
         parser.error("use --two-driver-join with --driver-setup 330 or 900")
     if args.two_driver_join:
-        if not args.checkpoint_join:
-            parser.error("--two-driver-join requires --checkpoint-join")
+        if not (args.checkpoint_join or args.rolling_join):
+            parser.error("--two-driver-join requires --checkpoint-join or --rolling-join")
         args.driver_join = True
     if args.supply_join:
         if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
@@ -2400,8 +2410,8 @@ def main():
         before = read(args.reconnect_from, 0, len(args.logs))
         returning = before[0]
     resumed = None
-    if args.idle_join and (not args.checkpoint_join or args.late_seat != 4 or len(args.logs) != 4):
-        parser.error("--idle-join requires --checkpoint-join --late-seat 4 and four logs")
+    if args.idle_join and (not (args.checkpoint_join or args.rolling_join) or args.late_seat != 4 or len(args.logs) != 4):
+        parser.error("--idle-join requires --checkpoint-join or --rolling-join, --late-seat 4 and four logs")
     if args.checkpoint_join or args.rolling_join:
         seats = len(args.logs)
         late_join = seats in (4, 6) and args.late_seat == seats

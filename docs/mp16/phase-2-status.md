@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. Seat four joined during two simultaneous drives using the 330-tick garage setup. The host must still capture both drivers on foot |
+| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3569,8 +3569,8 @@ matched 88 samples of car 4. The late guest matched 924 object checks
 through tick 13,080 and all guests matched 247 more each through
 13,650. Seat four detached at 13,819. The remaining three matched
 through 14,130. This run used a new eligible capture at 10,800.
-The fallback to an older eligible capture after a rejected one has
-headless coverage only.
+Logs 2109–2112 below later verified fallback to an older eligible
+capture when a newer one was unavailable.
 
 ```powershell
 $logs = 1733..1736 | ForEach-Object { "build/mp16-evidence/1733/crackdown_$_.log" }
@@ -4185,3 +4185,27 @@ differences already appeared inside `822E4D90`, then grew by about
 entry to `82303F68`. Reinstating seat links alone cannot reproduce
 that state. The probes and experimental format were removed. Live
 games still use an on-foot checkpoint and replay the entry inputs.
+
+### 2C · Two drivers after launch history expired
+
+Logs 2109–2112 used `-AutoRoom -RollingDriverJoinTest -TwoDriverJoinTest -IdleJoinTest`
+on all four TU6 instances. Start three players and launch the fourth
+when both drivers reach frame 11,400. The host retained 9,000 ticks
+starting at 901 when it prepared tick 9,900. It captured 10,800 but
+did not prepare it for transfer. Both agents approached at 10,950,
+the garage settled at 11,001 and both cars had drivers at 11,040.
+The checker compares each approach across all four games and times
+vehicle entry from that approach, since the export can be older.
+
+At 12,383 the host offered the 47,549-byte export from 9,900. Setup
+took 1.92 seconds and replay took 15.94 seconds for 3,486 ticks.
+Seat four joined at 13,386 with hash `2469E6BFC50C2BF7` and moved on
+all four machines. Cars 9 and 4 each matched for 103 samples. Seat
+four matched 1,404 object checks during catch-up. Each guest matched
+312 more through 14,100. Seat four detached at 14,113 and the three
+remaining players matched through 14,430.
+
+```powershell
+$logs = 2109..2112 | ForEach-Object { "build/mp16-evidence/2109/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 470 --late-seat 4 --two-driver-join --driver-setup 330 --idle-join --rolling-join --drop 4 @logs
+```
