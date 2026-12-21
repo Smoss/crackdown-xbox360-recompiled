@@ -10,7 +10,7 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup and target choice with other agents nearby |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, retail targeting and repeatability of the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
@@ -3871,3 +3871,51 @@ The earlier stationary logs 1953 to 1956 lack the new occupant evidence.
 This demonstrates attacks by freshly dispatched occupants in the
 alerted district. It does not show how they choose between nearby
 players or a full buildup from zero without staged events.
+
+### 2A · Choosing between nearby Agents in a TU6 alert
+
+Use four fresh TU6 `-AutoRoom -StreetLevel -BystanderTest` instances.
+This extends the single-burst staged alert with an uninvolved seat 4
+five metres west of seat 3 at frame 900. Check with `--seconds 70
+--alert --bystander`. The checker requires both players alive and
+within 2 to 10 metres at each 30-frame sample. It compares each
+bullet's victim and amount separately from the squad's first target.
+It rejects missing or wrong focus, an absent bystander, a dead or
+distant player, or a bystander taking at least as many hits as seat 3.
+
+Before the fix, 1965 to 1968 agreed on 32 hits to seat 4 from the
+driver spawned at 676. The nearest-player queries in 1969 to 1972
+did not account for the attackers. An individual NPC filter in 1973
+to 1976 missed them too. Both experiments were removed. In 1977 the
+driver and passenger from 676 shared a squad whose first target was
+seat 4. Another shooter hit both players with seat 4 first on its list.
+
+TU6 82181858 decides whether to admit a controller to the squad's
+threat list. After a native acceptance MP16 checks for a linked crew
+member with role 4 or 6 on the alert path. If an Agent has no alert
+for that gang and a living, alerted Agent is less than 20 metres
+away, the squad defers the uninvolved Agent. The 20-metre radius is
+a tuning choice. Other alerted Agents stay eligible. The guest still
+handles ordinary traffic, stale identities, distant players and
+damage. Tests cover slot 16, multiple alerts, controller replacement,
+session changes, death and the distance boundary.
+
+Logs 1981, 1982, 1983 and 1985 matched 70 seconds with six vehicles
+and 12 occupants. Log 1984 stopped at the launcher and was replaced
+before the room launched. At all 295 linked bullet hits the first
+squad target was seat 3. Seat 3 took 277 hits and seat 4 took 18.
+The ranking check observes the first entry at impact, so it cannot
+establish the aim point of every round at firing time.
+
+Logs 1986 to 1989 matched 70 seconds of world state and the squad
+ranked seat 3 first at all 31 linked impacts, but seat 4 took 29
+of them. Only one crew member hit the pair. This failed the stricter
+bystander test. The logs did not capture the shooter's position.
+
+Logs 1990 to 1993 passed the same check, including all 295 hits and
+the same victim counts as 1981. For all 18 hits on seat 4, the
+shooter was west of both players and seat 4 was between the shooter
+and seat 3, 0.61 m from their line in the horizontal plane. The
+result is consistent with crossfire on that route. The earlier
+failure remains unresolved. The test retains both the hit majority
+and multiple attacker requirements.

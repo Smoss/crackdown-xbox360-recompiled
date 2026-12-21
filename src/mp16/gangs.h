@@ -2,7 +2,7 @@
 
 #include "be_bytes.h"
 #include "guest_layout.h"
-#include "mp16/combat.h"
+#include "mp16/ai.h"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -109,6 +109,20 @@ struct GangTable {
     for (size_t i = 0; i < count; ++i)
       if (gangs[i].address == gang) return gangs[i].agents[slot - 1].active;
     return {};
+  }
+
+  // Keep a dispatched crew focused on a nearby alerted Agent while
+  // leaving other active threats eligible. Fail open on stale links.
+  bool DeferCandidate(const CombatRoster& roster, const AgentDistances& scene,
+                      uint32_t controller, uint32_t gang) const {
+    if (Alert(roster, controller, gang) != false) return false;
+    const auto& candidate = scene.agents[roster.Slot(controller) - 1];
+    if (!candidate.health || !candidate.Valid()) return false;
+    uint16_t alerted = 0;
+    for (int i = 0; i < kSeats; ++i)
+      if (scene.agents[i].health && Alert(roster, roster.controllers[i], gang) == true)
+        alerted |= Bit(i + 1);
+    return scene.Nearest(candidate, alerted, 20.f * 20.f).slot != 0;
   }
 
   void Sync(const CombatRoster& roster, uint8_t* base, const std::array<uint32_t, capacity>& list,

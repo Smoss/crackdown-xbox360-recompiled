@@ -35,6 +35,7 @@ param(
     [switch]$KeysDamage,
     [switch]$RetaliationTest,
     [switch]$AlertTest,
+    [switch]$BystanderTest,
     [switch]$KeysXp,
     [switch]$TagTest,
     [switch]$GangTest,
@@ -87,6 +88,7 @@ if ($KeysXp) {
     if ($AutoSeats -ne 4 -or $KeysDamage -or $KeysSmoke) { throw 'KeysXp needs four seats and its own menu route.' }
     $KeysTest = [switch]$true
 }
+if ($BystanderTest) { $AlertTest = [switch]$true }
 if ($AlertTest) { $RetaliationTest = [switch]$true }
 if ($RetaliationTest) { $KeysDamage = [switch]$true }
 if ($KeysDamage) {
@@ -364,6 +366,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_XP'] = [string][int]$KeysXp.IsPresent
+    $start.Environment['CRACKDOWN_MP16_BYSTANDER'] = [string][int]$BystanderTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_ALERT'] = [string][int]$AlertTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_RETALIATION'] = [string][int]$RetaliationTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_DAMAGE'] = [string][int]$KeysDamage.IsPresent

@@ -239,6 +239,27 @@ static void TestGangDecay(uint8_t* base) {
   provoke(3);
   advance(0);
   CHECK(g.Remote() == 2 && transitions == 1);
+  // Only a known inactive candidate near a living, actively sought
+  // Agent is deferred. The table must still own both controllers.
+  AgentDistances scene;
+  scene.agents[15] = {5, 0, 0, 100};
+  scene.agents[3] = {0, 0, 0, 100};
+  const auto bystander = roster.controllers[3];
+  CHECK(table.DeferCandidate(roster, scene, bystander, address));
+  CHECK(!table.DeferCandidate(roster, scene, roster.controllers[15], address));
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address + 4));
+  CHECK(!table.DeferCandidate(replacement, scene, bystander, address));
+  auto changed = roster;
+  changed.controllers[15] = 999;
+  CHECK(!table.DeferCandidate(changed, scene, bystander, address));
+  scene.agents[15].health = 0;
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address));
+  scene.agents[15] = {20, 0, 0, 100};
+  CHECK(!table.DeferCandidate(roster, scene, bystander, address));
+  scene.agents[15] = {5, 0, 0, 100};
+  scene.agents[2] = {6, 0, 0, 100};
+  CHECK(!table.DeferCandidate(roster, scene, roster.controllers[2], address));
+
   std::array<int, kSeats> regions{};
   regions[2] = 3;
   regions[15] = 4;

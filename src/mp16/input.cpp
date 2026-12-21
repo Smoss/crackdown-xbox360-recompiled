@@ -2213,7 +2213,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       for (int s = (road_tie || supply_join) ? 1 : 2; s <= (supply_join ? 3 : profiling ? 6 : 4); ++s) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
-        if (keys_damage && (s != docks || (!approach && f.tick != interval))) continue;
+        const bool bystander = roadside && s == 4 && Mp16BystanderTest();
+        if (keys_damage && !bystander && (s != docks || (!approach && f.tick != interval))) continue;
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
@@ -2221,7 +2222,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (docks_join || supply_join) {
           if ((docks_join && s != 2) || (rooftop_seat && s != rooftop_seat)) continue;
         } else if (approach) {
-          if (s != docks && !withdraw) continue;
+          if (s != docks && !withdraw && !bystander) continue;
         } else if ((driver || tunnel) ? (!road_tie && s != 3) : (!returning && order != 1 + int(f.tick / interval))) continue;
         const auto controller = supply_join ? combat.load().controllers[s-1] :
             s == current_slot ? local_controller : remotes[s - 1].controller;
@@ -2245,7 +2246,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (s != 2) target->z -= 2.5f;
         } else if (target && roadside) {
           // Leave the landing for the curb beside the gang traffic lane.
-          target->x = 2732.f;
+          target->x = bystander ? 2727.f : 2732.f;
           target->y = 16.f;
           target->z = -215.f;
         } else if (target && approach && !withdraw) {
@@ -2581,6 +2582,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               !mem.Readable(body, 7073)) continue;
           valid |= Bit(i + 1);
           const auto flags = guest::Load8(base, body + 7072);
+          if (Mp16BystanderTest() && f.tick >= 900 && (i == 2 || i == 3)) {
+            if (auto p = SamplePose(base, c)) {
+              static LogBudget samples(256, 5);
+              WriteOnlineLog(samples, "[MP16]", std::format(
+                  "roadside frame={} seat={} hp={} xyz={},{},{}", f.tick, i + 1,
+                  p->health, p->x, p->y, p->z), OnlineLogKind::kDetail);
+            }
+          }
           if (keys_damage && i == 2)
             CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys health tick={} local={} seat=3 hp={} god={}",
                 f.tick, current_slot, guest::LoadFloat(base, body + 400), bool(flags & 32));

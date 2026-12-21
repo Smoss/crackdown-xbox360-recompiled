@@ -254,6 +254,37 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   }
 }
 
+void Mp16SquadCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  if (!mp16::fixed_step) return original(ctx, base);
+  const auto squad = ctx.r3.u32, candidate = ctx.r4.u32;
+  original(ctx, base);
+  if (!ctx.r3.u8 || !candidate) return;
+  const auto roster = mp16::combat.load();
+  if (!UsesGangTable(roster) || !roster.Slot(candidate)) return;
+  const auto mem = guest::CheckedMemory::ForGuestThread();
+  const auto read = [&](uint32_t p) { return mem.Load32(p).value_or(0); };
+  // TU6 traverses the member list at +80. District spawns use
+  // roles 4/6 and the occupant constructor sets +2728 for ordinary traffic.
+  const auto end = read(squad + 64);
+  if (end <= squad + 80 || end > squad + 112 || end % 4) return;
+  for (auto p = squad + 80; p < end; p += 4) {
+    const auto member = read(p);
+    if (!guest::Plausible(member)) continue;
+    const auto npc = read(member + 40) - 32;
+    if (!guest::Plausible(npc) || read(npc + 2776) != squad) continue;
+    const auto role = read(npc + 2724);
+    if ((role != 4 && role != 6) || !mem.Readable(npc + 2728, 1) || guest::Load8(base, npc + 2728)) continue;
+    const auto gang = read(npc + 276);
+    std::lock_guard lock(gang_mutex);
+    if (!gang_table.DeferCandidate(roster, Positions(mem, base, roster), candidate, gang)) return;
+    ctx.r3.u64 = 0;
+    if (Mp16BystanderTest())
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "squad defer frame={} gang={} seat={}",
+          AppliedTicks(), read(gang + Layout().gang_id), roster.Slot(candidate));
+    return;
+  }
+}
+
 void Mp16TrafficOccupant(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   if (!mp16::fixed_step || !Mp16AlertTest()) return original(ctx, base);
   const auto car = ctx.r3.u32;

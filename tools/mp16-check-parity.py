@@ -1605,7 +1605,18 @@ def check_keys_xp(paths, runs, end):
     print("All four games awarded 20 raw agility XP to slots 2 and 3 only. Compare the two HUDs for progress.")
 
 
-def alert_crew(log, path, activation, end, spawns, sustained):
+def roadside_pair(log, path, end):
+    samples = [(int(t), int(s), float(hp), tuple(map(float, xyz.split(",")))) for t, s, hp, xyz in re.findall(
+        r"roadside frame=(\d+) seat=(\d+) hp=(\S+) xyz=(\S+)", log) if int(t) <= end]
+    if [(t, s) for t, s, _, _ in samples] != [(t, s) for t in range(900, end+1, 30) for s in (3, 4)]:
+        raise ValueError(f"{path}: incomplete roadside pair")
+    for (_, _, hp3, a), (_, _, hp4, b) in zip(samples[::2], samples[1::2]):
+        if not (hp3 > 0 and hp4 > 0 and len(a) == len(b) == 3 and 2 <= math.dist(a, b) <= 10):
+            raise ValueError(f"{path}: both roadside agents must be alive and close together")
+    return samples
+
+
+def alert_crew(log, path, activation, end, spawns, sustained, bystander):
     """Resolve process-local object references before comparing the four runs."""
     if "guard approach slot=3 frame=900 xyz=2732,16,-215" not in log:
         raise ValueError(f"{path}: missing roadside move")
@@ -1632,17 +1643,29 @@ def alert_crew(log, path, activation, end, spawns, sustained):
         raise ValueError(f"{path}: missing driver or duplicate vehicle seat")
     hits = []
     shooters = set()
-    for t, npc, body, serial, target, kind, amount in re.findall(
-            r"alert damage frame=(\d+) npc=(\w+) body=(\w+) serial=(\w+) target=(\d+) type=(\d+) amount=(\S+)", log):
+    for t, npc, body, serial, target, kind, amount, focus in re.findall(
+            r"alert damage frame=(\d+) npc=(\w+) body=(\w+) serial=(\w+) target=(\d+) type=(\d+) amount=(\S+)(?: focus=(\d+))?", log):
         member = members.get((npc, body, serial))
         if not member or int(t) > end or kind != "9":
             continue
-        if int(t) <= spawns[member[0]][0] or target != "3" or not 0 < float(amount) < math.inf:
+        if (int(t) <= spawns[member[0]][0] or not 0 < float(amount) < math.inf or
+                (target != "3" and not (bystander and int(t) > 900 and target == "4"))):
             raise ValueError(f"{path}: invalid alert crew hit")
-        hits.append((int(t), member, float(amount)))
-        if int(t) > 900:
+        if bystander and int(t) > 900 and focus != "3":
+            raise ValueError(f"{path}: missing or incorrect squad focus at {t}")
+        # A bullet may strike the adjacent Agent. Compare the actual victim
+        # and amount on every peer, independently of the squad's first target.
+        hits.append((int(t), member, float(amount), int(target)))
+        if int(t) > 900 and target == "3":
             shooters.add(member)
-    if sustained:
+    if bystander:
+        if not re.search(r"squad defer frame=\d+ gang=5 seat=4", log):
+            raise ValueError(f"{path}: no squad deferred the bystander")
+        if sum(hit[3] == 3 for hit in hits) <= sum(hit[3] == 4 for hit in hits):
+            raise ValueError(f"{path}: the bystander took as many hits as the alerted agent or more")
+        if len(shooters) < 2:
+            raise ValueError(f"{path}: expected multiple gang attackers with the bystander present")
+    elif sustained:
         if not any((car, 0) in shooters and index > 0 for car, index in shooters):
             raise ValueError(f"{path}: no driver and passenger from one alert vehicle hit seat 3 at the roadside")
     elif not (any(index == 0 and spawns[car][0] < 900 for car, index in shooters)
@@ -1651,7 +1674,7 @@ def alert_crew(log, path, activation, end, spawns, sustained):
     return sorted(seats), hits
 
 
-def check_retaliation(paths, runs, end, staged=False, sustained=False):
+def check_retaliation(paths, runs, end, staged=False, sustained=False, bystander=False):
     """Check ordinary combat credit independently of the scripted gang probes."""
     reference = None
     for path, (slot, _, _, _) in zip(paths, runs):
@@ -1697,12 +1720,18 @@ def check_retaliation(paths, runs, end, staged=False, sustained=False):
                 if changes[0][0] < int(row[0]) <= end]
             if not spawns or any((bank, owner) != (1, 3) for _, bank, owner in spawns):
                 raise ValueError(f"{path}: missing or misdirected gang 5 vehicle request")
-            crew = alert_crew(log, path, changes[0][0], end, spawns, sustained)
+            if bystander != ('roadside frame=' in log):
+                raise ValueError(f"{path}: unexpected bystander configuration")
+            crew = alert_crew(log, path, changes[0][0], end, spawns, sustained, bystander)
+            if bystander:
+                crew += (roadside_pair(log, path, end),)
         observation = (ratings, changes, districts, spawns, crew) if staged else (ratings,)
         if reference is not None and observation != reference:
             raise ValueError(f"{path}: gang threat or district event history differs")
         reference = observation
     if staged:
+        if bystander:
+            print(f"Squad focus stayed on seat 3 at roadside hits. Seat 4 took {sum(hit[3] == 4 for hit in crew[1])} hits.")
         print(f"Seat 3 triggered the staged alert at {changes[0][0]} with {len(spawns)} vehicles, {len(crew[0])} occupants and {len(crew[1])} matching bullet hits.")
     else:
         print(f"Seat 3 earned {len(ratings)} matching gang 5 threat increases. Peak {max(r[4] for r in ratings)}/30.")
@@ -2133,6 +2162,7 @@ def main():
                         help="compare four KeysSmoke campaigns with the isolated FromRun IDs")
     parser.add_argument("--keys-xp", action="store_true", help="verify personal orb awards before and after Fast Skill Development")
     parser.add_argument("--keys-damage", action="store_true", help="verify slot 3 immunity and death under NPC fire")
+    parser.add_argument("--bystander", action="store_true", help="verify alert targeting with a nearby fourth Agent")
     parser.add_argument("--sustained-fire", action="store_true", help="check the earlier 25-burst roadside alert recording")
     parser.add_argument("--alert", action="store_true", help="verify the staged TU6 alert threshold crossing")
     parser.add_argument("--retaliation", action="store_true", help="verify combat threat on the TU6 docks route")
@@ -2504,6 +2534,8 @@ def main():
         check_keys_xp(args.logs, runs, end)
     if args.keys_damage and (slots != {1, 2, 3, 4} or end < 1350):
         parser.error("--keys-damage requires four seats and at least 45 seconds")
+    if args.bystander and (not args.alert or args.sustained_fire):
+        parser.error("--bystander requires --alert without --sustained-fire")
     if args.sustained_fire and not args.alert:
         parser.error("--sustained-fire requires --alert")
     if args.retaliation and args.alert:
@@ -2511,7 +2543,7 @@ def main():
     if args.retaliation or args.alert:
         if slots != {1, 2, 3, 4} or end < 2100 or args.keys_damage or args.keys_xp:
             parser.error("--retaliation requires a four-seat Keys run of at least 70 seconds without damage or XP tests")
-        check_retaliation(args.logs, runs, end, args.alert, args.sustained_fire)
+        check_retaliation(args.logs, runs, end, args.alert, args.sustained_fire, args.bystander)
     if args.keys_smoke or args.keys_damage or args.retaliation or args.alert:
         if slots not in (set(range(1, 5)), set(range(1, 7))) or end < 600:
             parser.error("--keys-smoke requires four or six seats and at least 20 seconds")

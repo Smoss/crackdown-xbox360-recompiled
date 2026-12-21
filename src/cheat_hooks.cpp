@@ -531,11 +531,22 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
       if (npc && Mp16AlertTest()) {
         const auto body = Load32(base, source + 292) - 32;
         const auto mem = guest::CheckedMemory::ForGuestThread();
+        // TU6 ranks shared threats in the squad list starting at +128.
+        const auto squad = mem.Load32(source + 2776).value_or(0);
+        const auto first = squad && mem.Load32(squad + 112).value_or(0) > squad + 128
+            ? mem.Load32(squad + 128).value_or(0) : 0;
+        const int focus = first ? roster.Slot(mem.Load32(first + 40).value_or(0) - 32) : 0;
+        const auto position = [&](uint32_t actor) {
+          const auto p = actor + kCharacterPositionOffset;
+          if (!actor || !mem.Readable(p, 12)) return std::string("missing");
+          return std::format("{},{},{}", LoadFloat(base, p), LoadFloat(base, p+4), LoadFloat(base, p+8));
+        };
         static LogBudget attackers(1024, 2);
         WriteOnlineLog(attackers, "[MP16]", std::format(
-            "alert damage frame={} npc={:08X} body={:08X} serial={:08X} target={} type={} amount={}",
+            "alert damage frame={} npc={:08X} body={:08X} serial={:08X} target={} type={} amount={} focus={} source_xyz={} owner_xyz={} other_xyz={}",
             mp16::AppliedTicks(), source, body, mem.Load32(body + 192).value_or(0),
-            roster.Slot(character), Load32(base, info + 128), LoadFloat(base, info + 96)),
+            roster.Slot(character), Load32(base, info + 128), LoadFloat(base, info + 96), focus,
+            position(body), position(roster.characters[2]), position(roster.characters[3])),
             OnlineLogKind::kDetail);
       }
       // The street test compares each hit by simulation tick. A normal
