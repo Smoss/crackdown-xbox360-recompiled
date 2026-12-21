@@ -615,7 +615,7 @@ void SetInputSession(uint32_t next, int seat) {
     planned.reset();
   }
   if (epoch == next) return;
-  defeated_bosses = 0;
+  boss_notices.Reset();
   if (!next && applied) retired_campaign = true;
   fixed_step = false;
   leave_save = LeaveSave::Idle;
@@ -2698,15 +2698,19 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (f.tick == 240) hit(2, 3, 7);
       }
       if (Mp16BossTest() && f.mask == 15 && (f.tick == 180 || f.tick == 300)) {
-        const auto boss = BossInfo(0);
-        const auto hud = boss ? guest::Load32(base, boss + 156) : 0;
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "boss probe frame={} found={} hud={} revealed={} dead={}",
-            f.tick, bool(boss), bool(hud), boss ? guest::Load8(base, boss + 144) : 0,
-            boss ? guest::Load8(base, boss + 148) : 0);
-        if (boss && !guest::Load8(base, boss + 148)) {
-          if (f.tick == 180) invoke(calls.boss_presentation, 0, 2, 0, 0);
-          else if (guest::Plausible(hud) && guest::CheckedMemory::ForGuestThread().Readable(hud, 4))
-            invoke(calls.boss_killed, boss, 0, roster.characters[2]);
+        // Deliberately dispatch the higher ID first to exercise HUD tie breaking.
+        for (unsigned id : {7u, 0u}) {
+          if (id && !Mp16BossPairTest()) continue;
+          const auto boss = BossInfo(id);
+          const auto hud = boss ? guest::Load32(base, boss + 156) : 0;
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "boss probe frame={} found={} hud={} revealed={} dead={} id={}",
+              f.tick, bool(boss), bool(hud), boss ? guest::Load8(base, boss + 144) : 0,
+              boss ? guest::Load8(base, boss + 148) : 0, id);
+          if (boss && !guest::Load8(base, boss + 148)) {
+            if (f.tick == 180) invoke(calls.boss_presentation, 0, 2, 0, id);
+            else if (guest::Plausible(hud) && guest::CheckedMemory::ForGuestThread().Readable(hud, 4))
+              invoke(calls.boss_killed, boss, 0, roster.characters[id ? 3 : 2]);
+          }
         }
       }
       PublishRegions(base, roster);
@@ -3431,6 +3435,30 @@ void crackdown::hooks::Mp16BossPresentation(PPCContext& ctx, uint8_t* base, Gues
   CRACKDOWN_ONLINE_EVENT("[MP16]", "boss camera skipped id={} type={} phase={}", unsigned(id), type, phase);
 }
 
+// Retail can call either camera directly from the death handler. Skip
+// only the presentation so the caller still posts the campaign event.
+void crackdown::hooks::Mp16BossDossier(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  const auto id = ctx.r4.u32;
+  // The dossier is also reachable from an unrelated presentation queue.
+  if (!fixed_step || uint32_t(ctx.lr) != Layout().boss_dossier_return ||
+      !combat.load().HasExternalTracker() || !BossInfo(id))
+    return original(ctx, base);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "boss camera skipped id={} type=2 phase=1 dossier", id);
+  ctx.r3.u64 = 0;
+}
+
+void crackdown::hooks::Mp16BossDeathCamera(PPCContext& ctx, uint8_t* base, GuestFunction original) {
+  using namespace mp16;
+  if (!fixed_step || !ctx.r5.u32 || !combat.load().HasExternalTracker()) return original(ctx, base);
+  const auto boss = ctx.r4.u32;
+  if (!guest::Plausible(boss)) return original(ctx, base);
+  const auto id = guest::CheckedMemory::ForGuestThread().Load32(boss + 32).value_or(21);
+  if (BossInfo(id) != boss) return original(ctx, base);
+  CRACKDOWN_ONLINE_EVENT("[MP16]", "boss camera skipped id={} type=2 phase=1 cinematic", id);
+  ctx.r3.u64 = 0;
+}
+
 void crackdown::hooks::Mp16BossKilled(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   using namespace mp16;
   if (!fixed_step) return original(ctx, base);
@@ -3444,7 +3472,7 @@ void crackdown::hooks::Mp16BossKilled(PPCContext& ctx, uint8_t* base, GuestFunct
   if (guest::Load8(base, boss + 148)) {
     CreditBoss(base, roster, id, false);
     const auto mask = CreditBoss(base, roster, id, true);
-    defeated_bosses.fetch_or(1u << id);
+    if (!catching_up) boss_notices.Defeat(id, AppliedTicks());
     CRACKDOWN_ONLINE_EVENT("[MP16]", "boss defeated id={} credit={} frame={}", id, mask, AppliedTicks());
   }
 }

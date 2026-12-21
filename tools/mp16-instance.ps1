@@ -56,6 +56,7 @@ param(
     [switch]$StaggerSupplyJoin,
     [switch]$ReconnectTest,
     [switch]$BossTest,
+    [switch]$BossPairTest,
     [switch]$SupplyTest,
     [switch]$LeaveTest,
     [switch]$EndRoomTest,
@@ -72,6 +73,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($FreeForAll -and $Base) { throw 'FreeForAll requires TU6.' }
+if ($BossPairTest) {
+    if ($Worker -or $AutoSeats -ne 4 -or !$EndRoomTest) {
+        throw 'BossPairTest requires four loopback seats with EndRoomTest.'
+    }
+    $BossTest = [switch]$true
+}
 if ($RoadCombat) {
     if ($Base -or !$AutoRoom -or $AutoSeats -ne 4) { throw 'RoadCombat requires TU6 and -AutoRoom with four seats.' }
     $RoadTie = [switch]$true
@@ -308,9 +315,17 @@ try {
         Copy-Item -LiteralPath $recording -Destination (Join-Path $folder 'mp16.replay')
     }
     if ($FromRun) {
-        foreach ($file in '4D5307DC\profile\User\63E83FFF',
-                          'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
-                          'B13EBABEBABEBABE\4D5307DC\Headers\00000001\Crackdown.sav.header') {
+        $files = @(
+            '4D5307DC\profile\User\63E83FFF',
+            'B13EBABEBABEBABE\4D5307DC\00000001\Crackdown.sav\Crackdown.sav',
+            'B13EBABEBABEBABE\4D5307DC\Headers\00000001\Crackdown.sav.header'
+        )
+        # ReXGlue stores unlocks separately. A fresh campaign may have none.
+        $unlocks = 'achievements\4D5307DC.toml'
+        if (Test-Path -LiteralPath (Join-Path $prior $unlocks) -PathType Leaf) {
+            $files += $unlocks
+        }
+        foreach ($file in $files) {
             $dest = Join-Path $folder $file
             New-Item -ItemType Directory -Path (Split-Path $dest -Parent) -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $prior $file) -Destination $dest
@@ -402,6 +417,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_SUPPLY_JOIN'] = [string][int]$SupplyJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_OCCUPIED_JOIN'] = [string][int]$OccupiedJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
+    $start.Environment['CRACKDOWN_MP16_BOSS_PAIR'] = [string][int]$BossPairTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_LEAVE_TEST'] = [string][int]$LeaveTest.IsPresent

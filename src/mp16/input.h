@@ -2,6 +2,7 @@
 
 #include "lockstep16/engine.h"
 #include "mp16/playback.h"
+#include "mp16/boss_notices.h"
 #include "mp16/supply.h"
 #include "mp16/orbs.h"
 #include <atomic>
@@ -46,5 +47,5 @@ void SetInputSession(uint32_t epoch, int seat = 0);
 bool ReadLocalPad(Pad& pad);
 bool QueueInputFrame(const Frame& frame);
 uint32_t AppliedTicks();
-inline std::atomic<uint32_t> defeated_bosses{0};
+inline BossNotices boss_notices;
 }  // namespace crackdown::mp16

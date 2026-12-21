@@ -63,6 +63,7 @@ struct GuestLayout {
   uint32_t member_controller;
   uint32_t controller_bank;
   uint32_t supply_unlock_return;
+  uint32_t boss_dossier_return;
   uint32_t campaign_read_return;
   uint32_t campaign_finish_return;
   uint32_t boss_discovery;
@@ -238,6 +239,7 @@ inline constexpr GuestLayout kLayoutBase = {
     .member_controller = 476,
     .controller_bank = 5904,
     .supply_unlock_return = 0x82533490,
+    .boss_dossier_return = 0x826503E8,
     .campaign_read_return = 0x8254E420,
     .campaign_finish_return = 0x8254E65C,
     .boss_discovery = 4468,
@@ -410,6 +412,7 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .member_controller = 484,
     .controller_bank = 8044,
     .supply_unlock_return = 0x8259CEE8,
+    .boss_dossier_return = 0,
     .campaign_read_return = 0x825B90D8,
     .campaign_finish_return = 0x825B94A8,
     .boss_discovery = 4492,

@@ -11,7 +11,7 @@ failed attempts that later runs superseded.
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
-| 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
+| 2B · Campaign | Personal skills, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
@@ -716,7 +716,7 @@ replayed. The host kept the two flags and a count of one. The guests
 retained their personal saves without records 15 or 19. All 17 samples
 matched with `--skills --boss-reload --seconds 17`.
 
-Natural encounter triggers and simultaneous defeats remain untested.
+The simultaneous defeat test appears below. Natural encounter triggers remain untested.
 WASAPI failed to initialize on the test machine, so the Agency Director
 voiceover is unverified.
 
@@ -4063,3 +4063,43 @@ still unverified.
 $logs = 2044..2047 | ForEach-Object { "build/mp16-evidence/2044/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 98 --late-seat 4 --checkpoint-join --docks-join --fast-output --drop 4 @logs
 ```
+
+### 2B · Simultaneous boss defeats in a four-player room
+
+Use `-AutoRoom -StreetLevel -EndRoomTest -BossPairTest -Run NAME` on
+four fresh loopback profiles. Repeat with `-FromRun NAME` in place of
+`-Run NAME`. Add `-Base` to both runs for retail. Check all four logs
+with `--skills --boss-pair --seconds 22` and either `--boss` or
+`--boss-reload`. Wait for all four saves to close and the host to leave.
+
+The probe dispatches discovery at tick 180 and the native death handlers
+at 300, first for boss 7 from seat four and then boss 0 from seat three.
+The HUD waits for the simulation tick to finish, then orders defeats by
+tick and boss ID. Each notice lasts 120 ticks. The game ignores repeated
+camera requests for announcement purposes and skips historical notices
+during catch-up.
+
+TU6 logs 2048–2051 recorded both credits on every peer, one First Blood
+unlock per profile and HUD notices 01 and 08 at ticks 301 and 421.
+The first reload (2052–2055) unlocked First Blood on the host during
+loading. The launcher now copies the isolated profile's title achievement
+file when present. Reload 2056–2059 passed with no repeat unlock or
+notice. The host retained only those two defeats and a count of two,
+while guests retained neither campaign record. All 22 samples matched
+across four peers in both successful runs.
+
+Retail logs 2060–2063 showed the notices but missed both death camera
+checks. Retail 82650360 can bypass the shared presentation dispatcher
+and call 8264FDA8 or 82650650 directly. The retail hooks skip those
+presentations while leaving the caller's event 10 intact. The dossier
+hook checks the return address to avoid changing the separate queue.
+Reload 2064–2067 ended early when seat four closed during its save.
+
+With the retail hooks, logs 2068–2071 suppressed both direct dossier
+calls and their retries. All four clients showed the two notices in
+order. The host saved both defeats. Logs 2072–2075 restored the same
+boss state with no repeated achievement or notice. All four saves
+closed at tick 695 on reload. Both retail runs passed all 22 comparisons.
+The target-backed cinematic branch still needs a natural encounter.
+The test machine could not open its WASAPI device, so these runs do
+not establish Agency Director audio playback.

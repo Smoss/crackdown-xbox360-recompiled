@@ -183,7 +183,7 @@ struct Session {
   uint8_t respawn_choice = 0;
   PoseFeed feed;
   uint16_t ready_before = 0;
-  uint32_t boss_queue = 0, boss_until = 0;
+  uint32_t bosses_shown = 0, boss_until = 0;
   int boss_number = 0;
   std::array<uint8_t, kSeats> presets_before{};
 
@@ -1372,12 +1372,14 @@ void DrawLobby() {
         }
         ImGui::End();
       }
-      state.boss_queue |= defeated_bosses.exchange(0);
       const auto tick = AppliedTicks();
-      if (state.boss_queue && tick >= state.boss_until) {
-        state.boss_number = std::countr_zero(state.boss_queue) + 1;
-        state.boss_queue &= state.boss_queue - 1;
-        state.boss_until = tick + 120;
+      if (tick >= state.boss_until) {
+        if (auto id = boss_notices.Next(tick, state.bosses_shown)) {
+          state.boss_number = int(*id) + 1;
+          state.bosses_shown |= 1u << *id;
+          state.boss_until = tick + 120;
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "boss notice id={} frame={} slot={}", *id, tick, slot);
+        }
       }
       if (tick < state.boss_until) {
         const auto screen = ImGui::GetIO().DisplaySize;
@@ -1393,7 +1395,7 @@ void DrawLobby() {
     }
     if (state.engine && !state.leaving) {
       if (((Mp16LeaveTest() && slot == 4) || (Mp16EndRoomTest() && slot == 1)) &&
-          AppliedTicks() >= 420 && !state.leave_started)
+          AppliedTicks() >= (Mp16BossPairTest() ? 600u : 420u) && !state.leave_started)
         state.SaveAndLeave();
       auto status = leave_save.load();
       if (state.shutdown.CanLeave(slot, status == LeaveSave::Complete)) state.Leave();

@@ -1204,33 +1204,73 @@ def check_leave_save(paths, runs):
     print("Slot 4 serialized its own skills and completed TU6 save I/O before leaving.")
 
 
-def check_boss(paths, runs, reload):
+def check_single_boss(log, path, slot, reload):
+    events = ("boss probe frame=180 found=true hud=true", "boss discovered id=0 credit=15 revealed=1",
+              "boss camera skipped id=0 type=2 phase=0", "boss probe frame=300 found=true hud=true",
+              "boss camera skipped id=0 type=2 phase=1", "boss defeated id=0 credit=15 frame=300",
+              f"leave save closed slot={slot} ")
+    if reload:
+        events = ("boss probe frame=180 found=true hud=true revealed=1 dead=1",
+                  "boss probe frame=300 found=true hud=true revealed=1 dead=1", events[-1])
+        if "boss defeated id=0 " in log or "boss discovered id=0 " in log:
+            raise ValueError(f"{path}: boss encounter repeated on reload")
+    elif log.count("Achievement unlocked: 00000043") != 1:
+        raise ValueError(f"{path}: expected one First Blood achievement")
+    pos = 0
+    for event in events:
+        found = log.find(event, pos)
+        if found == -1 or log.count(event) != 1:
+            raise ValueError(f"{path}: missing, duplicate or misordered {event}")
+        pos = found + len(event)
+
+
+def check_boss_pair(log, path, slot, reload, end):
+    probes = re.findall(r"boss probe frame=(\d+) found=true hud=true revealed=(\d+) dead=(\d+) id=(\d+)", log)
+    expected = [(str(t), str(int(reload or t == 300)), str(int(reload)), str(i))
+                for t in (180, 300) for i in (7, 0)]
+    if probes != expected:
+        raise ValueError(f"{path}: incorrect boss state before discovery or defeat")
+    for kind, suffix in (("discovered", "credit=15 revealed=1"), ("defeated", "credit=15 frame=300")):
+        events = re.findall(rf"boss {kind} id=(\d+) {suffix}\b", log)
+        if events != ([] if reload else ["7", "0"]) or log.count(f"boss {kind} id=") != len(events):
+            raise ValueError(f"{path}: incorrect shared {kind} events")
+    notices = [tuple(map(int, row)) for row in re.findall(r"boss notice id=(\d+) frame=(\d+) slot=(\d+)", log)]
+    if reload:
+        if notices or "Achievement unlocked: 00000043" in log:
+            raise ValueError(f"{path}: repeated boss reward or notice on reload")
+    else:
+        if log.count("Achievement unlocked: 00000043") != 1:
+            raise ValueError(f"{path}: expected First Blood once")
+        for i in (7, 0):
+            for phase in (0, 1):
+                if f"boss camera skipped id={i} type=2 phase={phase}" not in log:
+                    raise ValueError(f"{path}: missing camera suppression for boss {i}")
+        if ([(i, s) for i, _, s in notices] != [(0, slot), (7, slot)] or
+                not 300 < notices[0][1] <= 305 or not 120 <= notices[1][1] - notices[0][1] <= 125 or
+                notices[1][1] + 120 > end):
+            raise ValueError(f"{path}: missing, duplicate, late or misordered boss notices")
+    if log.count(f"leave save closed slot={slot} ") != 1:
+        raise ValueError(f"{path}: expected a completed save")
+
+
+def check_boss(paths, runs, reload, pair=False, end=510):
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
-        events = ("boss probe frame=180 found=true hud=true", "boss discovered id=0 credit=15 revealed=1",
-                  "boss camera skipped id=0 type=2 phase=0", "boss probe frame=300 found=true hud=true",
-                  "boss camera skipped id=0 type=2 phase=1", "boss defeated id=0 credit=15 frame=300",
-                  f"leave save closed slot={slot} ")
-        if reload:
-            events = ("boss probe frame=180 found=true hud=true revealed=1 dead=1",
-                      "boss probe frame=300 found=true hud=true revealed=1 dead=1", events[-1])
-            if "boss defeated id=0 " in log or "boss discovered id=0 " in log:
-                raise ValueError(f"{path}: boss encounter repeated on reload")
-        elif log.count("Achievement unlocked: 00000043") != 1:
-            raise ValueError(f"{path}: expected one First Blood achievement")
-        pos = 0
-        for event in events:
-            found = log.find(event, pos)
-            if found == -1 or log.count(event) != 1:
-                raise ValueError(f"{path}: missing, duplicate or misordered {event}")
-            pos = found + len(event)
+        if pair:
+            check_boss_pair(log, path, slot, reload, end)
+        else:
+            check_single_boss(log, path, slot, reload)
         data = sandbox_save(path, log)[0].read_bytes()
         records = campaign_records(path, data, 15, save_version(log))
         if slot == 1:
             if len(records) != 1 or len(records[0][1]) != (378 if save_version(log) == 4 else 399) or records[0][1][:2] != b"\x01\x01":
                 raise ValueError(f"{path}: host did not save boss discovery and defeat")
-            if [d for _, d in campaign_records(path, data, 19, save_version(log))] != [b"\x01\x00"]:
-                raise ValueError(f"{path}: expected one defeated boss in type 19")
+            if pair:
+                flags = [records[0][1][i*18:i*18+2] for i in range(21)]
+                if flags != [b"\x01\x01" if i in (0, 7) else b"\0\0" for i in range(21)]:
+                    raise ValueError(f"{path}: unexpected campaign changes outside the two bosses")
+            if [d for _, d in campaign_records(path, data, 19, save_version(log))] != [bytes([2 if pair else 1, 0])]:
+                raise ValueError(f"{path}: incorrect defeated boss count or finale flag")
         elif records or campaign_records(path, data, 19, save_version(log)):
             raise ValueError(f"{path}: new guest inherited host boss progression")
     print("All four peers matched the boss state. Only the host saved the world progression.")
@@ -2237,6 +2277,7 @@ def main():
     parser.add_argument("--room-save", action="store_true", help="verify EndRoomTest with SkillTest")
     parser.add_argument("--weapons", action="store_true", help="verify WeaponTest launch and saved unlocks")
     parser.add_argument("--orbs", action="store_true", help="verify a fresh four-seat OrbTest")
+    parser.add_argument("--boss-pair", action="store_true", help="check both simultaneous defeats and HUD notices")
     parser.add_argument("--boss", action="store_true", help="verify a fresh four-seat BossTest and campaign saves")
     parser.add_argument("--boss-reload", action="store_true", help="verify BossTest from the first run's saves")
     parser.add_argument("--orb-reload", action="store_true", help="verify OrbTest replay from the first run's saves")
@@ -2704,10 +2745,12 @@ def main():
         if not (args.street_level or args.streaming):
             parser.error("region checks require --street-level or --streaming")
         check_regions(args.logs, end, args.street_level, args.docks_slot)
+    if args.boss_pair and (not (args.boss or args.boss_reload) or end < 600):
+        parser.error("--boss-pair requires --boss or --boss-reload and at least 20 seconds")
     if args.boss or args.boss_reload:
         if slots != {1, 2, 3, 4} or end < 510 or args.boss == args.boss_reload:
             parser.error("choose one boss test with four seats and at least 17 seconds")
-        check_boss(args.logs, runs, args.boss_reload)
+        check_boss(args.logs, runs, args.boss_reload, args.boss_pair, end)
     if args.orbs or args.orb_reload or args.hidden:
         if slots != {1, 2, 3, 4} or args.orbs == args.orb_reload:
             parser.error("choose one orb test with four seats")

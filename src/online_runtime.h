@@ -71,6 +71,7 @@ bool Mp16StaggerSupplyJoin();
 bool Mp16OccupiedJoinTest();
 bool Mp16ReconnectTest();
 bool Mp16BossTest();
+bool Mp16BossPairTest();
 bool Mp16SupplyTest();
 bool Mp16LeaveTest();
 bool Mp16EndRoomTest();

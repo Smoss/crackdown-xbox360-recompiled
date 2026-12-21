@@ -84,6 +84,7 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_controller_member"] = [](const GuestLayout& l) { return l.controller_member; };
   a["mp16_member_controller"] = [](const GuestLayout& l) { return l.member_controller; };
   a["mp16_controller_bank"] = [](const GuestLayout& l) { return l.controller_bank; };
+  a["mp16_boss_dossier_return"] = [](const GuestLayout& l) { return l.boss_dossier_return; };
   a["mp16_supply_unlock_return"] = [](const GuestLayout& l) { return l.supply_unlock_return; };
   a["mp16_campaign_read_return"] = [](const GuestLayout& l) { return l.campaign_read_return; };
   a["mp16_campaign_finish_return"] = [](const GuestLayout& l) { return l.campaign_finish_return; };
@@ -299,6 +300,10 @@ void TestRecordMatchesTheLayout() {
     covered.insert(row.name);
     const bool hex = row.kind != "layout";
     CHECK(it->second(kLayoutBase) == (hex ? Hex(row.tu0) : uint32_t(std::stoul(row.tu0))));
+    if (row.name == "mp16_boss_dossier_return") {
+      CHECK(row.kind == "return" && row.tu6.empty() && it->second(kLayoutTitleUpdate6) == 0);
+      continue;
+    }
     CHECK(it->second(kLayoutTitleUpdate6) == (hex ? Hex(row.tu6) : uint32_t(std::stoul(row.tu6))));
   }
   CHECK(tu6_data.empty());
@@ -408,14 +413,22 @@ void TestSharedSourcesNameNoGuestAddress() {
 
 void TestEveryCriticalTitleUpdate6TargetIsMapped() {
   std::printf("the critical hooks of the base build all have a Title Update 6 target\n");
-  const std::set<std::string> unmapped = {"jump launch"};
+  // Both direct retail death paths enter the shared dispatcher on TU6.
+  std::set<std::string> retail_boss_paths = {"MP16 boss dossier", "MP16 boss death camera"};
+  bool shared_boss_dispatch = false;
   size_t functions = 0;
   for (const Row& row : LoadMap()) {
     if (row.kind != "fn") {
       continue;
     }
     ++functions;
-    if (unmapped.count(row.name)) {
+    if (row.name == "MP16 boss presentation")
+      shared_boss_dispatch = !row.tu0.empty() && !row.tu6.empty();
+    if (retail_boss_paths.erase(row.name)) {
+      CHECK(!row.tu0.empty() && row.tu6.empty());
+      continue;
+    }
+    if (row.name == "jump launch") {
       CHECK(row.tu6.empty());
       continue;
     }
@@ -427,6 +440,8 @@ void TestEveryCriticalTitleUpdate6TargetIsMapped() {
     // A one-branch import thunk is identified by the import it reaches, not by its length.
     CHECK(std::stoul(row.tu6_size) >= 8 || row.evidence.starts_with("import thunk of "));
   }
+  CHECK(retail_boss_paths.empty() && shared_boss_dispatch);
+  CHECK(Read("src/guest_bindings_tu6.cpp").find("Mp16BossPresentation)") != std::string::npos);
   CHECK(functions >= 45);
 }
 

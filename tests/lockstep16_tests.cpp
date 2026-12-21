@@ -1,6 +1,7 @@
 #include "lockstep16/engine.h"
 #include "mp16/lobby.h"
 #include "mp16/campaign.h"
+#include "mp16/boss_notices.h"
 #include "mp16/combat.h"
 #include "mp16/race.h"
 #include "mp16/menu_pad.h"
@@ -2000,6 +2001,25 @@ void TestJoin() {
   }
 }
 
+void TestBossNotices() {
+  BossNotices notices;
+  notices.Defeat(21, 1);
+  CHECK(!notices.Next(100, 0));
+  notices.Defeat(7, 300);
+  CHECK(!notices.Next(300, 0));
+  notices.Defeat(0, 300);
+  notices.Defeat(20, 299);
+  notices.Defeat(20, 302);
+  CHECK(notices.Next(301, 0) == 20);
+  CHECK(notices.Next(301, 1u << 20) == 0);
+  CHECK(notices.Next(301, (1u << 20) | 1u) == 7);
+  CHECK(!notices.Next(700, (1u << 20) | 129u));
+  notices.Reset();
+  CHECK(!notices.Next(701, 0));
+  notices.Defeat(0, 0);
+  CHECK(notices.Next(1, 0) == 0);
+}
+
 void TestCampaignWorld() {
   auto world = TestWorldRecords();
   const auto empty = CampaignWorld{}.ForGuest({});
@@ -2619,6 +2639,7 @@ int main() {
   TestOrbs();
   TestSkillsManifest();
   TestGuestSave();
+  TestBossNotices();
   TestCampaignWorld();
   TestReplay();
   TestSequentialJoins();

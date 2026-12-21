@@ -395,6 +395,9 @@ layout,mp16_member_data,408,416,,,,,remote buffer pointer followed by size
 data,mp16_orbs,82DE3F34,82E7B3D4,,,,,Pickup manager ordered table used by type 12
 return,mp16_save_closed_return,82673ACC,826EFCEC,38210080,38210080,,,Success callback following file close rather than no-write continuation
 return,mp16_orb_return,82313D50,82346DBC,817A0010,817D0010,,,Bank in r28 on retail and r26 on TU6 after native clear
+return,mp16_boss_dossier_return,826503E8,,3D6082DE,,,,Retail death dispatcher resumes with campaign event 10
+fn,MP16 boss dossier,8264FDA8,,7D8802A6,,224,,Retail death dispatcher without a cinematic target
+fn,MP16 boss death camera,82650650,,7D8802A6,,456,,Retail death dispatcher with cinematic target in r5
 fn,MP16 boss presentation,826500C0,826C8618,7D8802A6,7D8802A6,608,656,event type 2 boss introduction and death or type 4 dossier; ratio 0.94
 fn,MP16 boss killed,823CBA98,824129E8,7D8802A6,7D8802A6,804,804,cBossInfo OnKilled updates controller stats and gang state; ratio 0.98
 fn,MP16 reveal boss,823CB840,824126A8,7D8802A6,7D8802A6,188,188,discovery flag and campaign save before intro camera; ratio 1.00
