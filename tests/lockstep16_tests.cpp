@@ -1778,6 +1778,63 @@ void TestJoin() {
         CHECK(h.valid);
       };
       {
+        jip::History launch(start, true);
+        auto idle = parked;
+        idle.tick = idle.parked->tick = jip::traffic_setup_ticks;
+        for (auto& agent : idle.agents)
+          if (agent) agent->applied = idle.tick;
+        auto still = boundary;
+        still.counted = 0;
+        still.checksum = 0;
+        while (launch.End() < idle.tick) {
+          if (launch.End() == jip::setup_ticks) {
+            auto reject_gap = [&](auto edit) {
+              auto active = launch;
+              Frame input{active.End(), 7, false, 4, active.cursor.hash};
+              edit(input);
+              active.Input(input);
+              still.frame = input.tick;
+              still.counted = 5;
+              still.checksum = 57;
+              active.World(still.Encode(733));
+              CHECK(active.valid && !active.idle_gap);
+            };
+            reject_gap([](Frame& f) { f.pads[1][0] = 1; });
+            reject_gap([](Frame& f) { f.pvp = true; });
+            reject_gap([](Frame& f) { --f.bubbles; });
+          }
+          still.counted = launch.End() && launch.End() % 30 == 0 ? 5 : 0;
+          still.checksum = still.counted ? 57 : 0;
+          append(launch, still);
+        }
+        idle.hash = launch.cursor.hash;
+        append(launch, boundary);
+        CHECK(launch.idle_gap && launch.Retain(idle));
+        jip::CheckpointSender initial;
+        CHECK(initial.Prepare(launch) && !initial.traffic_data.empty());
+        initial.Pin(launch);
+        CHECK(!initial.use_traffic);
+        auto moving = next;
+        moving.cars[0].velocity[1] = 12.f;
+        append(launch, moving);
+        CHECK(!launch.CanReplayVehicles(idle.tick) && initial.CanOffer(launch));
+        CHECK(!initial.use_traffic); // Existing pages stay pinned until a new request.
+        initial.Pin(launch);
+        CHECK(initial.use_traffic);
+        jip::CheckpointReceiver late;
+        for (uint32_t offset = 0; offset < initial.data.size(); offset += jip::checkpoint_window * jip::page_bytes)
+          initial.Respond(733, offset, [&](const Bytes& b) { CHECK(late.Receive(733, b)); });
+        jip::Receiver peer;
+        CHECK(late.Open(733, peer));
+        CHECK(late.capture && jip::SetupDuration(*late.capture) == idle.tick);
+        CHECK(launch.prefix.MatchesIdleGap(idle));
+        idle.resume.settings.pvp = true;
+        CHECK(!launch.prefix.MatchesIdleGap(idle));
+        idle.resume.settings.pvp = false;
+        ++idle.hash;
+        CHECK(!launch.prefix.MatchesIdleGap(idle));
+      }
+      {
         auto skipped = garage;
         auto later = parked;
         later.tick += 30;

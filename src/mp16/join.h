@@ -192,6 +192,7 @@ struct Checkpoint {
   std::optional<Equipment> equipment{};
   ExpiredDamage damage{};
   std::optional<uint32_t> action_random{};
+  bool simulate_idle = false;  // Tail metadata only, never part of the campaign save.
   bool Valid() const {
     if (action_random && (!combat || resume.format.version != 6)) return false;
     const AnimationPose* inactive = nullptr;
@@ -300,6 +301,8 @@ struct Checkpoint {
 // input prefix. Older offline tails used neutral controls throughout.
 inline constexpr unsigned setup_ticks = 150;
 inline constexpr unsigned settled_ticks = setup_ticks + 180;
+// Bound local reconstruction to the first regular garage checkpoint.
+inline constexpr unsigned traffic_setup_ticks = 900;
 
 // TU6 on-foot idle clip. Give the native controller six seconds of
 // neutral input to leave the launch movement before resuming idle.
@@ -308,6 +311,7 @@ inline unsigned SetupDuration(const Checkpoint& cp) {
       cp.animations.size() != size_t(std::popcount(cp.resume.settings.mask))) return setup_ticks;
   for (const auto& [seat, animation] : cp.animations)
     if (!(Bit(seat) & cp.resume.settings.mask) || animation.layers[0].clip != 2001) return setup_ticks;
+  if (cp.simulate_idle) return traffic_setup_ticks;
   return settled_ticks;
 }
 struct SetupInputs {
@@ -319,6 +323,17 @@ struct SetupInputs {
     frames.push_back(f);
     hash = f.NextHash();
     return true;
+  }
+  // Rebuild the idle gap locally. Even a valid parked snapshot cannot
+  // substitute for the native ticks that precede later traffic creation.
+  bool MatchesIdleGap(const Checkpoint& cp) const {
+    if (cp.tick != traffic_setup_ticks || frames.size() != setup_ticks ||
+        !cp.parked || !cp.parked->stream_cursor || cp.parked->cars.empty()) return false;
+    const auto& s = cp.resume.settings;
+    if (frames.back().pvp != s.pvp || frames.back().bubbles != s.bubbles) return false;
+    Frame neutral{setup_ticks, s.mask, s.pvp, s.bubbles, hash};
+    for (; neutral.tick < cp.tick; ++neutral.tick) neutral.checksum = neutral.NextHash();
+    return neutral.checksum == cp.hash;
   }
   bool Complete(const Checkpoint& cp) const {
     return frames.size() == setup_ticks && cp.tick >= setup_ticks &&
@@ -342,7 +357,8 @@ inline bool WriteTailStart(std::ostream& out, const Checkpoint& capture, const S
   const auto damage = capture.damage.Encode(capture.resume.settings.mask, capture.tick, capture.hash);
   Bytes length(13);
   const uint8_t extras = (parked.empty() ? 0 : 1) | (capture.animations.empty() ? 0 : 2) |
-                         (capture.equipment ? 4 : 0) | (damage.empty() ? 0 : 8);
+                         (capture.equipment ? 4 : 0) | (damage.empty() ? 0 : 8) | (capture.simulate_idle ? 16 : 0);
+  if (capture.simulate_idle && !prefix.MatchesIdleGap(capture)) return false;
   if (extras) length.push_back(extras);
   StoreBE32(length.data(), 0, limit);
   // A new campaign and a loaded save can have identical campaign
@@ -366,7 +382,8 @@ inline const char* ReadTailData(std::istream& file, const Bytes& length, Checkpo
   if (length.size() != 5 && length.size() != 13 && length.size() != 14) return "invalid-header";
   if (length.size() == 14) {
     const auto extras = length[13];
-    if (!extras || extras > 15 || cp.resume.format.version != 6 || !cp.combat) return "invalid-extras";
+    if (!extras || extras > 31 || cp.resume.format.version != 6 || !cp.combat) return "invalid-extras";
+    cp.simulate_idle = (extras & 16) != 0;
     if (extras & 1) {
       cp.parked = ParkedFrame::Decode(ReadRecord(file));
       if (!cp.parked || cp.parked->tick != cp.tick) return "invalid-parked";
@@ -396,7 +413,8 @@ inline const char* ReadTailData(std::istream& file, const Bytes& length, Checkpo
       const auto f = Frame::Decode(cp.resume.settings.epoch, ReadRecord(file));
       if (!f || !prefix.Append(*f, cp.resume.settings.mask)) return "invalid-prefix";
     }
-    if (!prefix.Complete(cp) || prefix.hash != LoadBE64(length.data(), 5))
+    if (!prefix.Complete(cp) || prefix.hash != LoadBE64(length.data(), 5) ||
+        (cp.simulate_idle && !prefix.MatchesIdleGap(cp)))
       return "invalid-prefix";
   }
   return cp.Valid() ? nullptr : "invalid-checkpoint";
@@ -441,6 +459,7 @@ struct History {
   uint32_t first_tick = 0;
   bool rolling = false;
   uint32_t last_vehicle_motion = 0;
+  bool idle_gap = true;
   // A PAR4 boundary can survive a suspension wake. Compare every packet
   // to the original pose so slow drift cannot accumulate unnoticed.
   std::optional<WorldFrame> garage;
@@ -530,6 +549,14 @@ struct History {
     // world history. Never renumber ticks or rebase the input hash.
     if (rolling) {
       if (w->frame < setup_ticks) prefix.Append(pending.front(), cursor.mask);
+      if (idle_gap && w->frame < traffic_setup_ticks) {
+        const auto& f = pending.front();
+        if (!w->blasts.empty() || occupied != std::array<uint32_t, kSeats>{} ||
+            (w->frame >= setup_ticks && (prefix.frames.size() != setup_ticks ||
+                f != Frame{w->frame, prefix.frames.back().mask, prefix.frames.back().pvp,
+                           prefix.frames.back().bubbles, f.checksum})))
+          idle_gap = false;
+      }
       // A parked checkpoint does not reproduce the traffic generator's
       // history. Stop allowing the wake exception at the first deviation.
       if (garage && !TrackGarage(*w, occupied)) garage.reset();

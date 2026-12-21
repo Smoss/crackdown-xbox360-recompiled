@@ -405,8 +405,13 @@ struct Session {
               const auto offset = LoadBE32(d.data.data(),5);
               if (!checkpoint_recipient && !offset && offer) {
                 checkpoint_recipient = from;
+                checkpoint_sender.Pin(*history);
+                if (checkpoint_sender.use_traffic)
+                  CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint idle gap tick={} motion={}",
+                                         checkpoint_sender.tick, history->last_vehicle_motion);
                 CRACKDOWN_ONLINE_EVENT("[MP16]", "join checkpoint offer seat={} tick={} bytes={} motion={}",
-                                       from, checkpoint_sender.tick, checkpoint_sender.data.size(),
+                                       from, checkpoint_sender.tick, checkpoint_sender.use_traffic ?
+                                           checkpoint_sender.traffic_data.size() : checkpoint_sender.data.size(),
                                        history->last_vehicle_motion);
               }
               if (checkpoint_recipient == from)

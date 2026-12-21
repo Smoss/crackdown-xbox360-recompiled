@@ -415,14 +415,20 @@ def check_docks_join(logs, host, admission, end, restored=None):
     fallback = source.find("join checkpoint fallback tick=")
     if not 0 <= ready < split:
         raise ValueError("missing parked checkpoint before the docks split")
-    if restored:
+    early = restored == 900
+    if early:
+        motion = re.findall(r"checkpoint idle gap tick=900 motion=(\d+)", source)
+        if (len(motion) != 1 or int(motion[0]) <= 1050 or fallback >= 0 or
+                source.find("join checkpoint offer seat=4 tick=900 ") <= split):
+            raise ValueError("expected the pre-traffic checkpoint after vehicle motion")
+    elif restored:
         if source.find(f"checkpoint ready tick={restored} ") <= split:
             raise ValueError("missing fresh checkpoint after the docks split")
     elif fallback <= split or "join checkpoint offer" in source or "join checkpoint seat=" in logs[4]:
         raise ValueError("expected launch replay after traffic invalidated the parked checkpoint")
     reference = None
     for seat, log in logs.items():
-        if restored and seat == 4:
+        if restored and not early and seat == 4:
             if "stream move slot=2 frame=1050 " in log:
                 raise ValueError("checkpoint receiver repeated the earlier docks split")
             continue
@@ -439,7 +445,7 @@ def check_docks_join(logs, host, admission, end, restored=None):
         respawns = re.findall(r"ring respawn slot=2 frame=(\d+) state=1\b", log)
         active = re.findall(r"respawn active seat=2 tick=(\d+) age=\d+ state=0\b", log)
         if (len(cars) < 2 or len(respawns) != 1 or len(active) != 1 or
-                not 1200 < int(respawns[0]) < int(active[0]) < (restored or admission)):
+                not 1200 < int(respawns[0]) < int(active[0]) < (admission if early else restored or admission)):
             raise ValueError(f"slot {seat}: incomplete traffic or regeneration before admission")
         if reference is None:
             reference = cars, respawns, active
@@ -2363,8 +2369,9 @@ def main():
         resumed, tick, size, digest = transfers[0]
         first = int(tick)
         log = logs[resumed]
+        setup = 900 if first == 900 and "checkpoint restored tick=900 setup=900 " in log else 330
         if (not 330 < first < end or first % 30 or not 0 < int(size) <= 256*1024 or
-                log.count(f"checkpoint restored tick={first} setup=330 mask={launch_mask} hash={digest}") != 1 or
+                log.count(f"checkpoint restored tick={first} setup={setup} mask={launch_mask} hash={digest}") != 1 or
                 log.count(f"checkpoint campaign tick={first} matched=true") != 1):
             raise ValueError("missing or inconsistent live checkpoint restore")
     runs = [read(p, end, len(args.logs), returning, first if p == resumed else 30) for p in args.logs]
@@ -2373,6 +2380,8 @@ def main():
         if by_slot.get(recipient) != resumed or 1 not in by_slot:
             raise ValueError("unexpected checkpoint receiver")
         log = logs[by_slot[1]]
+        if (setup == 900) != ("checkpoint idle gap tick=900 " in log):
+            raise ValueError("host and guest disagree on idle simulation")
         if (log.count(f"join checkpoint offer seat={recipient} tick={first} bytes={size}") != 1 or
                 not re.search(rf"checkpoint capture tick={first} mask={launch_mask} bytes=682 supplies=\d+ valid=true hash={digest}", log) or
                 f"checkpoint tick={first} retained=true" not in log):

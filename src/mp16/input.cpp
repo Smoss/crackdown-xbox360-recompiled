@@ -1892,7 +1892,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
   for (const auto& f : batch) {
     bool restoring = false;
     const bool preload = f.tick == 30;
-    if (fixed_step && (preload || applied == jip::setup_ticks || applied == jip::settled_ticks) &&
+    if (fixed_step && (preload || applied == jip::setup_ticks || applied == jip::settled_ticks ||
+                       applied == jip::traffic_setup_ticks) &&
         (Mp16ReplayTest() || catching_up)) {
       std::optional<jip::Checkpoint> cp;
       std::vector<Car> cars;
@@ -2194,7 +2195,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // settling only. A loopback fixture move here would teleport a client
     // to a past encounter before we restore the checkpoint.
     bool settling = false;
-    if ((Mp16ReplayTest() || catching_up) && move_agent && f.tick >= jip::setup_ticks && f.tick < jip::settled_ticks) {
+    if ((Mp16ReplayTest() || catching_up) && move_agent && f.tick >= jip::setup_ticks && f.tick < jip::traffic_setup_ticks) {
       std::lock_guard lock(mutex);
       settling = staged_restore.has_value();
     }

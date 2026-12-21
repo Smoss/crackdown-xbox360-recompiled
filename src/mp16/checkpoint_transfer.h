@@ -61,7 +61,13 @@ struct CheckpointChoice {
 // must not replace pages that a slow receiver is still requesting.
 struct CheckpointSender {
   uint32_t tick = 0;
-  std::string data;
+  // Keep both exports immutable. A guest already receiving the short
+  // setup must never switch formats halfway through its page requests.
+  std::string data, traffic_data;
+  bool use_traffic = false;
+  void Pin(const History& history) {
+    use_traffic = !history.CanReplayVehicles(tick) && !traffic_data.empty();
+  }
 
   // Once a full room loses a player, a reconnect must cross that
   // departure. The host can no longer advance the checkpoint past it.
@@ -72,7 +78,7 @@ struct CheckpointSender {
   }
 
   bool CanOffer(const History& history) const {
-    return tick && history.valid && history.CanReplayVehicles(tick) && history.Find(tick);
+    return tick && history.valid && (history.CanReplayVehicles(tick) || !traffic_data.empty()) && history.Find(tick);
   }
 
   bool Prepare(History& history) {
@@ -104,31 +110,45 @@ struct CheckpointSender {
     if (!sample || !sample->blasts.empty() ||
         (!sample->cars.empty() && (!cp.parked || cp.parked->cars.size() != sample->cars.size() ||
                                   !cp.parked->Matches(*sample)))) return false;
-    std::ostringstream out;
-    if (!WriteTailStart(out, cp, prefix, cp.tick + max_ticks, start->campaign.records.empty()) ||
-        !WriteRecord(out, pair.input) || !WriteRecord(out, pair.world) ||
-        out.tellp() > max_checkpoint_bytes) return false;
+    const auto encode = [&](const Checkpoint& capture) -> std::string {
+      std::ostringstream out;
+      if (!WriteTailStart(out, capture, prefix, cp.tick + max_ticks, start->campaign.records.empty()) ||
+          !WriteRecord(out, pair.input) || !WriteRecord(out, pair.world) ||
+          out.tellp() > max_checkpoint_bytes) return {};
+      return std::move(out).str();
+    };
+    auto next = encode(cp);
+    if (next.empty()) return false;
     // An ineligible capture must not displace the vehicle history for
     // the last usable export. A delayed capture may have missed motion.
     if (current_garage) {
       history.garage = *sample;
       history.driven_id = history.driver_seat = 0;
     }
-    data = std::move(out).str();
+    data = std::move(next);
+    traffic_data.clear();
+    use_traffic = false;
+    if (current_garage && history.idle_gap && !history.last_vehicle_motion &&
+        prefix.MatchesIdleGap(cp)) {
+      auto extended = cp;
+      extended.simulate_idle = true;
+      traffic_data = encode(extended);
+    }
     tick = cp.tick;
     return true;
   }
 
   template<class Send>
   void Respond(uint32_t epoch, uint32_t offset, const Send& send) const {
-    if (offset % page_bytes || offset >= data.size()) return;
-    for (unsigned n = 0; n < checkpoint_window && offset < data.size(); ++n, offset += page_bytes) {
+    const auto& payload = use_traffic ? traffic_data : data;
+    if (offset % page_bytes || offset >= payload.size()) return;
+    for (unsigned n = 0; n < checkpoint_window && offset < payload.size(); ++n, offset += page_bytes) {
       auto page_data = Header(checkpoint_page, epoch, offset);
       page_data.resize(17);
       StoreBE32(page_data.data(), 9, tick);
-      StoreBE32(page_data.data(), 13, uint32_t(data.size()));
-      const size_t count = std::min<size_t>(page_bytes, data.size() - offset);
-      page_data.insert(page_data.end(), data.begin()+offset, data.begin()+offset+count);
+      StoreBE32(page_data.data(), 13, uint32_t(payload.size()));
+      const size_t count = std::min<size_t>(page_bytes, payload.size() - offset);
+      page_data.insert(page_data.end(), payload.begin()+offset, payload.begin()+offset+count);
       send(page_data);
     }
   }
@@ -197,7 +217,7 @@ struct CheckpointReceiver {
     if (!cp || cp->tick != tick || !cp->action_random || !cp->resume.settings.late_join ||
         cp->resume.settings.epoch != epoch || length.size() != 14 || length[4] > 1 ||
         LoadBE32(length.data(), 0) != tick + max_ticks || ReadTailData(in, length, *cp, prefix) ||
-        !cp->equipment || SetupDuration(*cp) != settled_ticks) return false;
+        !cp->equipment || SetupDuration(*cp) != (cp->simulate_idle ? traffic_setup_ticks : settled_ticks)) return false;
     const auto boundary = PreviewBoundary(in, *cp);
     if (!boundary || !boundary->blasts.empty() ||
         (cp->parked && !cp->parked->Matches(*boundary)) ||
