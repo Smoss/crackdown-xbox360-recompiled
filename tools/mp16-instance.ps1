@@ -90,7 +90,14 @@ if ($KeysXp) {
 }
 if ($BystanderTest) { $AlertTest = [switch]$true }
 if ($AlertTest) { $RetaliationTest = [switch]$true }
-if ($RetaliationTest) { $KeysDamage = [switch]$true }
+if ($Base -and $RetaliationTest) {
+    if (!$BystanderTest -or $Worker -or $DocksSlot -notin 2,3 -or $ProvokeTest -or $SwapTest -or
+        $GangTest -or $DriverTest -or $TunnelTest -or $Run -or $FromRun -or $SkillTest -or $WeaponTest) {
+        throw 'The retail alert route requires BystanderTest and fresh loopback profiles with seat 3 at the docks.'
+    }
+    $EncounterTest = [switch]$true
+    $DocksSlot = 3
+} elseif ($RetaliationTest) { $KeysDamage = [switch]$true }
 if ($KeysDamage) {
     if ($AutoSeats -ne 4 -or $DocksSlot -notin 2,3) { throw 'KeysDamage requires four seats with slot 3 at the docks.' }
     $DocksSlot = 3

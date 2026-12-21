@@ -2088,7 +2088,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const unsigned regroup = profiling ? 1050 : Mp16TagTest() ? 1260 : 1200;
     const bool returning = f.tick == regroup;
     const bool keys_damage = Mp16KeysDamage();
-    const bool roadside = f.tick == 900 && Mp16AlertTest();
+    // Campaign agents have no Keys protection. Leave the landing
+    // before the guards' first lethal burst.
+    const unsigned roadside_tick = keys_damage ? 900 : 690;
+    const bool roadside = f.tick == roadside_tick && Mp16AlertTest();
     const bool approach = roadside || (f.tick == 480 && (Mp16EncounterTest() || keys_damage));
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
@@ -2214,7 +2217,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
         const bool bystander = roadside && s == 4 && Mp16BystanderTest();
-        if (keys_damage && !bystander && (s != docks || (!approach && f.tick != interval))) continue;
+        if ((keys_damage || Mp16AlertTest()) && !bystander &&
+            (s != docks || (!approach && f.tick != interval))) continue;
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
@@ -2248,7 +2252,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           // Leave the landing for the curb beside the gang traffic lane.
           target->x = bystander ? 2727.f : 2732.f;
           target->y = 16.f;
-          target->z = -215.f;
+          // In campaign the first car can push the owner west along the road.
+          target->z = !bystander && !keys_damage ? -221.f : -215.f;
         } else if (target && approach && !withdraw) {
           // Put the player on the lower landing, beside the guards.
           // Only the player moves. The game chooses all NPC actions.
@@ -2573,6 +2578,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       combat.store(roster);
+      if (Mp16BystanderTest() && f.tick >= roadside_tick && f.tick % 30 == 0) {
+        for (int i : {2, 3}) {
+          if (!roster.controllers[i]) continue;
+          if (auto p = SamplePose(base, roster.controllers[i])) {
+            static LogBudget samples(256, 5);
+            WriteOnlineLog(samples, "[MP16]", std::format(
+                "roadside frame={} seat={} hp={} xyz={},{},{}", f.tick, i + 1,
+                p->health, p->x, p->y, p->z), OnlineLogKind::kDetail);
+          }
+        }
+      }
       if (Mp16KeysTest() && f.tick % 30 == 0) {
         const auto mem = guest::CheckedMemory::ForGuestThread();
         unsigned god = 0, menu_god = 0, menu_fast = 0, opened = 0, valid = 0;
@@ -2582,14 +2598,6 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
               !mem.Readable(body, 7073)) continue;
           valid |= Bit(i + 1);
           const auto flags = guest::Load8(base, body + 7072);
-          if (Mp16BystanderTest() && f.tick >= 900 && (i == 2 || i == 3)) {
-            if (auto p = SamplePose(base, c)) {
-              static LogBudget samples(256, 5);
-              WriteOnlineLog(samples, "[MP16]", std::format(
-                  "roadside frame={} seat={} hp={} xyz={},{},{}", f.tick, i + 1,
-                  p->health, p->x, p->y, p->z), OnlineLogKind::kDetail);
-            }
-          }
           if (keys_damage && i == 2)
             CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys health tick={} local={} seat=3 hp={} god={}",
                 f.tick, current_slot, guest::LoadFloat(base, body + 400), bool(flags & 32));

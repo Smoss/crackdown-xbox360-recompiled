@@ -10,11 +10,11 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, retail targeting and repeatability of the TU6 roadside hit distribution with a bystander |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
-| 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
+| 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
 Use matching builds on all machines. The scripted tests use disposable
@@ -3919,3 +3919,35 @@ and seat 3, 0.61 m from their line in the horizontal plane. The
 result is consistent with crossfire on that route. The earlier
 failure remains unresolved. The test retains both the hit majority
 and multiple attacker requirements.
+
+## Retail squad focus and campaign respawn
+
+Use `-Base -AutoRoom -StreetLevel -BystanderTest` for four fresh
+profiles on the same loopback service. Check all four logs with
+`--seconds 70 --alert --bystander --retail-alert`. Retail uses the
+campaign with normal health. The three hooks for district vehicles,
+occupant creation and squad candidates have matching instruction
+sequences in both games. The NPC role, ordinary traffic flag and
+squad pointer are 16 bytes later in the retail controller.
+
+Logs 1994 to 1997 matched for 70 seconds but never crossed 29/30.
+With earlier aim and a longer burst, logs 1998 to 2001 earned the
+last point at frame 655. The first 29 points were scripted. The
+alert started at 656, cleared at 1083 and seat 3 respawned at 1171.
+The squad ranked seat 3 first at all 52 linked bullet impacts.
+The agents ended up less than a metre apart after seat 3 was
+knocked west. Seat 4 took 38 hits, failing the distribution check.
+In logs 2002 to 2005 moving seat 4 toward the
+water left the pair on different levels. Only one bullet landed
+before seat 3 died. The next run moved seat 3 six metres inland
+instead and retained the multiple attacker and hit majority checks.
+
+Retail logs 2006 to 2009 passed 70 seconds in a single room.
+Seat 3 earned point 30 at frame 655 and gang 5 activated at 656.
+Five vehicles brought ten occupants. All 13 linked roadside bullet
+impacts through the alert clear at frame 858 hit seat 3 with seat 3
+ranked first. All four processes agreed on 60 linked impacts overall,
+including 47 after the alert cleared. Two of those later impacts
+hit seat 4. Seat 3 returned at frame 946 with full health at the
+next sample. Seat 4 survived. This verifies the staged encounter
+on this route. The test does not establish natural buildup from zero.

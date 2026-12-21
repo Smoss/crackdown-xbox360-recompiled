@@ -671,10 +671,13 @@ struct Session {
             menu_pad.Move(MenuPad::Accelerate, 2400);
         }
         if (Mp16KeysSmoke() && slot == 2 && f->tick == 180) menu_pad.Move(MenuPad::Forward, 1200);
+        const bool retail_alert = Mp16AlertTest() && Mp16EncounterTest();
+        if (retail_alert && slot == 3 && f->tick == 540)
+          menu_pad.Move(MenuPad::Brake, 2300);
         // In the staged alert test, leave the arriving crew unprovoked.
         if (Mp16RetaliationTest() && slot == 3 && f->tick >= 600 && f->tick < 2100 &&
             f->tick % 60 == 0 && (!Mp16AlertTest() || f->tick == 600)) {
-          menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, 1300);
+          menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, retail_alert ? 2750 : 1300);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "retaliation fire slot={} frame={}", slot, f->tick);
         }
         if (Mp16ProvokeTest() && slot == Mp16DocksSlot() && f->tick == 720) {

@@ -34,6 +34,9 @@ struct GuestLayout {
   uint32_t gang_dispatch;
   uint32_t gang_id;
   uint32_t gang_pause;
+  uint32_t npc_role;
+  uint32_t npc_ordinary;
+  uint32_t npc_squad;
   uint32_t gang_reset_register;
   uint32_t district_manager;
   uint32_t city_characters;
@@ -205,6 +208,9 @@ inline constexpr GuestLayout kLayoutBase = {
     .gang_dispatch = 12193,
     .gang_id = 100,
     .gang_pause = 0,
+    .npc_role = 2740,
+    .npc_ordinary = 2744,
+    .npc_squad = 2792,
     .gang_reset_register = 29,
     .district_manager = 0x82DE44F4,
     .city_characters = 0x82DE2368,
@@ -374,6 +380,9 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .gang_dispatch = 12209,
     .gang_id = 104,
     .gang_pause = 80,
+    .npc_role = 2724,
+    .npc_ordinary = 2728,
+    .npc_squad = 2776,
     .gang_reset_register = 30,
     .district_manager = 0x82E7B9F0,
     .city_characters = 0x82E797A8,

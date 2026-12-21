@@ -263,17 +263,18 @@ void Mp16SquadCandidate(PPCContext& ctx, uint8_t* base, GuestFunction original) 
   if (!UsesGangTable(roster) || !roster.Slot(candidate)) return;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   const auto read = [&](uint32_t p) { return mem.Load32(p).value_or(0); };
-  // TU6 traverses the member list at +80. District spawns use
-  // roles 4/6 and the occupant constructor sets +2728 for ordinary traffic.
+  // Both games traverse the member list at +80. District spawns use
+  // roles 4/6 and the occupant constructor flags ordinary traffic.
   const auto end = read(squad + 64);
   if (end <= squad + 80 || end > squad + 112 || end % 4) return;
   for (auto p = squad + 80; p < end; p += 4) {
     const auto member = read(p);
     if (!guest::Plausible(member)) continue;
     const auto npc = read(member + 40) - 32;
-    if (!guest::Plausible(npc) || read(npc + 2776) != squad) continue;
-    const auto role = read(npc + 2724);
-    if ((role != 4 && role != 6) || !mem.Readable(npc + 2728, 1) || guest::Load8(base, npc + 2728)) continue;
+    if (!guest::Plausible(npc) || read(npc + Layout().npc_squad) != squad) continue;
+    const auto role = read(npc + Layout().npc_role);
+    const auto ordinary = npc + Layout().npc_ordinary;
+    if ((role != 4 && role != 6) || !mem.Readable(ordinary, 1) || guest::Load8(base, ordinary)) continue;
     const auto gang = read(npc + 276);
     std::lock_guard lock(gang_mutex);
     if (!gang_table.DeferCandidate(roster, Positions(mem, base, roster), candidate, gang)) return;

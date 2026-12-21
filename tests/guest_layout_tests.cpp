@@ -123,6 +123,9 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_active"] = [](const GuestLayout& l) { return l.gang_active; };
   a["mp16_gang_dispatch"] = [](const GuestLayout& l) { return l.gang_dispatch; };
   a["mp16_gang_id"] = [](const GuestLayout& l) { return l.gang_id; };
+  a["mp16_npc_role"] = [](const GuestLayout& l) { return l.npc_role; };
+  a["mp16_npc_ordinary"] = [](const GuestLayout& l) { return l.npc_ordinary; };
+  a["mp16_npc_squad"] = [](const GuestLayout& l) { return l.npc_squad; };
   a["mp16_gang_pause"] = [](const GuestLayout& l) { return l.gang_pause; };
   a["mp16_gang_reset_register"] = [](const GuestLayout& l) { return l.gang_reset_register; };
   a["mp16_district_manager"] = [](const GuestLayout& l) { return l.district_manager; };

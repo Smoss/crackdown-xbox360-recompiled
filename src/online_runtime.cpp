@@ -302,7 +302,7 @@ bool Mp16KeysDamage() {
 
 bool Mp16RetaliationTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_RETALIATION") == "1";
-  return enabled && Mp16KeysDamage();
+  return enabled && (Mp16KeysDamage() || (Mp16EncounterTest() && Mp16DocksSlot() == 3));
 }
 
 bool Mp16AlertTest() {

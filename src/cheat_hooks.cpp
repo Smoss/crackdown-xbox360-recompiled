@@ -531,8 +531,8 @@ void crackdown::hooks::DamageEntry(PPCContext& ctx, uint8_t* base, GuestFunction
       if (npc && Mp16AlertTest()) {
         const auto body = Load32(base, source + 292) - 32;
         const auto mem = guest::CheckedMemory::ForGuestThread();
-        // TU6 ranks shared threats in the squad list starting at +128.
-        const auto squad = mem.Load32(source + 2776).value_or(0);
+        // Both games rank shared threats in the squad list starting at +128.
+        const auto squad = mem.Load32(source + Layout().npc_squad).value_or(0);
         const auto first = squad && mem.Load32(squad + 112).value_or(0) > squad + 128
             ? mem.Load32(squad + 128).value_or(0) : 0;
         const int focus = first ? roster.Slot(mem.Load32(first + 40).value_or(0) - 32) : 0;

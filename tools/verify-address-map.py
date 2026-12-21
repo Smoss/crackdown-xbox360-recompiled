@@ -187,6 +187,9 @@ def check_ai(image, column, records):
     event = word("mp16_enforcer_event_return", -24 if column == "tu0" else -18)
     expected = {
         "mp16_gang_pause": pause,
+        "mp16_npc_role": word("MP16 traffic occupant", 19) & 65535,
+        "mp16_npc_ordinary": word("MP16 traffic occupant", 22) & 65535,
+        "mp16_npc_squad": word("MP16 squad event", 7) & 65535,
         "mp16_gang_manager": decay_address(10, 20),
         "mp16_gang_clock": decay_address(18, 62),
         "mp16_gang_rating": word("MP16 gang decay", 16) & 65535,
@@ -396,7 +399,7 @@ def main():
         failures += check_spawn(image, column, records)
         checked += 11
         failures += check_ai(image, column, records)
-        checked += 13
+        checked += 16
         count, errors = check_world(image, column, records)
         checked += count
         failures += errors
