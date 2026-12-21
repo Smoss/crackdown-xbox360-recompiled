@@ -1817,7 +1817,7 @@ def main():
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
     parser.add_argument("--resume-objects", action="store_true", help="require exact individual agent and car checks throughout a checkpoint replay")
-    parser.add_argument("--resume-from", type=Path, help="export log for a checkpoint replay")
+    parser.add_argument("--resume-from", type=Path, help="checkpoint export log or originating live host log")
     parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
     if args.resume_objects and not args.resume_from:
@@ -1915,6 +1915,9 @@ def main():
         if args.resume_from:
             source = args.resume_from.read_text(encoding="utf8", errors="replace")
             exports = re.findall(rf"checkpoint exported tick=(\d+) limit={end} hash=([0-9A-F]{{16}})", source)
+            live_source = args.resume_from.samefile(path)
+            if live_source:
+                exports = re.findall(rf"live checkpoint captured tick=(\d+) agents={len(slots)} cars=\d+ hash=([0-9A-F]{{16}})", source)
             mask = sum(1 << (s-1) for s in slots)
             restores = re.findall(rf"checkpoint restored tick=(\d+) setup=(?:150|180|330) mask={mask} hash=([0-9A-F]{{16}})", log)
             if len(exports) != 1 or restores != exports or log.count("checkpoint restored") != 1:
@@ -1927,8 +1930,10 @@ def main():
                 if first < duration or log.count(marker) != 1 or log.count("checkpoint inputs=150 ") != 1:
                     raise ValueError("invalid animation setup before restore")
             proof = f"checkpoint capture tick={first} mask={mask} bytes=682 "
-            if (source.count(proof) != 1 or
-                    source.count(f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} ") != 1 or
+            result = (f"live checkpoint tick={first} limit={end} valid=true" if live_source else
+                      f"replay result=matched applied={end+1} verified={end} hash={hashes[0]} ")
+            if (source.count(proof) != 1 or source.count(result) != 1 or
+                    not re.search(rf"{re.escape(proof)}supplies=\d+ valid=true hash={exports[0][1]}", source) or
                     log.count(f"checkpoint campaign tick={first} matched=true") != 1):
                 raise ValueError("missing verified export or restored campaign state")
             if not 150 <= first < end or first % 30:

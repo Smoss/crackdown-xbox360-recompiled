@@ -184,7 +184,8 @@ struct Checkpoint {
   ReplayStart resume;
   Poses agents;
   std::optional<CheckpointCombat> combat{};
-  // Offline tail records only. The launch and checkpoint headers stay bounded.
+  // Stored separately to keep the launch and checkpoint headers bounded.
+  std::optional<ParkedFrame> parked{};
   std::map<int, AgentAnimation> animations{};
   std::optional<Equipment> equipment{};
   ExpiredDamage damage{};
@@ -322,6 +323,42 @@ struct SetupInputs {
            (cp.tick != setup_ticks || cp.hash == hash);
   }
 };
+// Use the same checkpoint records for a host recording and a replay
+// export. Only logical values are written, followed by the launch inputs.
+inline bool WriteTailStart(std::ostream& out, const Checkpoint& capture, const SetupInputs& prefix,
+                           uint32_t limit, bool fresh) {
+  if (capture.tick >= limit || !prefix.Complete(capture) ||
+      prefix.frames.front().mask != capture.resume.settings.mask) return false;
+  const auto parked = capture.parked ? capture.parked->Encode() : Bytes{};
+  if (capture.parked && (capture.parked->tick != capture.tick || parked.empty())) return false;
+  const auto mask = capture.resume.settings.mask;
+  if (!capture.animations.empty()) {
+    if (capture.animations.size() != size_t(std::popcount(mask))) return false;
+    for (const auto& [seat, animation] : capture.animations)
+      if (!(Bit(seat) & mask)) return false;
+  }
+  const auto damage = capture.damage.Encode(capture.resume.settings.mask, capture.tick, capture.hash);
+  Bytes length(13);
+  const uint8_t extras = (parked.empty() ? 0 : 1) | (capture.animations.empty() ? 0 : 2) |
+                         (capture.equipment ? 4 : 0) | (damage.empty() ? 0 : 8);
+  if (extras) length.push_back(extras);
+  StoreBE32(length.data(), 0, limit);
+  // A new campaign and a loaded save can have identical campaign
+  // records but different vehicle activation and agent initialization.
+  length[4] = fresh;
+  StoreBE64(length.data(), 5, prefix.hash);
+  if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
+  if (!parked.empty() && !WriteRecord(out, parked)) return false;
+  for (const auto& [seat, animation] : capture.animations)
+    if (!WriteRecord(out, animation.Encode(seat, capture.tick, capture.hash))) return false;
+  if (capture.equipment && !WriteRecord(out, capture.equipment->Encode(
+      capture.resume.settings.mask, capture.tick, capture.hash))) return false;
+  if (!damage.empty() && !WriteRecord(out, damage)) return false;
+  for (const auto& input : prefix.frames)
+    if (!WriteRecord(out, input.Bundle(capture.resume.settings.epoch))) return false;
+  return true;
+}
+
 // Inspect the first authoritative pair before simulating setup. Leave
 // both records in the stream for the regular replay and world checks.
 inline std::optional<WorldFrame> PreviewBoundary(std::istream& file, const Checkpoint& cp) {
@@ -370,6 +407,12 @@ struct History {
     const auto& pair = frames[capture.tick];
     if (LoadBE16(pair.input.data(), 9) != capture.resume.settings.mask ||
         LoadBE64(pair.input.data(), 13) != capture.hash || !LoadBE32(pair.world.data(), 19)) return false;
+    if (capture.parked) {
+      auto bytes = pair.world;
+      bytes[0] = WorldFrame::kType;
+      const auto sample = WorldFrame::Decode(1, cursor.epoch, bytes);
+      if (!sample || !capture.parked->Matches(*sample)) return false;
+    }
     checkpoint = std::move(capture);
     return true;
   }

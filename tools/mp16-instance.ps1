@@ -105,9 +105,12 @@ if ($ReconnectTest) {
     }
     $JoinTest = [switch]$true
 }
-if (($ResumeCheckpoint -or $ExportCheckpoint) -and
-    (-not $ReplayRun -or ($ResumeCheckpoint -and $ExportCheckpoint) -or $ExportCheckpoint % 30)) {
-    throw 'Use ReplayRun with ResumeCheckpoint or ExportCheckpoint at a whole second.'
+if ($ResumeCheckpoint -and (-not $ReplayRun -or $ExportCheckpoint)) {
+    throw 'ResumeCheckpoint requires ReplayRun without ExportCheckpoint.'
+}
+if ($ExportCheckpoint -and ($ExportCheckpoint % 30 -or
+    (-not $ReplayRun -and ($Base -or $ExportCheckpoint -ge $RecordTicks)))) {
+    throw 'ExportCheckpoint requires a whole second in ReplayRun or before the end of a TU6 RecordTicks run.'
 }
 if ($FastReplay -and -not $ReplayRun) { throw 'FastReplay requires ReplayRun.' }
 if ($FromRun -and ($Worker -or $Run -or $SkillTest -or -not $AutoRoom)) {

@@ -429,7 +429,7 @@ unsigned Mp16RecordTicks() {
 }
 unsigned Mp16ExportCheckpoint() {
   static const auto value = EnvironmentValue("CRACKDOWN_MP16_EXPORT_CHECKPOINT");
-  if (!Mp16ReplayTest() || value.size() > 5) return 0;
+  if ((!Mp16ReplayTest() && !Mp16RecordTicks()) || value.size() > 5) return 0;
   unsigned tick = 0;
   for (char c : value) {
     if (c < '0' || c > '9') return 0;

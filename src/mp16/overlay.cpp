@@ -45,12 +45,37 @@ namespace {
 // Pair the applied physics packets with the original host bundles, even
 // when the network is several ticks ahead of the game thread.
 struct Recorder {
-  std::ofstream out;
+  std::ofstream out, tail;
+  jip::SetupInputs prefix;
+  unsigned target = 0;
+  bool fresh = false;
   std::optional<ReplayCursor> cursor;
   std::deque<Frame> waiting;
   unsigned limit = 0;
+  void FinishTail(bool ok) {
+    const bool started = tail.is_open();
+    if (started) tail.close();
+    CRACKDOWN_ONLINE_EVENT("[MP16]", "live checkpoint tick={} limit={} valid={}",
+                           target, limit, ok && started && !tail.fail());
+    target = 0;
+  }
+  bool AppendTail(const Frame& input, const Bytes& packet, const WorldFrame& sample,
+                  const jip::Checkpoint* capture) {
+    if (sample.frame < jip::setup_ticks) return prefix.Append(input, cursor->mask);
+    if (sample.frame < target) return true;
+    if (sample.frame == target) {
+      if (!capture || !capture->Matches(input) || (capture->parked && !capture->parked->Matches(sample)))
+        return false;
+      tail.open(Mp16ReplayPath().parent_path() / "mp16.tail", std::ios::binary);
+      if (!jip::WriteTailStart(tail, *capture, prefix, limit, fresh)) return false;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "live checkpoint captured tick={} agents={} cars={} hash={:016X}",
+          target, capture->animations.size(), capture->parked ? capture->parked->cars.size() : 0, capture->hash);
+    }
+    return WriteRecord(tail, input.Bundle(cursor->epoch)) && WriteRecord(tail, packet);
+  }
   void Stop(bool ok) {
     out.close();
+    if (target) FinishTail(ok);
     CRACKDOWN_ONLINE_EVENT("[MP16]", "record finished valid={} ticks={} hash={:016X}",
                            ok && !out.fail(), cursor->tick, cursor->hash);
     cursor.reset();
@@ -64,6 +89,9 @@ struct Recorder {
     Bytes length(4);
     StoreBE32(length.data(), 0, limit);
     ReplayStart start{lobby.settings, lobby.campaign(), lobby.Orbs(), {Layout().campaign_version}};
+    target = Mp16ExportCheckpoint();
+    prefix = {};
+    fresh = start.campaign.records.empty();
     if (!WriteRecord(out, start.Encode()) || !WriteRecord(out, length)) Stop(false);
   }
   void Input(const Frame& f) {
@@ -71,12 +99,15 @@ struct Recorder {
     if (waiting.size() >= 16) return Stop(false);
     waiting.push_back(f);
   }
-  void World(const Bytes& packet) {
+  void World(const Bytes& packet, const jip::Checkpoint* capture) {
     if (!cursor) return;
     const auto sample = WorldFrame::Decode(1, cursor->epoch, packet);
     if (!sample || waiting.empty() || !cursor->Accept(waiting.front(), *sample) ||
         !WriteRecord(out, waiting.front().Bundle(cursor->epoch)) || !WriteRecord(out, packet))
       return Stop(false);
+    // A missing checkpoint or a failed tail write must not truncate
+    // the full recording, which is also the reference for recovery.
+    if (target && !AppendTail(waiting.front(), packet, *sample, capture)) FinishTail(false);
     waiting.pop_front();
     if (sample->frame == limit) Stop(true);
   }
@@ -413,17 +444,20 @@ struct Session {
         engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner,
                          !Mp16TagTest() || tick >= 1800, standings);
         for (const auto& packet : updates) {
-          recorder.World(packet);
+          const bool recording = recorder.cursor && recorder.target && recorder.cursor->tick == recorder.target;
           if (history && (!admission || !closed || history->frames.size() < admission->tick)) history->World(packet);
+          std::optional<jip::Checkpoint> capture;
+          if (recording || (history && !admission && !history->frames.empty()))
+            capture = jip::TakeCheckpoint(lobby.settings.epoch, recording ? recorder.target :
+                                          uint32_t(history->frames.size()-1));
+          recorder.World(packet, capture ? &*capture : nullptr);
+          if (capture && history && !admission) {
+            const auto captured_tick = capture->tick;
+            const auto retained = history->Retain(std::move(*capture));
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint tick={} retained={}", captured_tick, retained);
+          }
           for (int s = 2; s <= kSeats; ++s)
             if (mask & engine->mask() & Bit(s)) send(s, packet);
-        }
-      }
-      if (history && !admission && !history->frames.empty()) {
-        if (auto capture = jip::TakeCheckpoint(lobby.settings.epoch, uint32_t(history->frames.size()-1))) {
-          const auto tick = capture->tick;
-          const auto retained = history->Retain(std::move(*capture));
-          CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint tick={} retained={}", tick, retained);
         }
       }
       // Until the guest consumes the first live frame its local pose
@@ -568,30 +602,7 @@ struct ReplayTest {
     source.seekg(tail_offset);
     if (!source || !prefix.Complete(capture)) return false;
     std::ofstream out(Mp16ReplayPath().parent_path() / "mp16.tail", std::ios::binary);
-    Bytes parked;
-    {
-      std::lock_guard guard(world.mutex);
-      if (world.parked && world.parked->tick == capture.tick) parked = world.parked->Encode();
-    }
-    const auto damage = capture.damage.Encode(capture.resume.settings.mask, capture.tick, capture.hash);
-    Bytes length(13);
-    const uint8_t extras = (parked.empty() ? 0 : 1) | (capture.animations.empty() ? 0 : 2) |
-                           (capture.equipment ? 4 : 0) | (damage.empty() ? 0 : 8);
-    if (extras) length.push_back(extras);
-    StoreBE32(length.data(), 0, limit);
-    // A new campaign and a loaded save can have identical campaign
-    // records but different vehicle activation and agent initialization.
-    length[4] = start->campaign.records.empty();
-    StoreBE64(length.data(), 5, prefix.hash);
-    if (!WriteRecord(out, capture.Encode()) || !WriteRecord(out, length)) return false;
-    if (!parked.empty() && !WriteRecord(out, parked)) return false;
-    for (const auto& [seat, animation] : capture.animations)
-      if (!WriteRecord(out, animation.Encode(seat, capture.tick, capture.hash))) return false;
-    if (capture.equipment && !WriteRecord(out, capture.equipment->Encode(
-        capture.resume.settings.mask, capture.tick, capture.hash))) return false;
-    if (!damage.empty() && !WriteRecord(out, damage)) return false;
-    for (const auto& input : prefix.frames)
-      if (!WriteRecord(out, input.Bundle(start->settings.epoch))) return false;
+    if (!jip::WriteTailStart(out, capture, prefix, limit, start->campaign.records.empty())) return false;
     out << source.rdbuf();
     out.close();
     return !out.fail();

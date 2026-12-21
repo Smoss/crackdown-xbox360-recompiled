@@ -913,6 +913,25 @@ void TestReplay() {
       CHECK(prefix.hash == input.NextHash());
     }
     CHECK(prefix.Complete(full));
+    std::stringstream output;
+    CHECK(!jip::WriteTailStart(output, full, prefix, full.tick, false));
+    CHECK(jip::WriteTailStart(output, full, prefix, full.tick + 30, true));
+    CHECK(ReadRecord(output) == full.Encode());
+    const auto metadata = ReadRecord(output);
+    CHECK(metadata.size() == 13 && metadata[4] == 1 &&
+          crackdown::LoadBE32(metadata.data(), 0) == full.tick + 30 &&
+          crackdown::LoadBE64(metadata.data(), 5) == prefix.hash);
+    for (const auto& f : prefix.frames)
+      CHECK(ReadRecord(output) == f.Bundle(start.settings.epoch));
+    CHECK(output.peek() == std::char_traits<char>::eof());
+    auto changed = prefix;
+    changed.frames.front().mask ^= 2;
+    std::stringstream rejected;
+    CHECK(!jip::WriteTailStart(rejected, full, changed, full.tick + 30, false));
+    CHECK(rejected.str().empty());
+    auto incomplete = full;
+    incomplete.animations.emplace(1, jip::AgentAnimation{});
+    CHECK(!jip::WriteTailStart(output, incomplete, prefix, full.tick + 30, false));
     CHECK(!prefix.Append(Frame{jip::setup_ticks, mask, false, 0, prefix.hash}, mask));
     auto first = full;
     first.tick = jip::setup_ticks;
@@ -1430,6 +1449,9 @@ void TestJoin() {
   CHECK(!h.Retain(bad_cp));
   bad_cp = cp;
   bad_cp.resume.campaign.records.pop_back();
+  CHECK(!h.Retain(bad_cp));
+  bad_cp = cp;
+  bad_cp.parked = ParkedFrame{cp.tick, 57, {{42, ParkedCar{}}}};
   CHECK(!h.Retain(bad_cp));
   CHECK(!h.checkpoint && h.Retain(cp));
   CHECK(!h.Retain(cp) && h.checkpoint && h.checkpoint->hash == hash);

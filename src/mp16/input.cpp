@@ -1100,15 +1100,15 @@ static bool RestoreExpired(PPCContext& ctx, uint8_t* base, uint32_t scratch, uin
   return ExpiredEntries(base, body) == entries;
 }
 
-static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
-  if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
-  if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
+static bool CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
+  if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return false;
+  if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return false;
   const auto supplies = AvailableSupplies();
   jip::Checkpoint cp;
   {
     std::lock_guard lock(mutex);
     if (!checkpoint_start || roster.session != epoch || checkpoint_start->mask != f.mask ||
-        (f.tick != 150 && f.tick != Mp16ExportCheckpoint() && f.tick % 900 && supplies == last_supplies)) return;
+        (f.tick != 150 && f.tick != Mp16ExportCheckpoint() && f.tick % 900 && supplies == last_supplies)) return false;
     cp.resume.settings = *checkpoint_start;
   }
   cp.resume.format = {Layout().campaign_version};
@@ -1118,25 +1118,26 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   cp.tick = f.tick;
   cp.hash = f.checksum;
   const auto clock = CheckpointClock(base);
-  if (!clock) return;
+  if (!clock) return false;
   auto& saved = cp.combat.emplace();
   saved.milliseconds = guest::Load32(base, clock + 32);
   EquipmentView equipment;
-  const bool exporting = Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6;
+  const bool exporting = Layout().campaign_version == 6 &&
+      (Mp16ExportCheckpoint() == f.tick || (!Mp16ReplayTest() && cp.resume.settings.late_join));
   bool capture_equipment = exporting;
   const auto mem = guest::CheckedMemory::ForGuestThread();
   if (exporting) cp.action_random = mem.Load32(kTu6ActionRandom);
   for (int i = 0; i < kSeats; ++i) {
     if (!(f.mask & Bit(i+1))) continue;
     const auto controller = roster.controllers[i];
-    if (!controller) return;
+    if (!controller) return false;
     auto pose = SamplePose(base, controller);
     const auto skills = SkillsOf(controller);
-    if (!pose || !pose->health || pose->driving || !skills) return;
+    if (!pose || !pose->health || pose->driving || !skills) return false;
     const auto body = roster.characters[i];
     const auto offset = Layout().character_last_damage;
     if (!guest::Plausible(body) || !mem.Readable(body, offset + 16) ||
-        guest::Load32(base, controller + 292) != body + 32) return;
+        guest::Load32(base, controller + 292) != body + 32) return false;
     auto& state = saved.seats[i];
     state.health = guest::LoadFloat(base, body + 400);
     state.capacity = guest::LoadFloat(base, body + 404) * guest::LoadFloat(base, body + 408);
@@ -1153,7 +1154,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   }
   {
     std::lock_guard guard(pickup_mutex);
-    if (pickups.session != roster.session) return;
+    if (pickups.session != roster.session) return false;
     cp.resume.orbs = pickups.profiles;
   }
   const bool ok = SampleCampaign(ctx, base, cp.resume.campaign);
@@ -1162,15 +1163,16 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   const bool valid = restored && restored->Encode() == record;
   CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint capture tick={} mask={} bytes={} supplies={} valid={} hash={:016X}",
       f.tick, f.mask, cp.resume.campaign.records.size(), supplies.mask, valid, cp.hash);
-  if (!valid) return;
+  if (!valid) return false;
   std::lock_guard lock(mutex);
-  if (epoch != roster.session || !checkpoint_start) return;
+  if (epoch != roster.session || !checkpoint_start) return false;
   last_supplies = supplies;
   if (cp.animations.size() == size_t(std::popcount(f.mask)))
     restored->animations = std::move(cp.animations);
   if (capture_equipment && equipment.state.Valid(f.mask)) restored->equipment = equipment.state;
   restored->damage = std::move(cp.damage);
   pending_checkpoint = std::move(*restored);
+  return exporting;
 }
 
 bool jip::StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars) {
@@ -1184,9 +1186,19 @@ bool jip::StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars) {
 }
 
 std::optional<jip::Checkpoint> jip::TakeCheckpoint(uint32_t session, uint32_t through) {
-  std::lock_guard lock(mutex);
-  if (session != epoch || !pending_checkpoint || pending_checkpoint->tick > through) return {};
-  return std::exchange(pending_checkpoint, {});
+  std::optional<Checkpoint> result;
+  {
+    std::lock_guard lock(mutex);
+    if (session != epoch || !pending_checkpoint || pending_checkpoint->tick > through) return {};
+    result = std::exchange(pending_checkpoint, {});
+  }
+  // Only pair the input snapshot with the completed world step of
+  // the same session. Never consume another checkpoint's suspension.
+  std::lock_guard guard(world.mutex);
+  if (session != world.epoch) return {};
+  if (world.parked && world.parked->tick == result->tick)
+    result->parked = std::exchange(world.parked, {});
+  return result;
 }
 
 // Explicit local four-window stress test. Select three distinct supply
@@ -2478,7 +2490,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "Keys tick={} local={} valid={} open={} god={} fast={} menu_god={} menu_fast={}",
             f.tick, current_slot, valid, opened, god, int(fast), menu_god, menu_fast);
       }
-      if (current_slot == 1 && fixed_step) CaptureCheckpoint(ctx, base, f, roster);
+      const bool capture_parked = current_slot == 1 && fixed_step && CaptureCheckpoint(ctx, base, f, roster);
 
       {
         std::lock_guard guard(races.mutex);
@@ -2611,7 +2623,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
                                current_slot, frame, tick, tick - first_tick, f.tick);
       // The first 64 bytes hold the immutable launch transform. Havok
       // movement and blast replay need a separate aligned workspace.
-      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.leaders, roster.characters, restoring);
+      StepWorld(ctx, base, scratch + 256, wanted, current_slot, frame, driven, roster.leaders, roster.characters,
+                restoring, capture_parked);
     }
     pool.Apply(base, f, [&](auto... args) { invoke(calls.apply_pad, args...); });
     std::lock_guard lock(mutex);

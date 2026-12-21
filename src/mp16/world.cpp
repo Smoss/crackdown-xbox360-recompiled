@@ -248,11 +248,17 @@ uint32_t SuspensionArray(uint8_t* base, uint32_t object) {
   return Plausible(wheels) && !(wheels & 15) && mem.Writable(wheels, 4*192) ? wheels : 0;
 }
 
-void CaptureParked(uint8_t* base, const WorldFrame& packet) {
+void CaptureParked(uint8_t* base, const WorldFrame& packet, bool publish) {
   ParkedFrame saved{packet.frame, packet.checksum, {}};
   for (const auto& goal : packet.cars) {
-    const auto* v = Match(goal);
-    if (!v || !HasParkedHistory(base, *v, goal)) continue;
+    // Checksum has already resolved replica identities. Looking up the
+    // host's own IDs must not create or change any replica mappings.
+    const auto it = std::find_if(sim.vehicles.begin(), sim.vehicles.end(), [&](const auto& entry) {
+      return (publish ? entry.second.state.id : entry.second.host) == goal.id;
+    });
+    if (it == sim.vehicles.end()) continue;
+    const auto* v = &it->second;
+    if (!HasParkedHistory(base, *v, goal)) continue;
     const auto object = v->object;
     ParkedCar state;
     state.interpolation = LoadFloat(base, object + 228);
@@ -460,14 +466,15 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   WriteOnlineLog((Mp16ReplayTest() || catching_up) ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
-  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest() || Mp16RoadTie())) {
+  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16ReplayTest() || Mp16RoadTie() ||
+                              (publish && Mp16ExportCheckpoint() && sim.frame <= Mp16RecordTicks()))) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
     std::string values;
     for (const auto& o : dump.objects)
       values += std::format(" {:08X}={:016X}", o.vtable, o.value_bits);
     static LogBudget samples(5, 500), replay_samples(600, 0);
-    WriteOnlineLog(Mp16ReplayTest() ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
+    WriteOnlineLog((Mp16ReplayTest() || Mp16ExportCheckpoint()) ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
                    OnlineLogKind::kDetail);
   }
   // Capture both sides of the first comparison after an eviction. The
@@ -519,7 +526,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
 
 void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
              TrafficSelection& traffic, const AgentObjects& agents,
-             const std::array<uint32_t,kSeats>& occupied) {
+             const std::array<uint32_t,kSeats>& occupied, bool capture) {
   const auto controller = Load32(base,Layout().player_controller);
   if (!Plausible(controller)) return;
   const auto link = Load32(base,controller+292);
@@ -558,6 +565,7 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
         sim.frame, traffic.leaders, packet.cars.size(), counts);
   }
   Checksum(ctx,base,packet,true,agents);
+  if (capture) CaptureParked(base, packet, true);
   for (auto& c : packet.cars)
     if (sim.frame % 30 == 0 || Distance(c.velocity,{}) > .2f)
       Report(c,c.id,sim.frame,0,0);
@@ -660,7 +668,7 @@ void PreloadParked(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t se
   }
 }
 
-void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents, bool restoring) {
+void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session, int slot, uint32_t frame, uint32_t driven, uint16_t leaders, const AgentObjects& agents, bool restoring, bool capture) {
   if (sim.session != session) {
     ResetWorld();
     sim.session = session;
@@ -721,14 +729,14 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
     }
   }
   if (slot == 1 && !Mp16ReplayTest() && !catching_up)
-    Publish(ctx,base,scratch,driven,traffic,agents,occupied);
+    Publish(ctx,base,scratch,driven,traffic,agents,occupied,capture);
   else if (auto packet = world.Take(frame)) {
     if (restoring) {
       Apply(ctx,base,scratch,*packet,true);
       RestoreParked(base, *packet);
     }
     Checksum(ctx,base,*packet,false,agents);
-    if (Mp16ReplayTest() && frame && frame == Mp16ExportCheckpoint()) CaptureParked(base, *packet);
+    if (capture) CaptureParked(base, *packet, false);
     if (!restoring) Apply(ctx,base,scratch,*packet,false);
     DispatchBlasts(ctx,base,scratch,*packet);
   }

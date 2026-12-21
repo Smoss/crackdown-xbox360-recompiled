@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Offline recovery matched all 273 object checks from frame 1500 through 2100. Frame 900 missed two traffic vehicles. Live checkpoint transfer and recovery remain unverified |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100 | Send a rolling checkpoint to a joining peer and verify catch-up. Frame 900 missed two traffic vehicles |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2872,3 +2872,57 @@ the late export again and matched all 273 comparisons in 4.59
 simulation seconds. All 13 selected headless tests passed with no
 compiler warnings. These checks replay one recorded shared world
 in isolated processes. They do not exercise a new network admission.
+
+### 2C · Checkpoint capture on the live host
+
+TU6 hosts with late joins enabled now retain the action stream,
+camera and animation state, equipment and expired damage entries
+at eligible captures. The physics pass uses the host's own car IDs
+to capture suspension after the world checksum. The render thread
+pairs the snapshot with the matching session and world tick.
+History rejects suspension records that disagree with the recorded
+vehicle identities or world checksum.
+
+To test the live exporter, start the [loopback service](status.md#running-the-diagnostic-on-windows)
+and use four fresh profiles with the same build.
+
+```powershell
+.\tools\mp16-instance.ps1 -Name a -AutoRoom -StreetLevel -Port 18791 -RecordTicks 2100 -ExportCheckpoint 1500
+foreach ($name in 'b','c','d') {
+    .\tools\mp16-instance.ps1 -Name $name -AutoRoom -StreetLevel -Port 18791
+}
+```
+
+Wait for both the live checkpoint and full recording to report
+`valid=true`. Save the four logs and close the test instances.
+Use the run ID printed for Roam-a. The host writes `mp16.tail`
+beside `mp16.replay`. If the checkpoint is unavailable or cannot
+be written, the full recording continues independently.
+
+```powershell
+.\tools\mp16-instance.ps1 -Name a -AutoRoom -StreetLevel -Port 18791 -ReplayRun $hostRun -ResumeCheckpoint -FastReplay
+```
+
+Pass the host log as both the checkpoint source and one of the
+four live logs. For example, with logs 1541–1545 archived locally,
+
+```powershell
+$logs = 1541..1544 | ForEach-Object { "build/mp16-evidence/1541/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 70 --resume-objects --resume-from $logs[0] --replay build/mp16-evidence/1545/crackdown_1545.log @logs
+```
+
+Logs 1541–1544 matched all 70 samples in one four-player room,
+including the docks encounter and seat 2's respawn at 806. The
+host captured tick 1500 with all four agents and nine cars. Log
+1545 restored that file without first replaying from launch.
+All 273 object comparisons and the final hash `AA8C04E24965BB6F`
+matched. The checker rejected altered copies of the capture tick,
+completion flag, campaign validation flag and object row.
+Network delivery to a joining player still uses replay from launch.
+
+Logs 1546–1549 repeated the 70-second live run in a new room after
+separating checkpoint write failures from the full recording. Log
+1550 matched all 273 comparisons in 4.29 simulation seconds with
+the same final input hash. All 13 selected headless tests passed.
+The two live tests used the same scripted route. Neither transferred
+a checkpoint to a fifth player or exercised a write failure on disk.
