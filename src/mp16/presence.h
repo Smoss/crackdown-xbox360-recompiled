@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "lockstep16/engine.h"
+#include "mp16/players.h"
 
 namespace crackdown::mp16 {
 struct Pose {
@@ -37,16 +38,42 @@ inline bool CanPlacePeer(const Pose& self, const Pose& peer) {
 // A late spawn uses the center of the original ring. All peers have
 // the same simulated agents but different local controllers. A seated
 // agent can keep the district loaded without being the one we spawn.
-inline bool CanPlaceAdmission(const std::array<Pose, kSeats>& agents, const Pose& target) {
+enum class AdmissionSite { Unavailable, Occupied, Clear };
+inline AdmissionSite CheckAdmissionSite(const std::array<Pose, kSeats>& agents, const Pose& target) {
+  if (!target.Valid() || !target.health || target.driving) return AdmissionSite::Unavailable;
   bool nearby = false;
   for (auto agent : agents) {
     if (!agent.health || !agent.Valid()) continue;
     if (std::abs(agent.y - target.y) <= 6 && std::hypot(agent.x-target.x, agent.z-target.z) < 1.25f)
-      return false;
+      return AdmissionSite::Occupied;
     agent.driving = false;
     nearby |= CanPlacePeer(agent, target);
   }
-  return nearby;
+  return nearby ? AdmissionSite::Clear : AdmissionSite::Unavailable;
+}
+inline bool CanPlaceAdmission(const std::array<Pose, kSeats>& agents, const Pose& target) {
+  return CheckAdmissionSite(agents, target) == AdmissionSite::Clear;
+}
+// Keep the original admission position whenever possible. If an agent
+// occupies it, try the same launch ring in slot order on every machine.
+// Do not extend the loaded-area test to a different district.
+inline std::optional<Spawn> AdmissionSpawn(const std::array<Pose, kSeats>& agents,
+                                           const Pose& origin, const Spawn& seat) {
+  const auto site = CheckAdmissionSite(agents, origin);
+  if (site == AdmissionSite::Clear) return Spawn{seat.slot, seat.preset, 0, 0};
+  if (site != AdmissionSite::Occupied) return {};
+  Start ring{};
+  ring.mask = UINT16_MAX;
+  std::optional<Spawn> result;
+  ForEachSpawn(ring, [&](Spawn point) {
+    if (result) return;
+    Pose candidate = origin;
+    candidate.x += point.x_mm / 1000.f;
+    candidate.z += point.z_mm / 1000.f;
+    if (CanPlaceAdmission(agents, candidate))
+      result = Spawn{seat.slot, seat.preset, point.x_mm, point.z_mm};
+  });
+  return result;
 }
 // A peer may be ahead while this instance constructs cameras. Retain
 // early reports until our matching frame instead of overwriting them

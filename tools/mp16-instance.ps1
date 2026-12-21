@@ -47,6 +47,7 @@ param(
     [switch]$DriverJoinTest,
     [switch]$RollingDriverJoinTest,
     [switch]$MultiJoinTest,
+    [switch]$OccupiedJoinTest,
     [switch]$ReconnectTest,
     [switch]$BossTest,
     [switch]$SupplyTest,
@@ -98,6 +99,11 @@ if ($KeysTest -and ($Base -or $Worker -or -not $AutoRoom -or -not $StreetLevel -
 if ($RoadTest) {
     $RaceTest = [switch]$true
     $DriverTest = [switch]$true
+}
+if ($OccupiedJoinTest) {
+    if ($AutoSeats -ne 4) { throw 'OccupiedJoinTest requires four seats.' }
+    $MultiJoinTest = [switch]$true
+    $StreetLevel = [switch]$true
 }
 if ($RollingDriverJoinTest) {
     $DriverJoinTest = [switch]$true
@@ -357,6 +363,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_DOCKS_JOIN'] = [string][int]$DocksJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_CHECKPOINT_JOIN'] = [string][int]$CheckpointJoinTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_OCCUPIED_JOIN'] = [string][int]$OccupiedJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_JOIN_TEST'] = if ($ReconnectTest) { '2' } elseif ($MultiJoinTest) { '3' } else { [string][int]$JoinTest.IsPresent }
     $start.Environment['CRACKDOWN_MP16_BOSS_TEST'] = [string][int]$BossTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_SUPPLY_TEST'] = [string][int]$SupplyTest.IsPresent

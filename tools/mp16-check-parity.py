@@ -452,7 +452,32 @@ def check_docks_join(logs, host, admission, end, restored=None):
     print(f"Matched {len(cars)} moving docks vehicles at 1200 and seat two's respawn at {respawns[0]}.")
 
 
-def check_join(paths, runs, late, end, returning=False, successive=False, driver=False):
+def check_occupied_pad(paths, third, fourth):
+    offsets = set()
+    for path in paths:
+        log = path.read_text(encoding="utf8", errors="replace")
+        placements = re.findall(r"join placement slot=(\d+) frame=(\d+) offset=(-?\d+),(-?\d+) mm", log)
+        if (len(placements) != 2 or placements[0] != ("3", str(third), "0", "0") or
+                placements[1][:2] != ("4", str(fourth)) or "join placement unavailable" in log):
+            raise ValueError(f"{path}: missing or inconsistent pad placements")
+        delta = tuple(map(int, placements[1][2:]))
+        offsets.add(delta)
+        if abs(math.hypot(*delta) - 3500) > 1:
+            raise ValueError(f"{path}: fourth seat did not use the launch ring")
+        samples = {}
+        for slot, tick, xyz in re.findall(
+                r"sector slot=([34]) frame=(\d+) flags=\w+ display=1 members=15 xyz=(\S+)", log):
+            if fourth <= int(tick) < fourth + 160:
+                samples.setdefault(int(tick), {})[slot] = tuple(map(float, xyz.split(",")))
+        if not any(len(row) == 2 and all(abs(row["4"][j] - row["3"][j] - mm / 1000) < .2
+                                         for j, mm in zip((0, 2), delta)) for row in samples.values()):
+            raise ValueError(f"{path}: no shared tracker sample at the selected offset before moving")
+    if len(offsets) != 1:
+        raise ValueError("divergent spawn choices on occupied pad")
+    print(f"All four games placed seat four at {offsets.pop()} mm from seat three.")
+
+
+def check_join(paths, runs, late, end, returning=False, successive=False, driver=False, fourth=None):
     """Match the live grant, physical spawn and new agent movement in every game."""
     if len(paths) not in (4, 6) or not 2 <= late <= len(paths) or (not returning and not successive and late != len(paths)):
         raise ValueError("expected a four- or six-seat join or reconnect test")
@@ -491,7 +516,14 @@ def check_join(paths, runs, late, end, returning=False, successive=False, driver
                     or (memberships is not None and timeline != memberships)):
                 raise ValueError(f"{path}: inconsistent driver sector coverage")
             memberships = timeline
-        points = {t: xyz for t, m, xyz in visible if driver or m == mask}
+        points = {t: xyz for t, m, xyz in visible
+                  if driver or m == (15 if fourth and t >= fourth else mask)}
+        if fourth:
+            before = [xyz for t, xyz in points.items() if t < fourth]
+            after = [xyz for t, xyz in points.items() if t >= fourth + 160]
+            if (len(before) < 2 or not after or max(math.dist(before[0], p) for p in before) > .2
+                    or math.dist(before[-1], after[-1]) < 1):
+                raise ValueError(f"{path}: expected seat three to wait on the pad and then move")
         # A sample just after spawn can precede the streamed model. Require
         # agreement on that state too, and still require visible movement.
         pending = {int(t): (members, xyz) for t, members, xyz in
@@ -1985,6 +2017,7 @@ def main():
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
+    parser.add_argument("--occupied-pad", action="store_true", help="verify successive arrivals with seat three waiting on the pad")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
     parser.add_argument("--driver-join", action="store_true", help="require seat three driving across a four-player admission")
@@ -2018,6 +2051,8 @@ def main():
                 args.reconnect_from):
             parser.error("--docks-join requires four seats and --late-seat 4")
         args.checkpoints = args.fast_output = True
+    if args.occupied_pad and (not args.successive or len(args.logs) != 4):
+        parser.error("--occupied-pad requires --successive and four games")
     if args.successive and (args.late_seat != len(args.logs) or args.checkpoints):
         parser.error("--successive requires --late-seat matching the room size and no checkpoint test")
     if (args.checkpoint_join or args.rolling_join) and args.replay:
@@ -2119,7 +2154,11 @@ def main():
         if args.successive:
             first = args.late_seat - 1
             late_seats.add(first)
-            expected[first] = check_join(args.logs, runs, first, expected[args.late_seat]-1, successive=True)
+            last = expected[args.late_seat]
+            expected[first] = check_join(args.logs, runs, first, end if args.occupied_pad else last-1,
+                                         successive=True, fourth=last if args.occupied_pad else None)
+            if args.occupied_pad:
+                check_occupied_pad(args.logs, expected[first], last)
     if returning:
         expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
     if args.checkpoints and args.late_seat:
@@ -2155,6 +2194,13 @@ def main():
                 continue
             if samples[frame] != host[frame]:
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
+    if args.occupied_pad:
+        logs = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
+        start = 30
+        for count, stop in ((2, (expected[3]-1)//30*30), (3, (expected[4]-1)//30*30), (4, end)):
+            for seat in (2, 3, 4):
+                check_ordered_objects(logs[1], logs[seat], start, stop, host, set(range(1, count+1)), f"slot {seat}")
+            start = stop + 30
     if args.driver_join:
         drivers = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
         check_driver_join(drivers, expected[4], end, first if resumed else None)

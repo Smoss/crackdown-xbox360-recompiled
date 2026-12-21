@@ -1478,10 +1478,16 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           if (auto p = SamplePose(base, roster.controllers[i])) agents[i] = *p;
         }
       }
-      if (!CanPlaceAdmission(agents, spawn_pose)) {
+      const auto selected = AdmissionSpawn(agents, origin, point);
+      if (!selected) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement unavailable slot={} frame={}", request, applied.load());
         return;
       }
+      ring[request - 1] = *selected;
+      spawn_pose.x = origin.x + selected->x_mm / 1000.f;
+      spawn_pose.z = origin.z + selected->z_mm / 1000.f;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement slot={} frame={} offset={},{} mm",
+          request, applied.load(), selected->x_mm, selected->z_mm);
     } else {
       const auto self = SamplePose(base);
       if (!self || !CanPlacePeer(*self, spawn_pose)) return;

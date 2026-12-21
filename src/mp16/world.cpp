@@ -509,8 +509,10 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
   // Keep the object breakdown at checkpoint boundaries in manual rooms
   // as well, so a rejected restore can be compared with its source.
+  const bool join_samples = Mp16CheckpointJoinTest() || Mp16OccupiedJoinTest() ||
+                            (Mp16DriverTest() && Mp16JoinTest());
   if ((sim.frame % 900 == 0 && (publish || catching_up)) ||
-      (Mp16StreamingTest() && (sim.frame <= 1200 || (Mp16DriverTest() && Mp16JoinTest()) || Mp16CheckpointJoinTest() || Mp16ReplayTest() || Mp16RoadTie() ||
+      (Mp16StreamingTest() && (sim.frame <= 1200 || join_samples || Mp16ReplayTest() || Mp16RoadTie() ||
                               (publish && Mp16ExportCheckpoint() && sim.frame <= Mp16RecordTicks())))) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
@@ -518,7 +520,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
     for (const auto& o : dump.objects)
       values += std::format(" {:08X}={:016X}", o.vtable, o.value_bits);
     static LogBudget samples(5, 500), replay_samples(600, 0);
-    WriteOnlineLog((Mp16ReplayTest() || (Mp16DriverTest() && Mp16JoinTest()) || Mp16CheckpointJoinTest() || Mp16ExportCheckpoint()) ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
+    WriteOnlineLog((Mp16ReplayTest() || join_samples || Mp16ExportCheckpoint()) ? replay_samples : samples, "[MP16]", std::format("objects frame={}{}", sim.frame, values),
                    OnlineLogKind::kDetail);
   }
   // Capture both sides of the first comparison after an eviction. The

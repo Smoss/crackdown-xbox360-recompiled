@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
+| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3510,8 +3510,8 @@ python tools/mp16-check-parity.py --seconds 140 --late-seat 4 --driver-join --dr
 
 This exercises the launch history within five minutes of startup.
 A rolling checkpoint with a seated driver still lacks vehicle-entry
-and control state. A room with no one near the original pad or an
-occupied spawn point still needs an alternative placement strategy.
+and control state. The occupied pad case is covered below. A room with no one near the
+original pad still needs an alternative placement strategy.
 
 ### Replaying vehicle entry after an on-foot checkpoint
 
@@ -3575,4 +3575,42 @@ headless coverage only.
 ```powershell
 $logs = 1733..1736 | ForEach-Object { "build/mp16-evidence/1733/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 455 --late-seat 4 --driver-join --rolling-join --drop 4 @logs
+```
+
+### Successive joins with an occupied launch pad
+
+A late arrival normally uses the center of the original launch pad.
+If a live agent is already there, the game tries the 16 positions of
+the 3.5 m launch ring in a fixed order. All peers use the same
+simulated roster, including a guest replaying an earlier arrival.
+The first position with at least 1.25 m of horizontal clearance from
+nearby agents becomes that seat's spawn and default respawn. This
+check covers agents only. It does not test for obstacles or find a new
+district when everyone has left the area. A full ring or an unloaded
+pad still has no safe fallback.
+
+Use `-AutoRoom -OccupiedJoinTest` in one four-seat loopback room.
+Start a and b together, c after the host starts moving, and d after
+c goes live. Seat three waits on the pad until 160 ticks after seat
+four joins, when both start walking. Check the placement on each
+machine against the actual streaming tracker positions before they
+move. Then close d and check the remaining three for ten seconds.
+
+In logs 1737–1740 seat three arrived at 1,764. All four machines
+placed seat four at offset (3500, 0) mm at 3,447. Their trackers
+agreed before and after movement and the three survivors detached
+seat four at 4,165. The original per-object diagnostics were sparse
+after 1,200, so this test now records the full breakdown at every
+comparison through both joins.
+
+TU6 logs 1741–1744 passed with seat three admitted at 1,823 and
+seat four at 3,508. Each guest matched the host on 660 object checks
+before the first arrival, 672 between arrivals and 234 with all four
+agents through 4,020. All four reported the same 3.5 m offset and
+movement of both new agents. The three remaining games released
+seat four at 4,181 and matched through 4,500.
+
+```powershell
+$logs = 1741..1744 | ForEach-Object { "build/mp16-evidence/1741/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 134 --late-seat 4 --successive --occupied-pad --fast-output --drop 4 @logs
 ```

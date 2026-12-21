@@ -2251,6 +2251,31 @@ void TestPoseFeed() {
   admission_agents[1] = {};
   CHECK(!CanPlaceAdmission(admission_agents, Pose{0, 0, 0, 100, true}));
   CHECK(!CanPlaceAdmission(admission_agents, Pose{0, 0, 0, 0}));
+  {
+    const Spawn guest{4, 3, 0, 0};
+    auto agents = admission_agents;
+    auto point = AdmissionSpawn(agents, origin, guest);
+    CHECK(point && point->x_mm == 0 && point->z_mm == 0);
+    agents[0].x = 51;
+    CHECK(!AdmissionSpawn(agents, origin, guest));
+    agents[1] = origin;
+    point = AdmissionSpawn(agents, origin, guest);
+    CHECK(point && point->slot == 4 && point->preset == 3 && point->x_mm == 3500 && point->z_mm == 0);
+    agents[0].x = 3.5f;
+    point = AdmissionSpawn(agents, origin, guest);
+    CHECK(point && point->x_mm == 3234 && point->z_mm == 1339);
+    std::reverse(agents.begin(), agents.end());
+    point = AdmissionSpawn(agents, origin, guest);
+    CHECK(point && point->x_mm == 3234 && point->z_mm == 1339);
+    CHECK(!AdmissionSpawn(agents, Pose{0, 0, 0, 100, true}, guest));
+    // Eight agents between consecutive pairs of ring positions cover
+    // the entire perimeter. Never force a spawn through another player.
+    for (int i = 0; i < 8; ++i) {
+      float angle = (i + .25f) * .785398163f;
+      agents[i] = Pose{3.5f * std::cos(angle), 0, 3.5f * std::sin(angle), 100};
+    }
+    CHECK(!AdmissionSpawn(agents, origin, guest));
+  }
   EarlyReports early;
   CHECK(!early.Match(10, Pose{1, 0, 0, 100, false, 12}));
   CHECK(!early.Match(11, Pose{2, 0, 0, 100, false, 13}));
