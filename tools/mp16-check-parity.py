@@ -295,7 +295,7 @@ def check_checkpoints(log, through, mask, live):
     print(f"Verified campaign checkpoint captures at {seen}.")
 
 
-def checkpoint_timing(log, first, admission):
+def checkpoint_timing(log, first, admission, seat):
     """Measure the live catch-up interval independently of game startup."""
     def stamp(marker):
         times = [datetime.fromisoformat(line[:23]) for line in log.splitlines() if marker in line]
@@ -303,9 +303,9 @@ def checkpoint_timing(log, first, admission):
             raise ValueError(f"expected one timestamp for {marker}")
         return times[0]
 
-    start = stamp(f"join checkpoint seat=4 tick={first} ")
+    start = stamp(f"join checkpoint seat={seat} tick={first} ")
     restored = stamp(f"checkpoint restored tick={first} ")
-    live = stamp(f"join live seat=4 tick={admission} ")
+    live = stamp(f"join live seat={seat} tick={admission} ")
     if not start <= restored < live:
         raise ValueError("checkpoint setup and handoff timestamps are out of order")
     setup = (restored - start).total_seconds()
@@ -408,10 +408,14 @@ def check_reconnect(paths, runs, original, before, end):
         room = ids[0]
         if path == original:
             continue
-        drops = re.findall(rf"departure slot={seat} frame=(\d+) detached=true tracking=false bound=false", log)
-        if len(drops) != 1 or removed not in (None, int(drops[0])):
+        # Closing the replacement after the measured interval can generate
+        # another departure. Check both teardown events through the requested end.
+        drops = [int(t) for t in re.findall(
+            rf"departure slot={seat} frame=(\d+) detached=true tracking=false bound=false", log) if int(t) <= end]
+        released = [int(t) for t in re.findall(rf"controller released slot={seat} frame=(\d+)", log) if int(t) <= end]
+        if len(drops) != 1 or released != drops or removed not in (None, drops[0]):
             raise ValueError(f"{path}: missing or inconsistent controller removal")
-        removed = int(drops[0])
+        removed = drops[0]
     host = next(run for run in runs if run[0] == 1)
     if abs((started-host[1]).total_seconds()) > 10 or not 0 < removed-max(samples) <= 60 or removed >= tick:
         raise ValueError("invalid departure window or original launch time")
@@ -419,7 +423,7 @@ def check_reconnect(paths, runs, original, before, end):
         if frame not in samples or samples[frame] != host[2].get(frame):
             raise ValueError(f"departed guest differed at frame {frame}")
     print(f"Original seat {seat} matched through {max(samples)}, detached at {removed} and returned at {tick}.")
-    return tick
+    return tick, removed
 
 
 def check_departures(paths, runs, drops, end, duration):
@@ -1843,7 +1847,7 @@ def main():
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
-    parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to seat four")
+    parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to a late or returning player")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
     parser.add_argument("--resume-objects", action="store_true", help="require exact individual agent and car checks throughout a checkpoint replay")
@@ -1856,8 +1860,11 @@ def main():
         parser.error("--resume-from requires --replay without --checkpoints")
     if args.successive and (args.late_seat != len(args.logs) or args.checkpoints):
         parser.error("--successive requires --late-seat matching the room size and no checkpoint test")
-    if args.checkpoints and not (args.replay or args.late_seat):
-        parser.error("--checkpoints requires --replay or --late-seat")
+    if (args.checkpoint_join or args.rolling_join) and args.replay:
+        parser.error("checkpoint transfers require live room logs without --replay")
+    if args.checkpoints and not (args.replay or args.late_seat or
+                                 (args.reconnect_from and (args.checkpoint_join or args.rolling_join))):
+        parser.error("--checkpoints requires replay, late join or checkpoint reconnect")
     if args.fast_output and not (args.replay or args.late_seat or args.reconnect_from):
         parser.error("--fast-output requires a replay or admission test")
     if args.docks_slot != 2 and not (args.streaming or args.street_level):
@@ -1898,33 +1905,35 @@ def main():
         returning = before[0]
     resumed = None
     if args.checkpoint_join or args.rolling_join:
-        if args.late_seat != 4 or len(args.logs) != 4 or args.successive or returning:
-            parser.error("--checkpoint-join requires a single late fourth player")
+        if len(args.logs) != 4 or args.successive or not (args.late_seat == 4 or returning in (2, 3, 4)):
+            parser.error("checkpoint transfer requires four seats and --late-seat 4 or --reconnect-from")
+        recipient = returning or 4
+        launch_mask = 15 if returning else 7
         args.checkpoints = True
         logs = {p: p.read_text(encoding="utf8", errors="replace") for p in args.logs}
         transfers = [(p, *m) for p, log in logs.items() for m in re.findall(
-            r"join checkpoint seat=4 tick=(\d+) bytes=(\d+) hash=([0-9A-F]{16})", log)]
+            rf"join checkpoint seat={recipient} tick=(\d+) bytes=(\d+) hash=([0-9A-F]{{16}})", log)]
         if len(transfers) != 1:
             raise ValueError("expected one completed checkpoint transfer")
         resumed, tick, size, digest = transfers[0]
         first = int(tick)
         log = logs[resumed]
         if (not 330 < first < end or first % 30 or not 0 < int(size) <= 256*1024 or
-                log.count(f"checkpoint restored tick={first} setup=330 mask=7 hash={digest}") != 1 or
+                log.count(f"checkpoint restored tick={first} setup=330 mask={launch_mask} hash={digest}") != 1 or
                 log.count(f"checkpoint campaign tick={first} matched=true") != 1):
             raise ValueError("missing or inconsistent live checkpoint restore")
     runs = [read(p, end, len(args.logs), returning, first if p == resumed else 30) for p in args.logs]
     if resumed:
         by_slot = {run[0]: p for run, p in zip(runs, args.logs)}
-        if by_slot.get(4) != resumed or 1 not in by_slot:
+        if by_slot.get(recipient) != resumed or 1 not in by_slot:
             raise ValueError("unexpected checkpoint receiver")
         log = logs[by_slot[1]]
-        if (log.count(f"join checkpoint offer seat=4 tick={first} bytes={size}") != 1 or
-                not re.search(rf"checkpoint capture tick={first} mask=7 bytes=682 supplies=\d+ valid=true hash={digest}", log) or
+        if (log.count(f"join checkpoint offer seat={recipient} tick={first} bytes={size}") != 1 or
+                not re.search(rf"checkpoint capture tick={first} mask={launch_mask} bytes=682 supplies=\d+ valid=true hash={digest}", log) or
                 f"checkpoint tick={first} retained=true" not in log):
             raise ValueError("checkpoint does not match host capture and offer")
         if args.rolling_join:
-            offered = log.index(f"join checkpoint offer seat=4 tick={first} bytes={size}")
+            offered = log.index(f"join checkpoint offer seat={recipient} tick={first} bytes={size}")
             ready = [tuple(map(int, row)) for row in re.findall(
                 r"checkpoint ready tick=(\d+) first=(\d+) frames=(\d+)", log[:offered])]
             if first < 9000 or not ready or ready[-1][0] != first:
@@ -1935,7 +1944,7 @@ def main():
             if "join checkpoint fallback" in log or ready[-1][1] <= 0:
                 raise ValueError("rolling join used launch history")
             print(f"Host retained {ready[-1][2]} frames starting at {ready[-1][1]} when preparing {first}.")
-        print(f"Seat 4 restored {size} bytes at tick {first} with hash {digest}.")
+        print(f"Seat {recipient} restored {size} bytes at tick {first} with hash {digest}.")
     slots = {s for s, _, _, _ in runs}
     if 1 not in slots or len(slots) != len(runs) or not slots <= set(range(1, 17)):
         raise ValueError("expected one host and distinct guest slots")
@@ -1949,7 +1958,7 @@ def main():
             late_seats.add(first)
             expected[first] = check_join(args.logs, runs, first, expected[args.late_seat]-1, successive=True)
     if returning:
-        expected[returning] = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
+        expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
     if args.checkpoints and args.late_seat:
         path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
         check_checkpoints(path.read_text(encoding="utf8", errors="replace"),
@@ -1971,20 +1980,34 @@ def main():
     host = next(samples for slot, _, samples, _ in runs if slot == 1)
     for frame in range(30, end + 1, 30):
         for slot, _, samples, _ in runs:
-            if resumed and slot == 4 and frame < first:
+            if resumed and slot == recipient and frame < first:
                 continue
             if samples[frame] != host[frame]:
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
     if resumed:
-        boundary = (expected[4] - 1) // 30 * 30
-        if expected[4] >= first + 9000:
+        boundary = (expected[recipient] - 1) // 30 * 30
+        if expected[recipient] >= first + 9000:
             raise ValueError("admission exceeds the five-minute replay window")
         if first > boundary:
             raise ValueError("checkpoint follows the last verified pre-admission sample")
-        checkpoint_timing(logs[resumed], first, expected[4])
+        checkpoint_timing(logs[resumed], first, expected[recipient], recipient)
+        if returning:
+            source = logs[by_slot[1]]
+            if first >= removed:
+                raise ValueError("reconnect must replay the original departure")
+            check_checkpoints(source, removed - 1, launch_mask, True)
+            check_ordered_objects(source, args.reconnect_from.read_text(encoding="utf8", errors="replace"),
+                                  30, max(before[2]), host, slots, "original guest")
         for seat in (2, 3, 4):
-            start = first if seat == 4 else 30
-            for lower, upper, roster in ((start, boundary, {1, 2, 3}), (boundary + 30, end, slots)):
+            start = first if seat == recipient else 30
+            if returning:
+                last_full = ((removed - 1) // 30) * 30
+                check_ordered_objects(logs[by_slot[1]], logs[by_slot[seat]], start, last_full,
+                                      host, slots, f"slot {seat}")
+                start = last_full + 30
+            for lower, upper, roster in ((start, boundary, slots - {recipient}), (boundary + 30, end, slots)):
+                if lower > upper:
+                    continue
                 check_ordered_objects(logs[by_slot[1]], logs[by_slot[seat]], lower, upper,
                                       host, roster, f"slot {seat}")
     if args.replay:
@@ -2209,7 +2232,7 @@ def main():
             raise ValueError("physical Agent checks failed")
         print("Stage A action checks passed.")
     if resumed:
-        print(f"Three launch seats matched from frame 30 and seat 4 from {first} through {end}.")
+        print(f"Three continuous seats matched from frame 30 and seat {recipient} from {first} through {end}.")
     else:
         print(f"{len(slots)} seats matched for {args.seconds} seconds through frame {end}.")
 

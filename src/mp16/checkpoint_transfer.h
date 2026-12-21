@@ -14,6 +14,14 @@ struct CheckpointSender {
   uint32_t tick = 0;
   std::string data;
 
+  // Once a full room loses a player, a reconnect must cross that
+  // departure. The host can no longer advance the checkpoint past it.
+  // A pinned transfer likewise cannot switch to a newer replay origin.
+  uint32_t AdmissionLimit(const History& history, uint16_t initial, bool pinned) const {
+    if (!history.rolling || (!pinned && history.cursor.mask == initial)) return history.Limit();
+    return std::min(history.Limit(), tick + max_ticks);
+  }
+
   bool Prepare(const History& history) {
     if (!history.valid || !history.checkpoint || !history.joins.empty()) return false;
     const auto& cp = *history.checkpoint;

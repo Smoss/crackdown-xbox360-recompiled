@@ -1301,6 +1301,23 @@ void TestReconnect() {
   CHECK(roster.Allows(4, 7, 4, "newcomer"));
   CHECK(!roster.Allows(4, 3, 3, "original"));
 
+  {
+    ReplayStart launch{Start{733, 912, 15}, TestWorldRecords()};
+    for (int s = 1; s <= 4; ++s) launch.settings.skills[s-1] = TestSkills(s);
+    launch.settings.late_join = true;
+    jip::History rolling(launch, true);
+    jip::CheckpointSender offer;
+    CHECK(rolling.valid && offer.AdmissionLimit(rolling, 15, false) == jip::rolling_limit);
+    offer.tick = 11700;
+    CHECK(offer.AdmissionLimit(rolling, 15, true) == 20700);
+    rolling.cursor.mask = 11;
+    CHECK(offer.AdmissionLimit(rolling, 15, false) == 20700);
+    offer.tick = 0;
+    CHECK(offer.AdmissionLimit(rolling, 15, false) == jip::max_ticks);
+    jip::History ordinary(launch);
+    CHECK(offer.AdmissionLimit(ordinary, 15, false) == jip::max_ticks);
+  }
+
   Start settings{127, 11, 3};
   settings.late_join = true;
   LockstepEngine16 host(settings, 1, 0), old(settings, 2, 0);

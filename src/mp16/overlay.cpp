@@ -128,6 +128,9 @@ struct Session {
   jip::Receiver receiver;
   jip::CheckpointSender checkpoint_sender;
   bool checkpoint_pinned = false;
+  uint32_t AdmissionLimit() const {
+    return checkpoint_sender.AdmissionLimit(*history, launch_roster.initial, checkpoint_pinned);
+  }
   jip::CheckpointReceiver checkpoint_receiver;
   jip::Admission profile;
   std::optional<jip::Admission> admission;
@@ -382,7 +385,7 @@ struct Session {
               history->Respond(LoadBE32(d.data.data(),5), [&](const Bytes& b) { send(from,b); },
                                admission ? admission->tick : history->Limit());
             } else if (kind == jip::proof && !admission && history->cursor.mask == engine->mask() &&
-                       engine->tick()+45 < history->Limit() && !shutdown.active) {
+                       engine->tick()+45 < AdmissionLimit() && !shutdown.active) {
               if (auto a = history->Verify(from, std::move(d.data))) {
                 a->tick = engine->tick()+45;
                 Schedule(*a);
@@ -640,7 +643,7 @@ struct Session {
     // Directory updates also take the transport lock.
     const auto full = jip::LaunchRoster::Full(party.slots);
     const bool reconnect = launch_roster.initial == full;
-    if (history && !closed && (!history->valid || engine->tick()+45 >= history->Limit() ||
+    if (history && !closed && (!history->valid || engine->tick()+45 >= AdmissionLimit() ||
         (admission && lobby.settings.mask == full) ||
         (reconnect ? std::popcount(engine->mask()) + 1 < party.slots :
                      !admission && engine->mask() != lobby.settings.mask))) {
