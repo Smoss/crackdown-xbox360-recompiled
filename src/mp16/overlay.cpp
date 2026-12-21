@@ -573,9 +573,10 @@ struct ReplayTest {
       std::lock_guard guard(world.mutex);
       if (world.parked && world.parked->tick == capture.tick) parked = world.parked->Encode();
     }
+    const auto damage = capture.damage.Encode(capture.resume.settings.mask, capture.tick, capture.hash);
     Bytes length(13);
     const uint8_t extras = (parked.empty() ? 0 : 1) | (capture.animations.empty() ? 0 : 2) |
-                           (capture.equipment ? 4 : 0);
+                           (capture.equipment ? 4 : 0) | (damage.empty() ? 0 : 8);
     if (extras) length.push_back(extras);
     StoreBE32(length.data(), 0, limit);
     // A new campaign and a loaded save can have identical campaign
@@ -588,6 +589,7 @@ struct ReplayTest {
       if (!WriteRecord(out, animation.Encode(seat, capture.tick, capture.hash))) return false;
     if (capture.equipment && !WriteRecord(out, capture.equipment->Encode(
         capture.resume.settings.mask, capture.tick, capture.hash))) return false;
+    if (!damage.empty() && !WriteRecord(out, damage)) return false;
     for (const auto& input : prefix.frames)
       if (!WriteRecord(out, input.Bundle(start->settings.epoch))) return false;
     out << source.rdbuf();
@@ -636,7 +638,7 @@ struct ReplayTest {
         return Finish("invalid-checkpoint");
       if (checkpoint && length.size() == 14) {
         const auto extras = length[13];
-        if (!extras || extras > 7 || Layout().campaign_version != 6 || !checkpoint->combat) return Finish("invalid-extras");
+        if (!extras || extras > 15 || Layout().campaign_version != 6 || !checkpoint->combat) return Finish("invalid-extras");
         if (extras & 1) {
           parked_preview = ParkedFrame::Decode(ReadRecord(file));
           if (!parked_preview || parked_preview->tick != checkpoint->tick) return Finish("invalid-parked");
@@ -653,6 +655,12 @@ struct ReplayTest {
           checkpoint->equipment = jip::Equipment::Decode(ReadRecord(file), start->settings.mask,
                                                          checkpoint->tick, checkpoint->hash);
           if (!checkpoint->equipment) return Finish("invalid-equipment");
+        }
+        if (extras & 8) {
+          auto damage = jip::ExpiredDamage::Decode(ReadRecord(file), start->settings.mask,
+                                                   checkpoint->tick, checkpoint->hash);
+          if (!damage) return Finish("invalid-damage");
+          checkpoint->damage = std::move(*damage);
         }
       }
       if (checkpoint && length.size() >= 13) {

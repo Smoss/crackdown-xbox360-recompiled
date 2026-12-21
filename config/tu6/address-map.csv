@@ -518,6 +518,7 @@ fn,MP16 read prior guest campaign,8254C940,825B7438,7D8802A6,7D8802A6,276,220,Lo
 fn,MP16 preserve guest campaign,8254D4A0,825B7F90,7D8802A6,7D8802A6,180,180,Begin record. Base always writes version 4 and TU6 defaults to the stream version; ratio 0.76
 call,MP16 make_save_stream,8254D288,825B7D88,7D8802A6,7D8802A6,164,152,Memory save writer constructor. TU6 takes a version in r4; ratio 0.78
 call,MP16 destroy_save_stream,8254D330,825B7E20,7D8802A6,7D8802A6,364,364,Release buffer and script references without deleting the receiver; ratio 1.00
+call,MP16 insert_damage_entry,,82349958,,7D8802A6,,384,TU6 822CCAD0 inserts a 20-byte character damage entry at the supplied position
 call,MP16 close_save_record,8254D558,825B8048,81230048,80C30050,140,152,Finalize record length and XOR. Base length at +72 and TU6 at +80; ratio 0.60
 call,MP16 write_campaign_bytes,8254D638,825B8130,7D8802A6,7D8802A6,252,252,Bounded byte writer; ratio 1.00
 fn,MP16 save agent skills,82504128,825679B8,7D8802A6,7D8802A6,84,84,Skill chunk writer from controller+2740 on base and +2724 on TU6; ratio 1.00

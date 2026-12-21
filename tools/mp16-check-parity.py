@@ -1916,13 +1916,15 @@ def main():
             source = args.resume_from.read_text(encoding="utf8", errors="replace")
             exports = re.findall(rf"checkpoint exported tick=(\d+) limit={end} hash=([0-9A-F]{{16}})", source)
             mask = sum(1 << (s-1) for s in slots)
-            restores = re.findall(rf"checkpoint restored tick=(\d+) setup=(?:150|180) mask={mask} hash=([0-9A-F]{{16}})", log)
+            restores = re.findall(rf"checkpoint restored tick=(\d+) setup=(?:150|180|330) mask={mask} hash=([0-9A-F]{{16}})", log)
             if len(exports) != 1 or restores != exports or log.count("checkpoint restored") != 1:
                 raise ValueError("missing or inconsistent checkpoint export and restore")
             first = int(exports[0][0])
-            if f"checkpoint restored tick={first} setup=180 " in log:
+            for duration in (180, 330):
+                if f"checkpoint restored tick={first} setup={duration} " not in log:
+                    continue
                 marker = f"checkpoint animation tick={first} agents={len(slots)} resumed="
-                if first < 180 or log.count(marker) != 1 or log.count("checkpoint inputs=150 ") != 1:
+                if first < duration or log.count(marker) != 1 or log.count("checkpoint inputs=150 ") != 1:
                     raise ValueError("invalid animation setup before restore")
             proof = f"checkpoint capture tick={first} mask={mask} bytes=682 "
             if (source.count(proof) != 1 or

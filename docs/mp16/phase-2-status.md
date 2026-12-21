@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. At frame 1500 all nine parked cars matched. The four agents still differed. This path remains offline |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session | Bounded replay from a rolling checkpoint. Frame 900 missed two traffic vehicles. All four agents and nine cars matched at frame 1500. Two agents and two cars diverged at 1530. This path remains offline |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -2749,3 +2749,42 @@ character+2448. The original has an expired source and the two
 Logs 1499 and 1500 exported and restored tick 150. All 943 object
 checks matched through tick 2100. All 13 selected tests passed.
 The rolling checkpoint remains offline pending exact parity.
+
+### 2C · Expired damage sources
+
+TU6 822CCAD0 keeps up to ten damage entries per character. A weak
+reference can expire while the two trailing 16-bit fields still
+contribute to 822C7DB0. DMG1 stores those fields for lists whose
+sources have all expired. Validate the tick, hash, seat mask and
+list lengths. Use 82349958 to reconstruct entries in an empty
+list. An existing list must match the saved entries. Never copy
+or disconnect a live reference. This change is offline only.
+
+Log 1501 exported tick 1500 with one expired entry for seat 2 and
+matched all 70 samples. Log 1502 restored it using the native
+routine. All nine vehicles and seats 2, 3 and 4 matched exactly.
+Only the host differed, by +2.34668071754.
+
+### 2C · Exact late boundary and first second after restore
+
+Log 1503 traced setup for 450 ticks. The host left the launch
+animation around tick 180 and returned to idle by 310. The
+loopback test also replayed the docks teleport for seat 2 at 300,
+during neutral input. For an all-idle restore with room for 330
+setup ticks, use the 150 recorded inputs and 180 neutral ticks.
+Exclude scripted stream moves only during the neutral interval.
+Keep the recorded prefix, restored frame and subsequent checks.
+
+Log 1504 restored the DMG1 export from 1501. All eight active
+clips resumed and each of the 13 object contributions matched at
+tick 1500, including all four agents. Both world checksums were
+`C1B0DC5A997E7623`. The next check at 1530 rejected seats 1
+and 4 (+0.002037 and −17.148141) and the eighth and ninth cars
+(+0.000815 and +0.001398). A matching boundary alone is insufficient
+for admission. Keep live joins on replay from launch.
+
+Logs 1505 and 1506 matched all 943 object checks from tick 150
+through 2100. Log 1507 repeated the exact match at 1500 and the
+same four differences at 1530. All 13 selected tests passed.
+Next compare the first second of seat 4's simulation and the
+suspension of cars 8 and 9 against the uninterrupted run.

@@ -278,6 +278,7 @@ struct GuestCalls {
   GuestFunction destroy_save_stream = nullptr;
   GuestFunction open_save_record = nullptr;
   GuestFunction close_save_record = nullptr;
+  GuestFunction insert_damage_entry = nullptr;
 };
 
 }  // namespace crackdown::hooks

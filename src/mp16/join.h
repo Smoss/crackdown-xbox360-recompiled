@@ -119,6 +119,62 @@ struct CheckpointCombat {
   }
 };
 
+// The TU6 damage history retains two 16-bit values after a damage
+// source expires. Live weak references cannot be moved between worlds.
+struct ExpiredDamage {
+  static constexpr size_t capacity = 10;
+  using Entries = std::vector<uint32_t>;
+  std::array<Entries, kSeats> seats{};
+  bool operator==(const ExpiredDamage&) const = default;
+
+  Bytes Encode(uint16_t mask, uint32_t tick, uint64_t hash) const {
+    if (!mask || !tick) return {};
+    Bytes data(18);
+    StoreBE32(data.data(), 0, 0x444d4731);  // DMG1
+    StoreBE32(data.data(), 4, tick);
+    StoreBE64(data.data(), 8, hash);
+    StoreBE16(data.data(), 16, mask);
+    bool any = false;
+    for (int i = 0; i < kSeats; ++i) {
+      const auto& entries = seats[i];
+      if (entries.size() > capacity || (!entries.empty() && !(mask & Bit(i+1)))) return {};
+      if (!(mask & Bit(i+1))) continue;
+      data.push_back(uint8_t(entries.size()));
+      for (auto value : entries) {
+        any = true;
+        data.resize(data.size() + 4);
+        StoreBE32(data.data(), data.size()-4, value);
+      }
+    }
+    if (!any) return {};
+    return data;
+  }
+
+  static std::optional<ExpiredDamage> Decode(std::span<const uint8_t> data, uint16_t mask,
+                                             uint32_t tick, uint64_t hash) {
+    if (!mask || !tick || data.size() < 18 || LoadBE32(data.data(), 0) != 0x444d4731 ||
+        LoadBE32(data.data(), 4) != tick || LoadBE64(data.data(), 8) != hash ||
+        LoadBE16(data.data(), 16) != mask) return {};
+    data = data.subspan(18);
+    ExpiredDamage out;
+    bool any = false;
+    for (int i = 0; i < kSeats; ++i) {
+      if (!(mask & Bit(i+1))) continue;
+      if (data.empty()) return {};
+      const auto count = data.front();
+      data = data.subspan(1);
+      if (count > capacity || data.size() < 4u*count) return {};
+      for (unsigned j = 0; j < count; ++j) {
+        any = true;
+        out.seats[i].push_back(LoadBE32(data.data(), 0));
+        data = data.subspan(4);
+      }
+    }
+    if (!any || !data.empty()) return {};
+    return out;
+  }
+};
+
 // Captured on the simulation thread immediately before applying tick.
 // A campaign save alone cannot reproduce in-flight Havok or crowd state.
 // Keep the launch manifest until a restore passes the same world checks.
@@ -131,6 +187,7 @@ struct Checkpoint {
   // Offline tail records only. The launch and checkpoint headers stay bounded.
   std::map<int, AgentAnimation> animations{};
   std::optional<Equipment> equipment{};
+  ExpiredDamage damage{};
   bool Valid() const {
     const AnimationPose* inactive = nullptr;
     for (const auto& [seat, animation] : animations) {
@@ -231,9 +288,9 @@ struct Checkpoint {
 // Recreate initial movement and streaming with a fixed five-second
 // input prefix. Older offline tails used neutral controls throughout.
 inline constexpr unsigned setup_ticks = 150;
-inline constexpr unsigned settled_ticks = setup_ticks + 30;
+inline constexpr unsigned settled_ticks = setup_ticks + 180;
 
-// TU6 on-foot idle clip. Give the native controller one second of
+// TU6 on-foot idle clip. Give the native controller six seconds of
 // neutral input to leave the launch movement before resuming idle.
 inline unsigned SetupDuration(const Checkpoint& cp) {
   if (cp.tick < settled_ticks || cp.animations.empty() ||

@@ -992,6 +992,29 @@ void TestReplay() {
     CHECK(!extended.Valid());
   }
   {
+    jip::ExpiredDamage history;
+    CHECK(history.Encode(3, 1500, full.hash).empty());
+    history.seats[1] = {0x00010000, 0x0002fff0};
+    CHECK(history.Encode(1, 1500, full.hash).empty());
+    auto data = history.Encode(3, 1500, full.hash);
+    CHECK(data.size() == 28);
+    CHECK(jip::ExpiredDamage::Decode(data, 3, 1500, full.hash) == history);
+    CHECK(!jip::ExpiredDamage::Decode(data, 5, 1500, full.hash));
+    CHECK(!jip::ExpiredDamage::Decode(data, 3, 150, full.hash));
+    CHECK(!jip::ExpiredDamage::Decode(data, 3, 1500, full.hash+1));
+    if (data.size() == 28) {
+      data[19] = 11;
+      CHECK(!jip::ExpiredDamage::Decode(data, 3, 1500, full.hash));
+      data[19] = 1;
+      CHECK(!jip::ExpiredDamage::Decode(data, 3, 1500, full.hash));
+      data[19] = 2;
+      data.pop_back();
+      CHECK(!jip::ExpiredDamage::Decode(data, 3, 1500, full.hash));
+    }
+    history.seats[1].resize(11);
+    CHECK(history.Encode(3, 1500, full.hash).empty());
+  }
+  {
     jip::Equipment local;
     local.next = -3145;
     local.seats[0][0] = {-2815, {1,2,3,4}};
@@ -1049,6 +1072,10 @@ void TestReplay() {
     CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
     for (int slot = 1; slot <= kSeats; ++slot) idle.animations.emplace(slot, saved);
     CHECK(jip::SetupDuration(idle) == jip::settled_ticks);
+    idle.tick = jip::settled_ticks - 30;
+    CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
+    idle.tick = jip::settled_ticks;
+    CHECK(jip::SetupDuration(idle) == idle.tick);
     idle.tick = jip::setup_ticks;
     CHECK(jip::SetupDuration(idle) == jip::setup_ticks);
     idle.tick = 1500;

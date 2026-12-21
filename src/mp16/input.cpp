@@ -1023,6 +1023,39 @@ struct EquipmentView {
   }
 };
 
+static jip::ExpiredDamage::Entries ExpiredEntries(uint8_t* base, uint32_t body) {
+  jip::ExpiredDamage::Entries entries;
+  const auto begin = body + 2464;
+  const auto end = guest::Load32(base, body + 2448);
+  if (end < begin || end - begin > 20*jip::ExpiredDamage::capacity || (end - begin) % 20) return {};
+  for (auto p = begin; p < end; p += 20) {
+    if (guest::Load32(base, p + 12)) return {};
+    entries.push_back(guest::Load32(base, p + 16));
+  }
+  return entries;
+}
+
+static bool RestoreExpired(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t body,
+                           const jip::ExpiredDamage::Entries& entries) {
+  if (entries.empty()) return true;
+  const auto insert = SelectedGuest().calls->insert_damage_entry;
+  if (!insert || entries.size() > jip::ExpiredDamage::capacity || !AnimationOwner(base, body, true))
+    return false;
+  // Append only to an empty list. Never detach a live source or re-link
+  // a weak reference from the recording.
+  const auto list = body + 2448;
+  auto end = list + 16;
+  if (guest::Load32(base, list) != end) return ExpiredEntries(base, body) == entries;
+  std::memset(base + scratch, 0, 20);
+  for (auto value : entries) {
+    guest::Store32(base, scratch + 16, value);
+    Call(ctx, base, insert, list, end, scratch);
+    end += 20;
+    if (guest::Load32(base, list) != end) return false;
+  }
+  return ExpiredEntries(base, body) == entries;
+}
+
 static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return;
   if (f.tick >= jip::max_ticks && !Mp16ReplayTest() && !Mp16RecordTicks()) return;
@@ -1065,6 +1098,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
     for (int j = 0; j < 3; ++j)
       state.view[j] = guest::LoadFloat(base, body + offset + 4 + 4*j);
     if (Mp16ReplayTest() && Mp16ExportCheckpoint() == f.tick && Layout().campaign_version == 6) {
+      cp.damage.seats[i] = ExpiredEntries(base, body);
       if (capture_equipment) capture_equipment = equipment.Read(base, i, body);
       if (auto animation = CaptureAnimation(base, body)) cp.animations.emplace(i+1, *animation);
     }
@@ -1089,6 +1123,7 @@ static void CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
   if (cp.animations.size() == size_t(std::popcount(f.mask)))
     restored->animations = std::move(cp.animations);
   if (capture_equipment && equipment.state.Valid(f.mask)) restored->equipment = equipment.state;
+  restored->damage = std::move(cp.damage);
   pending_checkpoint = std::move(*restored);
 }
 
@@ -1795,7 +1830,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             invoke(calls.position_agent, body, xyz);
           const auto full = guest::LoadFloat(base,body+404) * guest::LoadFloat(base,body+408);
           if (preload) continue;
-          if (cp->equipment && !equipment.Read(base, i, body)) {
+          if (!RestoreExpired(ctx, base, scratch + 128, body, cp->damage.seats[i]) ||
+              (cp->equipment && !equipment.Read(base, i, body))) {
             campaign_error = true;
             return;
           }
@@ -2013,7 +2049,15 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "orb approach slot={} frame={} object={:08X}", s, f.tick, object);
       }
     }
-    if (fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
+    // The neutral interval after the recorded prefix is for animation
+    // settling only. A loopback fixture move here would teleport a client
+    // to a past encounter before we restore the checkpoint.
+    bool settling = false;
+    if (Mp16ReplayTest() && move_agent && f.tick >= jip::setup_ticks && f.tick < jip::settled_ticks) {
+      std::lock_guard lock(mutex);
+      settling = staged_restore.has_value();
+    }
+    if (!settling && fixed_step && placed && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) && !supply_test && !Mp16OrbTest() &&
         f.tick >= interval && f.tick <= regroup && move_agent) {
       // Load the same crowd as the slot 2 control before changing players.
