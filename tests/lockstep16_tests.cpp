@@ -1735,12 +1735,27 @@ void TestJoin() {
       next.cars[0].position[1] = .06f;
       next.cars[0].velocity[1] = .2f;
       next.cars[0].spin[0] = .09f;
-      auto append = [&](jip::History& h, WorldFrame sample) {
+      auto append = [&](jip::History& h, WorldFrame sample, std::array<uint32_t, kSeats> occupied = {}) {
         sample.frame = h.End();
         h.Input(Frame{sample.frame, 7, false, 4, h.cursor.hash});
-        h.World(sample.Encode(733));
+        h.World(sample.Encode(733), occupied);
         CHECK(h.valid);
       };
+      {
+        auto skipped = garage;
+        auto later = parked;
+        later.tick += 30;
+        later.parked->tick = later.tick;
+        for (auto& agent : later.agents)
+          if (agent) agent->applied = later.tick;
+        later.animations.at(1).layers[0].clip = 6002;
+        while (skipped.End() < later.tick) append(skipped, next);
+        later.hash = skipped.cursor.hash;
+        append(skipped, boundary);
+        CHECK(skipped.Retain(later) && !transfer.Prepare(skipped));
+        append(skipped, next);
+        CHECK(transfer.tick == saved.tick && transfer.CanOffer(skipped));
+      }
       append(garage, next);
       CHECK(garage.last_vehicle_motion == saved.tick + 1);
       CHECK(transfer.CanOffer(garage) && transfer.Prepare(garage));
@@ -1761,6 +1776,41 @@ void TestJoin() {
       reject([](auto& w) { w.cars[0].spin[2] = 1; });
       reject([](auto& w) { w.cars[0].health -= 1; });
       reject([](auto& w) { w.cars[0].wreck = true; });
+      {
+        auto driving = garage;
+        auto moved = next;
+        moved.cars[0].position[2] += 20;
+        moved.cars[0].velocity[2] = 8;
+        std::array<uint32_t, kSeats> occupied{};
+        occupied[2] = moved.cars[0].id;
+        append(driving, moved, occupied);
+        CHECK(transfer.CanOffer(driving) && transfer.Prepare(driving));
+        std::swap(moved.cars[0], moved.cars[1]);
+        append(driving, moved, occupied);
+        CHECK(transfer.CanOffer(driving));
+        auto disqualify = [&](auto alter) {
+          auto h = driving;
+          auto seats = occupied;
+          auto cars = moved;
+          alter(seats, cars);
+          append(h, cars, seats);
+          append(h, moved, occupied);
+          CHECK(!transfer.CanOffer(h) && !transfer.Prepare(h));
+        };
+        disqualify([](auto& s, auto&) { s[2] = 0; });
+        disqualify([](auto& s, auto&) { std::swap(s[2], s[1]); });
+        disqualify([](auto& s, auto&) { s[0] = 1; });
+        disqualify([](auto& s, auto&) { s[2] = 1; });
+        disqualify([](auto&, auto& w) { w.cars[1].health -= 1; });
+        disqualify([](auto&, auto& w) { w.cars[1].position[2] = 33; });
+        disqualify([](auto&, auto& w) { w.cars[0].velocity[2] = 2; });
+        auto unknown = garage;
+        append(unknown, moved, {0, 0, UINT32_MAX});
+        CHECK(!transfer.CanOffer(unknown));
+        auto inactive = garage;
+        append(inactive, moved, {0, 0, 0, 2});
+        CHECK(!transfer.CanOffer(inactive));
+      }
       auto legacy = source;
       legacy.checkpoint.reset();
       legacy.frames.back().world = bytes;

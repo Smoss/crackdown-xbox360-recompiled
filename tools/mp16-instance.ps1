@@ -45,6 +45,7 @@ param(
     [switch]$CheckpointJoinTest,
     [switch]$DocksJoinTest,
     [switch]$DriverJoinTest,
+    [switch]$RollingDriverJoinTest,
     [switch]$MultiJoinTest,
     [switch]$ReconnectTest,
     [switch]$BossTest,
@@ -98,9 +99,13 @@ if ($RoadTest) {
     $RaceTest = [switch]$true
     $DriverTest = [switch]$true
 }
+if ($RollingDriverJoinTest) {
+    $DriverJoinTest = [switch]$true
+    $CheckpointJoinTest = [switch]$true
+}
 if ($DriverJoinTest) {
     if ($AutoSeats -ne 4 -or $MultiJoinTest -or $ReconnectTest -or $DocksJoinTest -or
-        $TagTest -or $RaceTest -or $KeysTest -or $DriverTest -or $CheckpointJoinTest -or $Run -or $FromRun) {
+        $TagTest -or $RaceTest -or $KeysTest -or $DriverTest -or $Run -or $FromRun) {
         throw 'DriverJoinTest requires a fresh four-seat loopback room with one vacancy.'
     }
     $StreetLevel = [switch]$true
@@ -333,6 +338,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_AUTO_ROOM'] = $(if ($AutoRoom) { $label } else { '' })
     $start.Environment['CRACKDOWN_MP16_AUTO_SEATS'] = [string]$AutoSeats
     $start.Environment['CRACKDOWN_MP16_STREAM_TEST'] = [string][int]($StreamingTest -or $StreetLevel -or $TunnelTest -or $DriverTest)
+    $start.Environment['CRACKDOWN_MP16_DRIVER_ROLLING'] = [string][int]$RollingDriverJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_DRIVER'] = [string][int]($DriverTest -or $DriverJoinTest)
     $start.Environment['CRACKDOWN_MP16_TUNNEL'] = [string][int]$TunnelTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_KEYS_TEST'] = [string][int]$KeysTest.IsPresent

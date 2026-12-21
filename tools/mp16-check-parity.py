@@ -361,7 +361,7 @@ def check_parked_wake(source, comparison, first, end, offered_to=None):
         print(f"Car {car} woke at {tick} and matched host position and speed at {after}.")
 
 
-def check_driver_join(logs, admission, end):
+def check_driver_join(logs, admission, end, checkpoint=None):
     """Compare the actual vehicle attached to seat three on every machine."""
     reference = None
     for slot, log in logs.items():
@@ -376,7 +376,7 @@ def check_driver_join(logs, admission, end):
                     or not all(map(math.isfinite, position)) or not 0 <= float(speed) <= 1000):
                 raise ValueError(f"slot {slot}: invalid occupied car at {frame}")
             rows[frame] = int(car), position, float(speed)
-        if not rows or min(rows) > 600 or set(rows) != set(range(min(rows), end + 1, 30)):
+        if not rows or min(rows) > (checkpoint + 450 if checkpoint else 600) or set(rows) != set(range(min(rows), end + 1, 30)):
             raise ValueError(f"slot {slot}: missing seated driver samples")
         if len({row[0] for row in rows.values()}) != 1:
             raise ValueError(f"slot {slot}: driver changed cars")
@@ -390,6 +390,14 @@ def check_driver_join(logs, admission, end):
                                   local != remote or not int(local) for error, driving, local, remote in reports):
                 raise ValueError(f"slot {slot}: missing or inconsistent live driver reports")
         reference = rows
+    if checkpoint:
+        offers = re.findall(rf"join checkpoint offer seat=4 tick={checkpoint} bytes=\d+ motion=(\d+)", logs[1])
+        if (checkpoint >= min(reference) or len(offers) != 1 or
+                not min(reference) < int(offers[0]) < admission):
+            raise ValueError("expected an on-foot checkpoint offered during driving")
+        sample = int(offers[0]) // 30 * 30
+        if not any(reference[t][2] > 1 for t in range(sample - 60, sample + 1, 30) if t in reference):
+            raise ValueError("driver stationary before the checkpoint offer")
     for start, stop in ((admission - 300, admission), (admission, admission + 300)):
         samples = [reference[t] for t in sorted(reference) if start <= t < stop]
         if (len(samples) != 10 or sum(speed > 1 for _, _, speed in samples) < 3 or
@@ -2002,8 +2010,8 @@ def main():
         parser.error("--resume-from requires --replay without --checkpoints")
     if args.driver_join:
         if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
-                args.reconnect_from or args.docks_join or args.checkpoint_join or args.rolling_join):
-            parser.error("--driver-join requires four seats and --late-seat 4 with launch replay")
+                args.reconnect_from or args.docks_join):
+            parser.error("--driver-join requires four seats and --late-seat 4")
         args.fast_output = True
     if args.docks_join:
         if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
@@ -2116,8 +2124,16 @@ def main():
         expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
     if args.checkpoints and args.late_seat:
         path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
-        check_checkpoints(path.read_text(encoding="utf8", errors="replace"),
-                          expected[args.late_seat]-1, (1 << (args.late_seat-1))-1, True)
+        source = path.read_text(encoding="utf8", errors="replace")
+        through = expected[args.late_seat] - 1
+        if args.driver_join:
+            # Captures require every seat on foot. Verify the full schedule
+            # until entry and reject any later capture while occupied.
+            entry = re.search(r"join driver frame=(\d+) seat=3 ", source)
+            if not entry or int(entry[1]) > through:
+                raise ValueError("missing driver before admission")
+            through = int(entry[1]) - 1
+        check_checkpoints(source, through, (1 << (args.late_seat-1))-1, True)
     if args.fast_output and (returning or args.late_seat):
         seat = returning or args.late_seat
         for path, run in zip(args.logs, runs):
@@ -2141,11 +2157,12 @@ def main():
                 raise ValueError(f"slot {slot} differs from host at frame {frame}")
     if args.driver_join:
         drivers = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
-        check_driver_join(drivers, expected[4], end)
-        boundary = (expected[4] - 1) // 30 * 30
-        for seat in sorted(slots - {1}):
-            check_ordered_objects(drivers[1], drivers[seat], 30, boundary, host, slots - {4}, f"slot {seat}")
-            check_ordered_objects(drivers[1], drivers[seat], boundary + 30, end, host, slots, f"slot {seat}")
+        check_driver_join(drivers, expected[4], end, first if resumed else None)
+        if not resumed:
+            boundary = (expected[4] - 1) // 30 * 30
+            for seat in sorted(slots - {1}):
+                check_ordered_objects(drivers[1], drivers[seat], 30, boundary, host, slots - {4}, f"slot {seat}")
+                check_ordered_objects(drivers[1], drivers[seat], boundary + 30, end, host, slots, f"slot {seat}")
     if args.docks_join:
         docks = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
         check_docks_join(docks, host, expected[4], end, first if resumed else None)

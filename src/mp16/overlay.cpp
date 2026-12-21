@@ -529,7 +529,7 @@ struct Session {
         }
       }
       std::deque<WorldCheck> checks;
-      std::deque<Bytes> updates;
+      std::deque<WorldChannel::Update> updates;
       {
         std::lock_guard guard(world.mutex);
         checks.swap(world.checks);
@@ -559,9 +559,9 @@ struct Session {
         }
         engine->Settings(lobby.settings.pvp || owner, lobby.settings.bubbles, owner,
                          !Mp16TagTest() || tick >= 1800, standings);
-        for (const auto& packet : updates) {
+        for (const auto& [packet, occupied] : updates) {
           const bool recording = recorder.cursor && recorder.target && recorder.cursor->tick == recorder.target;
-          if (history && (!admission || !closed || history->End() < admission->tick)) history->World(packet);
+          if (history && (!admission || !closed || history->End() < admission->tick)) history->World(packet, occupied);
           if (checkpoint_sender.tick && history && !history->Find(checkpoint_sender.tick)) {
             checkpoint_sender = {};
             checkpoint_recipient = 0;
@@ -657,7 +657,7 @@ struct Session {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join boundary local={} tick={} mask={} hash={:016X}",
               slot, f->tick, f->mask, f->checksum);
         if (Mp16DriverTest() && Mp16AutoRoom() && (slot == 3 || Mp16RoadTie())) {
-          if (f->tick == 360) menu_pad.Press(0x5803, 32768);
+          if (f->tick == Mp16DriverApproachTick() + 60) menu_pad.Press(0x5803, 32768);
           if (Mp16RoadTie() && f->tick == (Mp16RoadCombat() ? 2880 : 1950))
             menu_pad.Move(MenuPad::Accelerate, Mp16RoadCombat() ? 2000 : 1500);
           if (!Mp16JoinTest() && !Mp16RoadTest() && !Mp16RoadTie() && f->tick == 690)

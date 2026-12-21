@@ -444,19 +444,39 @@ struct History {
   // A PAR4 boundary can survive a suspension wake. Compare every packet
   // to the original pose so slow drift cannot accumulate unnoticed.
   std::optional<WorldFrame> garage;
-  static bool Settling(const WorldFrame& parked, const WorldFrame& current) {
+  uint32_t driven_id = 0;
+  int driver_seat = 0;
+  bool TrackGarage(const WorldFrame& current, const std::array<uint32_t, kSeats>& occupied) {
+    const auto& parked = *garage;
     if (!current.blasts.empty() || current.cars.size() != parked.cars.size()) return false;
+    // Replay entry from the on-foot boundary. Allow one continuous
+    // driver near the garage only while that original car stays intact.
+    for (int i = 0; i < kSeats; ++i) {
+      if (!occupied[i]) continue;
+      if (occupied[i] == UINT32_MAX || !(cursor.mask & Bit(i+1)) ||
+          (driven_id && (driven_id != occupied[i] || driver_seat != i+1)))
+        return false;
+      driven_id = occupied[i];
+      driver_seat = i+1;
+    }
+    if (driven_id && occupied[driver_seat-1] != driven_id) return false;
+    bool matched = false;
     for (const auto& car : current.cars) {
       const auto it = std::find_if(parked.cars.begin(), parked.cars.end(),
           [&](const Car& prior) { return prior.id == car.id; });
       if (it == parked.cars.end() || car.type != ParkedCar::type || it->type != car.type ||
-          it->origin != car.origin || car.wreck || it->health != car.health ||
-          Distance(car.position, it->position) > .1f || Distance(car.velocity, {}) > .25f ||
+          it->origin != car.origin || car.wreck || it->health != car.health) return false;
+      if (car.id == driven_id) {
+        if (Distance(car.position, it->position) > 32.f) return false;
+        matched = true;
+        continue;
+      }
+      if (Distance(car.position, it->position) > .1f || Distance(car.velocity, {}) > .25f ||
           Distance(car.spin, {}) > .1f) return false;
       for (int axis = 0; axis < 3; ++axis)
         if (Distance(car.basis[axis], it->basis[axis]) > .02f) return false;
     }
-    return true;
+    return !driven_id || matched;
   }
   bool CanReplayVehicles(uint32_t tick) const {
     return tick > last_vehicle_motion || (garage && garage->frame == tick);
@@ -484,11 +504,6 @@ struct History {
       bytes[0] = WorldFrame::kType;
       const auto sample = WorldFrame::Decode(1, cursor.epoch, bytes);
       if (!sample || !capture.parked->Matches(*sample)) return false;
-      // Only start tracking at a complete, current sample. A delayed
-      // capture may already have missed a change in the vehicle roster.
-      if (rolling && capture.parked->stream_cursor && capture.tick + 1 == End() &&
-          sample->blasts.empty() && !sample->cars.empty() &&
-          sample->cars.size() == capture.parked->cars.size()) garage = *sample;
     }
     checkpoint = std::move(capture);
     return true;
@@ -502,7 +517,7 @@ struct History {
     if (pending.size() >= 16) valid = false;
     if (valid) pending.push_back(f);
   }
-  void World(const Bytes& b) {
+  void World(const Bytes& b, const std::array<uint32_t, kSeats>& occupied = {}) {
     if (!valid) return;
     const auto w = WorldFrame::Decode(1, cursor.epoch, b);
     const auto event = joins.find(cursor.tick);
@@ -517,7 +532,7 @@ struct History {
       if (w->frame < setup_ticks) prefix.Append(pending.front(), cursor.mask);
       // A parked checkpoint does not reproduce the traffic generator's
       // history. Stop allowing the wake exception at the first deviation.
-      if (garage && !Settling(*garage, *w)) garage.reset();
+      if (garage && !TrackGarage(*w, occupied)) garage.reset();
       for (const auto& car : w->cars) {
         if (car.velocity != Point{} || car.spin != Point{}) {
           last_vehicle_motion = w->frame;

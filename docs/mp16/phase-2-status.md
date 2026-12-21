@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. A fourth player also joined via launch replay during sustained driving. Checkpointing a seated driver remains open |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3512,3 +3512,67 @@ This exercises the launch history within five minutes of startup.
 A rolling checkpoint with a seated driver still lacks vehicle-entry
 and control state. A room with no one near the original pad or an
 occupied spawn point still needs an alternative placement strategy.
+
+### Replaying vehicle entry after an on-foot checkpoint
+
+The host associates each outgoing game frame with the occupied car ID
+for each seat. This stays local to the host. A complete PAR4 garage
+capture can now cover a driver entering a known car after the
+checkpoint. Track the same ID and seat on every frame. The driven car
+must stay within 32 m of its captured position. The limits on all
+other cars, health, wrecks, blasts and changes of vehicle roster still
+apply. The first exit, switch, additional occupant or unknown vehicle
+ends this exception. This is a bounded replay of vehicle entry, not
+serialization of a seated driver.
+
+For 1725–1728, use `-DriverJoinTest -CheckpointJoinTest` with the same
+loopback setup. Start seat four near tick 1,500. The host offered
+tick 900 after vehicle motion at 2,219. Seat four restored all nine
+cars, replayed entry and drove through 2,187 recorded frames in
+11.54 seconds after 2.05 seconds of setup. Seat four joined at 3,087
+with hash `F83FB8E0BDEF1D9B`. The three original machines and the
+joining one matched 118 occupied-car samples. Each guest matched 689
+object checks from 3,090 through 4,650. The survivors detached seat
+four at 4,677 and matched through 4,980. The verifier requires every
+scheduled capture before vehicle entry and rejects a later capture
+while the player remains seated.
+
+```powershell
+$logs = 1725..1728 | ForEach-Object { "build/mp16-evidence/1725/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 155 --late-seat 4 --driver-join --checkpoint-join --drop 4 @logs
+```
+
+In 1729–1732 the fourth player connected to the room but did not
+enter the world. The host prepared a transfer at 7,200 and retained
+captures at 8,100 and 9,000 without preparing either one for transfer.
+Retaining a newer capture could replace the garage tracking data while
+the sender still held the earlier checkpoint. Once the car moved,
+the sender could no longer use that earlier checkpoint. Garage tracking
+now advances only when preparation succeeds. A headless regression
+test rejects a newer capture with an incompatible animation and checks
+that the prior transfer remains available after suspension motion.
+
+The longer route uses `-RollingDriverJoinTest` on every machine.
+Start three seats first. After the host logs `join driver frame=11400`,
+launch the fourth seat with the same switch. Seat three approaches at
+10,950, requests entry at 11,010 and begins driving at 11,340.
+The host must have prepared an eligible checkpoint after launch history
+expired. The verifier checks the retained range and rejects a fallback
+to launch replay.
+
+Logs 1733–1736 passed in a single four-player TU6 room. The host kept
+ticks 1,801–10,800 and offered the 47,546-byte checkpoint after motion
+at 12,250. Seat four restored all nine cars, spent 1.78 seconds in
+setup and replayed 2,282 ticks in 10.52 seconds. It joined at 13,082
+with hash `8866AD9A5C1B8ADA` and moved on every machine. All four
+matched 88 samples of car 4. The late guest matched 924 object checks
+through tick 13,080 and all guests matched 247 more each through
+13,650. Seat four detached at 13,819. The remaining three matched
+through 14,130. This run used a new eligible capture at 10,800.
+The fallback to an older eligible capture after a rejected one has
+headless coverage only.
+
+```powershell
+$logs = 1733..1736 | ForEach-Object { "build/mp16-evidence/1733/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 455 --late-seat 4 --driver-join --rolling-join --drop 4 @logs
+```

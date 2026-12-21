@@ -235,6 +235,13 @@ bool Mp16DriverTest() {
   return driver && Mp16StreamingTest();
 }
 
+uint32_t Mp16DriverApproachTick() {
+  // Leave the driver standing through the chosen on-foot capture.
+  static const bool rolling = EnvironmentValue("CRACKDOWN_MP16_DRIVER_ROLLING") == "1";
+  if (!Mp16CheckpointJoinTest()) return 300;
+  return rolling ? 10950 : 1050;
+}
+
 bool Mp16TunnelTest() {
   static const bool tunnel = EnvironmentValue("CRACKDOWN_MP16_TUNNEL") == "1";
   return tunnel && Mp16StreamingTest();

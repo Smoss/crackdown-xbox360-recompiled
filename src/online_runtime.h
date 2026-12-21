@@ -75,6 +75,7 @@ bool Mp16EncounterTest();
 bool Mp16ProvokeTest();
 bool Mp16SwapTest();
 bool Mp16DriverTest();
+uint32_t Mp16DriverApproachTick();
 bool Mp16TunnelTest();
 
 // Clean shutdown: leaves any match and closes the service connection; the service is not pumped again.

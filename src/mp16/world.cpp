@@ -626,11 +626,17 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
   // The host also consumes the authoritative batch after its checksum.
   // An immediate local explosion used to advance host damage by one step.
   DispatchBlasts(ctx, base, scratch, packet);
-  auto bytes = packet.Encode(sim.session);
+  WorldChannel::Update update{packet.Encode(sim.session)};
+  for (int i = 0; i < kSeats; ++i) {
+    if (!occupied[i]) continue;
+    const auto it = sim.vehicles.find(occupied[i]);
+    // Unknown occupants must not be mistaken for empty seats.
+    update.occupied[i] = it != sim.vehicles.end() && it->second.state.id ? it->second.state.id : UINT32_MAX;
+  }
   std::lock_guard lock(world.mutex);
   if (world.epoch != sim.session) return;
   if (world.outgoing.size() >= 4) world.outgoing.pop_front();
-  world.outgoing.push_back(std::move(bytes));
+  world.outgoing.push_back(std::move(update));
 }
 }  // namespace
 
@@ -748,7 +754,7 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
         const auto& car = vehicle.state;
         // Drive back and forth in the open garage lane. Only the owner
         // supplies pedal inputs. Everyone else consumes the recorded pads.
-        if (slot == 3 && !catching_up && frame >= 690) {
+        if (slot == 3 && !catching_up && frame >= Mp16DriverApproachTick() + 390) {
           const float ahead = car.position[2] + .4f * car.velocity[2];
           if (ahead > -1766.f) sim.reversing = true;
           if (ahead < -1778.f) sim.reversing = false;

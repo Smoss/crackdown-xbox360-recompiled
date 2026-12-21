@@ -2175,7 +2175,8 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         !supply_test && !Mp16OrbTest() && f.tick >= interval && f.tick <= regroup && move_agent;
     // Replay the same door approach on the late machine before the
     // ordinary vehicle-entry actions in the recorded input stream.
-    const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 && f.tick == 300;
+    const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 &&
+                             f.tick == Mp16DriverApproachTick();
     if (fixed_step && placed && (docks_join || driver_join || stream_move)) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();

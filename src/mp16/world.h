@@ -421,7 +421,13 @@ struct TrafficSelection {
 struct WorldChannel {
   std::mutex mutex;
   uint32_t epoch = 0;
-  std::deque<Bytes> outgoing;
+  // Host-local occupancy sampled with the packet. Guest pointers and
+  // the extra bookkeeping never enter the wire format.
+  struct Update {
+    Bytes packet;
+    std::array<uint32_t, kSeats> occupied{};
+  };
+  std::deque<Update> outgoing;
   std::deque<WorldCheck> checks;
   std::map<uint32_t, WorldFrame> incoming;
   std::optional<ParkedFrame> parked;

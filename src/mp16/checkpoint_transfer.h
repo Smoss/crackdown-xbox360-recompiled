@@ -72,10 +72,12 @@ struct CheckpointSender {
     return tick && history.valid && history.CanReplayVehicles(tick) && history.Find(tick);
   }
 
-  bool Prepare(const History& history) {
+  bool Prepare(History& history) {
     if (!history.valid || !history.checkpoint || !history.joins.empty()) return false;
     const auto& cp = *history.checkpoint;
-    if (!history.CanReplayVehicles(cp.tick) || cp.tick <= settled_ticks ||
+    const bool current_garage = history.rolling && cp.parked && cp.parked->stream_cursor &&
+                                !cp.parked->cars.empty() && cp.tick + 1 == history.End();
+    if ((!current_garage && !history.CanReplayVehicles(cp.tick)) || cp.tick <= settled_ticks ||
         !history.Find(cp.tick) || cp.tick >= history.Limit() ||
         cp.resume.settings.mask != history.cursor.mask || !cp.action_random || !cp.equipment ||
         cp.animations.empty() || SetupDuration(cp) != settled_ticks) return false;
@@ -103,6 +105,12 @@ struct CheckpointSender {
     if (!WriteTailStart(out, cp, prefix, cp.tick + max_ticks, start->campaign.records.empty()) ||
         !WriteRecord(out, pair.input) || !WriteRecord(out, pair.world) ||
         out.tellp() > max_checkpoint_bytes) return false;
+    // An ineligible capture must not displace the vehicle history for
+    // the last usable export. A delayed capture may have missed motion.
+    if (current_garage) {
+      history.garage = *sample;
+      history.driven_id = history.driver_seat = 0;
+    }
     data = std::move(out).str();
     tick = cp.tick;
     return true;
