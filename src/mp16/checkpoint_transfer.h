@@ -15,6 +15,20 @@ inline bool CheckpointRoom(CampaignFormat format, int slots, uint16_t mask, bool
          std::popcount(mask) >= slots - 1;
 }
 
+// Restoring the host's untouched launch animation diverges even when
+// the captured clip is idle. Only offer a rolling export after observing
+// horizontal movement in the recorded prefix. Otherwise retain launch replay.
+struct CheckpointLaunch {
+  std::optional<Pose> origin;
+  bool moved = false;
+  void Observe(uint32_t tick, const std::optional<Pose>& pose) {
+    if (moved || tick < 30 || tick >= setup_ticks || !pose || !pose->Valid() ||
+        pose->driving || !pose->health) return;
+    if (!origin) origin = pose;
+    moved = std::hypot(pose->x - origin->x, pose->z - origin->z) >= 1.f;
+  }
+};
+
 // Local opt-in belongs to one room only. Probe older hosts with an
 // ordinary manifest request when no checkpoint page has arrived.
 struct CheckpointChoice {

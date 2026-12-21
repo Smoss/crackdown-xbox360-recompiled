@@ -3089,8 +3089,10 @@ python tools/mp16-check-parity.py --seconds 107 --checkpoint-join --fast-output 
 On matching TU6 builds, use F8 in a trusted room with at least three
 seats. Start with the last seat empty for one late join, or fill the
 room for one reconnect. Enable **Allow late joins** or **Allow one
-reconnect**, then **Offer rolling checkpoints** before starting. Keep
-cars parked and agents on foot near the Agency pad. The host panel
+reconnect**, then **Offer rolling checkpoints** before starting. The host should
+run a few steps about three seconds into gameplay, then stop. Without
+early movement, the room switches to launch replay with the usual
+five-minute deadline. Keep cars parked and agents on foot near the Agency pad. The host panel
 shows when a checkpoint is ready. For a reconnect, wait for that
 indicator before leaving. The returning player needs the original
 online identity.
@@ -3136,4 +3138,45 @@ joined at 1,985 and moved on every machine. All four matched through
 ```powershell
 $logs = 1600..1603 | ForEach-Object { "build/mp16-evidence/1600/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 82 --late-seat 4 --checkpoints --fast-output @logs
+```
+
+### 2C · Stationary host at launch
+
+Logs 1604–1608 used a manual F8 host and three scripted guests.
+The initial guest at seat four reproduced the rejected tick 900
+checkpoint from log 1594 with the same hash. Only the host character
+differed, by exactly +1.0. All other characters and cars matched.
+After the guest quit, the panel advanced from tick 900 to 1,800.
+The host ran for two seconds around tick 2,055. The next guest
+received 2,700 and again differed only on the host character, this
+time by about +20. The game blocked both admissions. Moving after
+the recorded 150-tick prefix did not correct this launch.
+
+Logs 1609–1612 tested a longer neutral interval. The campaign
+comparison passed but setup failed before restoring tick 900.
+The 600-tick experiment was removed. The host now checks for at
+least one metre of horizontal movement on foot between tick 30
+and the end of the 150-tick prefix. This is a conservative filter
+for a known failed restore. The receiver still checks the exact
+world state before admission.
+
+Logs 1613–1615 and 1617 repeated the stationary F8 launch with
+both options enabled. Log 1616 stopped at the launcher before joining
+because its disposable save directory could not switch versions.
+The host switched to launch replay at 150 and displayed the deadline.
+It retained the same tick 900 hash as the failed runs without offering
+that checkpoint. A fresh guest automatically replayed from launch
+and joined at 3,070. The host observed movement with 0.00 m error.
+All four matched 115 consecutive world samples through 3,450.
+
+Logs 1618–1621 verified the moving-host path after adding the
+fallback. The guest restored tick 900 in 1.83 s, replayed 1,205
+ticks in 6.24 s, and joined at 2,105. All four observed movement.
+The newcomer matched 687 individual object checks through 2,550.
+Each original guest matched 1,035. All three survivors released
+seat four at 2,644 and stayed synchronized through 2,970.
+
+```powershell
+$logs = 1618..1621 | ForEach-Object { "build/mp16-evidence/1618/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 85 --late-seat 4 --checkpoint-join --fast-output --drop 4 @logs
 ```

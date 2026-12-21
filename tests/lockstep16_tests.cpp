@@ -1417,6 +1417,18 @@ void TestJoin() {
     CHECK(!jip::CheckpointRoom({6}, 4, 13, false));
     CHECK(!jip::CheckpointRoom({4}, 4, 7, false));
     CHECK(!jip::CheckpointRoom({6}, 4, 7, true));
+    jip::CheckpointLaunch stationary;
+    stationary.Observe(29, Pose{8, 0, 0, 100});
+    stationary.Observe(30, {});
+    stationary.Observe(33, Pose{0, 0, 0, 100});
+    stationary.Observe(90, Pose{0, 2, 0, 100});
+    stationary.Observe(100, Pose{2, 0, 0, 100, true});
+    stationary.Observe(120, Pose{0, 0, .5f, 100});
+    CHECK(!stationary.moved);
+    auto moving = stationary;
+    stationary.Observe(jip::setup_ticks, Pose{2, 0, 0, 100});
+    moving.Observe(jip::setup_ticks - 1, Pose{0, 0, -2, 100});
+    CHECK(!stationary.moved && moving.moved);
     jip::CheckpointChoice choice;
     CHECK(!choice.Request(1, false) && !choice.Accept({6}, 4, false));
     choice.enabled = true;

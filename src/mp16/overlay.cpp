@@ -128,6 +128,7 @@ struct Session {
   jip::Receiver receiver;
   jip::CheckpointSender checkpoint_sender;
   jip::CheckpointChoice checkpoints;
+  jip::CheckpointLaunch checkpoint_launch;
   int checkpoint_recipient = 0;
   bool RollingRoom() const {
     const auto& start = lobby.settings;
@@ -529,6 +530,13 @@ struct Session {
       if (slot == 1) {
         for (int s = 2; s <= kSeats; ++s) if (!(mask & Bit(s))) engine->Disconnect(s);
         const auto tick = engine->tick();
+        if (history && history->rolling && !checkpoint_launch.moved) {
+          checkpoint_launch.Observe(tick, feed.players[0]);
+          if (tick >= jip::setup_ticks) {
+            history->rolling = false;
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint fallback stationary host tick={}", tick);
+          }
+        }
         if (Mp16TagTest() && tick <= 2100)
           tag_requested = (tick >= 90 && tick < 300) || (tick >= 1500 && tick < 1710) ||
                           (tick >= 1800 && tick < 2100);
@@ -1091,7 +1099,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
           if (jip::CheckpointRoom({Layout().campaign_version}, party->slots, settings.mask, settings.keys))
             ImGui::Checkbox("Offer rolling checkpoints (experimental)", &state.checkpoints.enabled);
           if (state.RollingRoom())
-            ImGui::TextWrapped("Room stays public. Stay on foot near the Agency pad. Joining players should enable host checkpoints before readying up.");
+            ImGui::TextWrapped("Room stays public. Host must run briefly in the first five seconds. Stay near the Agency pad. Guests should enable checkpoints before Ready.");
           else
             ImGui::TextWrapped("Room stays public. Stay on foot near the Agency landing pad. Replay expires five minutes after launch.");
           if (full) ImGui::TextWrapped("Only the original player can resume a dropped seat. Rejoin with the same online identity.");
@@ -1105,8 +1113,12 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
       ImGui::EndDisabled();
     }
   } else if (state.engine) {
-    if (state.history && state.history->rolling && !state.closed) {
-      if (state.checkpoint_sender.tick)
+    if (state.history && state.RollingRoom() && !state.closed) {
+      if (!state.history->rolling)
+        ImGui::TextWrapped("No early host movement detected. Launch replay only. Joins expire five minutes after launch.");
+      else if (!state.checkpoint_launch.moved)
+        ImGui::TextWrapped("Host, run a few steps now to enable rolling checkpoints.");
+      else if (state.checkpoint_sender.tick)
         ImGui::Text("Checkpoint at tick %u   Replay history: %zu / %u", state.checkpoint_sender.tick,
                     state.history->frames.size(), jip::max_ticks);
       else
