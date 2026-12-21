@@ -401,6 +401,11 @@ bool Mp16OccupiedJoinTest() {
   return enabled && Mp16MultiJoinTest() && Mp16AutoSeats() == 4;
 }
 
+bool Mp16IdleJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_IDLE_JOIN") == "1";
+  return enabled && Mp16CheckpointJoinTest() && Mp16AutoSeats() == 4 && !Mp16ReconnectTest();
+}
+
 bool Mp16DocksJoinTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_DOCKS_JOIN") == "1";
   return enabled && (Mp16CheckpointJoinTest() || Mp16ReplayTest()) &&

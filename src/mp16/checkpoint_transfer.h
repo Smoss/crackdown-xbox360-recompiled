@@ -15,12 +15,15 @@ inline bool CheckpointRoom(CampaignFormat format, int slots, uint16_t mask, bool
          std::popcount(mask) >= slots - 1;
 }
 
-// Restoring the host's untouched launch animation diverges even when
-// the captured clip is idle. Only offer a rolling export after observing
-// horizontal movement in the recorded prefix. Otherwise retain launch replay.
+// The host's untouched launch animation needs the transition flag added
+// in ANI7. A moving launch can still use earlier, shorter captures.
 struct CheckpointLaunch {
   std::optional<Pose> origin;
   bool moved = false;
+  bool CanRestore(const Checkpoint& cp) const {
+    const auto host = cp.animations.find(1);
+    return moved || (host != cp.animations.end() && host->second.transition_bit5.has_value());
+  }
   void Observe(uint32_t tick, const std::optional<Pose>& pose) {
     if (moved || tick < 30 || tick >= setup_ticks || !pose || !pose->Valid() ||
         pose->driving || !pose->health) return;

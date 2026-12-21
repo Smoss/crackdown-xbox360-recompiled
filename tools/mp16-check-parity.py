@@ -2261,6 +2261,7 @@ def main():
     parser.add_argument("--docks-join", action="store_true", help="require docks traffic, regeneration and full object parity")
     parser.add_argument("--offer-after-wake", action="store_true", help="require a new live offer after a parked car starts moving")
     parser.add_argument("--parked-wake", action="store_true", help="verify a parked car wakes during checkpoint catch-up")
+    parser.add_argument("--idle-join", action="store_true", help="require a stationary launch and a checkpoint for seat four")
     parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to a late or returning player")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
     parser.add_argument("--fast-output", action="store_true", help="require skipped draws and silent mixer frames during catch-up")
@@ -2343,6 +2344,8 @@ def main():
         before = read(args.reconnect_from, 0, len(args.logs))
         returning = before[0]
     resumed = None
+    if args.idle_join and (not args.checkpoint_join or args.late_seat != 4 or len(args.logs) != 4):
+        parser.error("--idle-join requires --checkpoint-join --late-seat 4 and four logs")
     if args.checkpoint_join or args.rolling_join:
         seats = len(args.logs)
         late_join = seats in (4, 6) and args.late_seat == seats
@@ -2408,6 +2411,10 @@ def main():
     if args.checkpoints and args.late_seat:
         path = next(p for p, run in zip(args.logs, runs) if run[0] == 1)
         source = path.read_text(encoding="utf8", errors="replace")
+        if args.idle_join:
+            if "checkpoint stationary host tick=150" not in source:
+                raise ValueError(f"{path}: missing stationary launch")
+            print("Host stayed within one metre of its launch position during checkpoint setup.")
         through = expected[args.late_seat] - 1
         if args.driver_join:
             # Captures require every seat on foot. Verify the full schedule

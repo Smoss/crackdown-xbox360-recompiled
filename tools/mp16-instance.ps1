@@ -46,6 +46,7 @@ param(
     [switch]$BubbleTest,
     [switch]$JoinTest,
     [switch]$CheckpointJoinTest,
+    [switch]$IdleJoinTest,
     [switch]$DocksJoinTest,
     [switch]$DriverJoinTest,
     [switch]$RollingDriverJoinTest,
@@ -146,6 +147,12 @@ if ($DocksJoinTest) {
         throw 'DocksJoinTest requires four TU6 seats, a vacant fourth seat and slot two at the docks.'
     }
     if (-not $ReplayRun) { $CheckpointJoinTest = [switch]$true }
+}
+if ($IdleJoinTest) {
+    if ($AutoSeats -ne 4 -or $ReconnectTest -or $DocksJoinTest -or $DriverJoinTest -or $SupplyJoinTest -or $FromRun) {
+        throw 'IdleJoinTest requires a fresh four-seat garage session with a vacant fourth seat.'
+    }
+    $CheckpointJoinTest = [switch]$true
 }
 if ($CheckpointJoinTest) {
     if ($Base -or $MultiJoinTest -or ($ReconnectTest -and $AutoSeats -ne 4) -or $KeysTest -or
@@ -389,6 +396,7 @@ try {
     $start.Environment['CRACKDOWN_MP16_TRAFFIC_TEST'] = [string][int]$TrafficTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_BUBBLE_TEST'] = [string][int]$BubbleTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_DOCKS_JOIN'] = [string][int]$DocksJoinTest.IsPresent
+    $start.Environment['CRACKDOWN_MP16_IDLE_JOIN'] = [string][int]$IdleJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_CHECKPOINT_JOIN'] = [string][int]$CheckpointJoinTest.IsPresent
     $start.Environment['CRACKDOWN_MP16_STAGGER_SUPPLY'] = [string][int]$StaggerSupplyJoin.IsPresent
     $start.Environment['CRACKDOWN_MP16_SUPPLY_JOIN'] = [string][int]$SupplyJoinTest.IsPresent

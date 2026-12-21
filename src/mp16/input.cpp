@@ -921,6 +921,7 @@ static std::optional<jip::AgentAnimation> CaptureAnimation(uint8_t* base, uint32
                                                   guest::Load8(base, action + 111)};
         if (!jip::AgentAnimation::KnownSelectors(pair)) return {};
         result.selectors = pair;
+        result.transition_bit5 = (guest::Load8(base, body + 6972) & 32) != 0;
       }
     }
   }
@@ -978,7 +979,9 @@ static bool RestoreAnimation(uint8_t* base, uint32_t body, const jip::AgentAnima
     // the live state and its resource links.
     guest::Store8(base, body + 6929, motion.prior[0]);
     guest::Store8(base, body + 6931, motion.prior[1]);
-    guest::Store8(base, body + 6972, (guest::Load8(base, body + 6972) & ~2u) | motion.transition);
+    auto transition = (guest::Load8(base, body + 6972) & ~2u) | motion.transition;
+    if (saved.transition_bit5) transition = (transition & ~32u) | (*saved.transition_bit5 ? 32u : 0u);
+    guest::Store8(base, body + 6972, uint8_t(transition));
     const auto flags = guest::Load8(base, movement + 642);
     guest::Store8(base, movement + 642, (flags & ~4u) | motion.contact_flag);
     for (int j = 0; j < 3; ++j) {
@@ -1486,17 +1489,17 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement slot={} frame={} offset={},{} mm",
             request, applied.load(), selected->x_mm, selected->z_mm);
       } else {
-        unsigned count = 0;
-        const auto table = SupplyTable(base, count);
+        unsigned supply_count = 0;
+        const auto table = SupplyTable(base, supply_count);
         std::array<Pose, SupplyPoints::capacity> points{};
-        if (!table) count = 0;
-        for (unsigned i = 0; i < count; ++i) {
+        if (!table) supply_count = 0;
+        for (unsigned i = 0; i < supply_count; ++i) {
           const auto xyz = table + 64 * (i + 1);
           points[i] = {guest::LoadFloat(base, xyz), guest::LoadFloat(base, xyz + 4),
                        guest::LoadFloat(base, xyz + 8), 100};
         }
         const auto unlocked = AvailableSupplies();
-        const auto index = AdmissionSupply(agents, unlocked, std::span(points).first(count));
+        const auto index = AdmissionSupply(agents, unlocked, std::span(points).first(supply_count));
         if (!index) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement unavailable slot={} frame={}", request, applied.load());
           return;

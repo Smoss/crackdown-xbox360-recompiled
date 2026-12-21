@@ -63,6 +63,7 @@ bool Mp16TrafficTest();
 bool Mp16BubbleTest();
 bool Mp16JoinTest();
 bool Mp16CheckpointJoinTest();
+bool Mp16IdleJoinTest();
 bool Mp16DocksJoinTest();
 bool Mp16MultiJoinTest();
 bool Mp16SupplyJoinTest();

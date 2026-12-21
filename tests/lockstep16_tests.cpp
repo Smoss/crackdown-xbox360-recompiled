@@ -1275,6 +1275,19 @@ void TestReplay() {
         CHECK(!jip::AgentAnimation::Decode(data, 3, 1500, full.hash));
         data.resize(idle.size());
         CHECK(!jip::AgentAnimation::Decode(data, 3, 1500, full.hash));
+        for (bool bit : {false, true}) {
+          auto flagged = regenerated;
+          flagged.transition_bit5 = bit;
+          auto record = flagged.Encode(3, 1500, full.hash);
+          CHECK(record.size() == jip::AgentAnimation::flags_bytes);
+          CHECK(jip::AgentAnimation::Decode(record, 3, 1500, full.hash) == flagged);
+          record.back() = 2;
+          CHECK(!jip::AgentAnimation::Decode(record, 3, 1500, full.hash));
+          record.pop_back();
+          CHECK(!jip::AgentAnimation::Decode(record, 3, 1500, full.hash));
+          flagged.selectors.reset();
+          CHECK(!flagged.Valid());
+        }
         regenerated.idle_remaining.reset();
         CHECK(!regenerated.Valid());
       }
@@ -1501,6 +1514,16 @@ void TestJoin() {
     stationary.Observe(jip::setup_ticks, Pose{2, 0, 0, 100});
     moving.Observe(jip::setup_ticks - 1, Pose{0, 0, -2, 100});
     CHECK(!stationary.moved && moving.moved);
+    jip::Checkpoint capture;
+    CHECK(!stationary.CanRestore(capture));
+    capture.animations[2].transition_bit5 = true;
+    CHECK(!stationary.CanRestore(capture));
+    capture.animations[1] = {};
+    CHECK(!stationary.CanRestore(capture) && moving.CanRestore(capture));
+    for (bool flag : {false, true}) {
+      capture.animations[1].transition_bit5 = flag;
+      CHECK(stationary.CanRestore(capture));
+    }
     jip::CheckpointInputs inputs;
     std::vector<uint32_t> ticks;
     auto submit = [&](const Frame& f) { ticks.push_back(f.tick); return true; };

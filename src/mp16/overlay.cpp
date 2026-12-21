@@ -129,6 +129,11 @@ struct Session {
   jip::CheckpointSender checkpoint_sender;
   jip::CheckpointChoice checkpoints;
   jip::CheckpointLaunch checkpoint_launch;
+
+  bool PrepareCheckpoint() {
+    return history && history->rolling && history->checkpoint &&
+           checkpoint_launch.CanRestore(*history->checkpoint) && checkpoint_sender.Prepare(*history);
+  }
   int checkpoint_recipient = 0;
   bool RollingRoom() const {
     const auto& start = lobby.settings;
@@ -380,7 +385,7 @@ struct Session {
       // snapshot. Never change the export during an active transfer.
       if (checkpoint_recipient && !admission && !party.member(checkpoint_recipient)) {
         checkpoint_recipient = 0;
-        if (history && history->rolling) checkpoint_sender.Prepare(*history);
+        PrepareCheckpoint();
       }
       int from;
       netplay::LobbyDatagram d;
@@ -548,10 +553,8 @@ struct Session {
         const auto tick = engine->tick();
         if (history && history->rolling && !checkpoint_launch.moved) {
           checkpoint_launch.Observe(tick, feed.players[0]);
-          if (tick >= jip::setup_ticks) {
-            history->rolling = false;
-            CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint fallback stationary host tick={}", tick);
-          }
+          if (tick == jip::setup_ticks && !checkpoint_launch.moved)
+            CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint stationary host tick={}", tick);
         }
         if (Mp16TagTest() && tick <= 2100)
           tag_requested = (tick >= 90 && tick < 300) || (tick >= 1500 && tick < 1710) ||
@@ -584,7 +587,7 @@ struct Session {
             CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint tick={} retained={}", captured_tick, retained);
             // A moving vehicle or active animation can disqualify this
             // capture. Keep the last usable export until its tail expires.
-            if (retained && history->rolling && !checkpoint_recipient && checkpoint_sender.Prepare(*history))
+            if (retained && !checkpoint_recipient && PrepareCheckpoint())
               CRACKDOWN_ONLINE_EVENT("[MP16]", "checkpoint ready tick={} first={} frames={}",
                                      captured_tick, history->first_tick, history->frames.size());
           }
@@ -694,7 +697,7 @@ struct Session {
         }
         recorder.Input(*f);
         if (history && (!admission || !closed || f->tick < admission->tick)) history->Input(*f);
-        if (Mp16JoinTest() && !Mp16DocksJoinTest() && ((slot == 1 && f->tick == 90) ||
+        if (Mp16JoinTest() && !Mp16DocksJoinTest() && ((slot == 1 && f->tick == 90 && !Mp16IdleJoinTest()) ||
             (admission && f->tick == admission->tick + 160 &&
              (Mp16OccupiedJoinTest() ? admission->slot == 4 && (slot == 3 || slot == 4)
                                      : slot == admission->slot))))
@@ -1156,11 +1159,7 @@ void Panel(Session& state, const std::optional<online::Party>& party) {
     }
   } else if (state.engine) {
     if (state.history && state.RollingRoom() && !state.closed) {
-      if (!state.history->rolling)
-        ImGui::TextWrapped("No early host movement detected. Launch replay only. Joins expire five minutes after launch.");
-      else if (!state.checkpoint_launch.moved)
-        ImGui::TextWrapped("Host, run a few steps now to enable rolling checkpoints.");
-      else if (state.checkpoint_recipient || state.checkpoint_sender.CanOffer(*state.history))
+      if (state.checkpoint_recipient || state.checkpoint_sender.CanOffer(*state.history))
         ImGui::Text("Checkpoint at tick %u   Replay history: %zu / %u", state.checkpoint_sender.tick,
                     state.history->frames.size(), jip::max_ticks);
       else if (state.history->last_vehicle_motion)
