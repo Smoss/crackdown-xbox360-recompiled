@@ -1704,6 +1704,71 @@ void TestJoin() {
       CHECK(traffic.last_vehicle_motion == saved.tick + 3);
       CHECK(sender.CanOffer(source));
     }
+    {
+      auto garage = source;
+      garage.checkpoint.reset();
+      auto parked = saved;
+      parked.parked = ParkedFrame{saved.tick, 57, {}};
+      parked.parked->stream_cursor = 0;
+      WorldFrame boundary;
+      boundary.frame = saved.tick;
+      boundary.checksum = 57;
+      boundary.counted = 5;
+      for (uint32_t id : {1u, 2u}) {
+        Car car;
+        car.id = id;
+        car.type = ParkedCar::type;
+        car.health = 170.f;
+        for (int i = 0; i < 3; ++i) car.basis[i][i] = 1;
+        boundary.cars.push_back(car);
+        parked.parked->cars[id].suspension.emplace().fill(.01f);
+      }
+      auto& bytes = garage.frames.back().world;
+      bytes = boundary.Encode(733);
+      bytes.front() = jip::snapshot;
+      CHECK(garage.Retain(parked));
+      jip::CheckpointSender transfer;
+      CHECK(transfer.Prepare(garage));
+      auto next = boundary;
+      next.checksum = next.counted = 0;
+      std::swap(next.cars[0], next.cars[1]);
+      next.cars[0].position[1] = .06f;
+      next.cars[0].velocity[1] = .2f;
+      next.cars[0].spin[0] = .09f;
+      auto append = [&](jip::History& h, WorldFrame sample) {
+        sample.frame = h.End();
+        h.Input(Frame{sample.frame, 7, false, 4, h.cursor.hash});
+        h.World(sample.Encode(733));
+        CHECK(h.valid);
+      };
+      append(garage, next);
+      CHECK(garage.last_vehicle_motion == saved.tick + 1);
+      CHECK(transfer.CanOffer(garage) && transfer.Prepare(garage));
+      auto reject = [&](auto edit) {
+        auto altered = next;
+        edit(altered);
+        auto history = garage;
+        append(history, altered);
+        append(history, next);
+        CHECK(!transfer.CanOffer(history) && !transfer.Prepare(history));
+      };
+      reject([](auto& w) { w.cars.pop_back(); });
+      reject([](auto& w) { w.cars[0].id = 3; });
+      reject([](auto& w) { w.cars[0].type++; });
+      reject([](auto& w) { w.cars[0].origin[0] += 1; });
+      reject([](auto& w) { w.cars[0].position[1] += .06f; });
+      reject([](auto& w) { w.cars[0].velocity[0] = 1; });
+      reject([](auto& w) { w.cars[0].spin[2] = 1; });
+      reject([](auto& w) { w.cars[0].health -= 1; });
+      reject([](auto& w) { w.cars[0].wreck = true; });
+      auto legacy = source;
+      legacy.checkpoint.reset();
+      legacy.frames.back().world = bytes;
+      parked.parked->stream_cursor.reset();
+      CHECK(legacy.Retain(parked));
+      append(legacy, next);
+      CHECK(!transfer.CanOffer(legacy));
+    }
     // A newer capture may still be in motion. The last complete export
     // must remain readable until the corresponding world pairs expire.
     if (source.checkpoint) {

@@ -69,13 +69,13 @@ struct CheckpointSender {
   }
 
   bool CanOffer(const History& history) const {
-    return tick && tick > history.last_vehicle_motion && history.Find(tick);
+    return tick && history.valid && history.CanReplayVehicles(tick) && history.Find(tick);
   }
 
   bool Prepare(const History& history) {
     if (!history.valid || !history.checkpoint || !history.joins.empty()) return false;
     const auto& cp = *history.checkpoint;
-    if (cp.tick <= history.last_vehicle_motion || cp.tick <= settled_ticks ||
+    if (!history.CanReplayVehicles(cp.tick) || cp.tick <= settled_ticks ||
         !history.Find(cp.tick) || cp.tick >= history.Limit() ||
         cp.resume.settings.mask != history.cursor.mask || !cp.action_random || !cp.equipment ||
         cp.animations.empty() || SetupDuration(cp) != settled_ticks) return false;

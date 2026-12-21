@@ -322,11 +322,18 @@ def check_fast_output(log, tick):
     print(f"Replay skipped {events[0][1]} draws and muted {events[0][2]} mixer frames through tick {tick}.")
 
 
-def check_parked_wake(source, comparison, first, end):
+def check_parked_wake(source, comparison, first, end, offered_to=None):
     """Require an actual parked-to-moving transition during checkpoint catch-up."""
     wakes = re.findall(r"\[MP16\] checkpoint wake car=(\d+) frame=(\d+)", comparison)
     if not wakes or len(wakes) != len(set(wakes)):
         raise ValueError("missing or repeated parked car activation")
+
+    if offered_to is not None:
+        offers = re.findall(
+            rf"join checkpoint offer seat={offered_to} tick={first} bytes=\d+ motion=(\d+)", source)
+        if len(offers) != 1 or not min(int(t) for _, t in wakes) < int(offers[0]) <= end:
+            raise ValueError("expected a parked checkpoint offered after the first vehicle wake")
+        print(f"Host offered checkpoint {first} after vehicle motion at {offers[0]}.")
 
     def cars(log):
         result = {}
@@ -1925,6 +1932,7 @@ def main():
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
     parser.add_argument("--docks-join", action="store_true", help="require docks traffic, regeneration and full object parity")
+    parser.add_argument("--offer-after-wake", action="store_true", help="require a new live offer after a parked car starts moving")
     parser.add_argument("--parked-wake", action="store_true", help="verify a parked car wakes during checkpoint catch-up")
     parser.add_argument("--checkpoint-join", action="store_true", help="require a checkpoint transfer to a late or returning player")
     parser.add_argument("--late-seat", type=int, choices=(4, 6), help="verify JoinTest replay and live handoff")
@@ -1933,6 +1941,10 @@ def main():
     parser.add_argument("--resume-from", type=Path, help="checkpoint export log or originating live host log")
     parser.add_argument("--checkpoints", action="store_true", help="check on-foot campaign snapshots in a replay or before a late join")
     args = parser.parse_args()
+    if args.offer_after_wake:
+        if not (args.checkpoint_join or args.rolling_join):
+            parser.error("--offer-after-wake requires --checkpoint-join or --rolling-join")
+        args.parked_wake = True
     if args.parked_wake and not (args.resume_objects or args.checkpoint_join or args.rolling_join):
         parser.error("--parked-wake requires --resume-objects, --checkpoint-join or --rolling-join")
     if args.resume_objects and not args.resume_from:
@@ -2084,7 +2096,8 @@ def main():
             raise ValueError("checkpoint follows the last verified pre-admission sample")
         checkpoint_timing(logs[resumed], first, expected[recipient], recipient)
         if args.parked_wake:
-            check_parked_wake(logs[by_slot[1]], logs[resumed], first, boundary)
+            check_parked_wake(logs[by_slot[1]], logs[resumed], first, boundary,
+                              recipient if args.offer_after_wake else None)
         if returning:
             source = logs[by_slot[1]]
             if first >= removed:

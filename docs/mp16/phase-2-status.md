@@ -3422,3 +3422,33 @@ a driver in transit.
 $logs = 1701..1704 | ForEach-Object { "build/mp16-evidence/1701/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 205 --late-seat 4 --docks-join --checkpoint-join --parked-wake --fast-output --drop 4 @logs
 ```
+
+### Offering a checkpoint after garage cars settle
+
+The earlier wake test started the transfer before the wake. A new
+request after motion previously had to wait for the next checkpoint
+or replay from launch. The host now tracks the complete vehicle list
+from a current PAR4 capture. Until the next capture, small suspension
+movements can use the existing wake replay. The host compares every
+frame with the captured pose, including when vehicle order changes.
+An ID, type, origin, health or roster change, a wreck or a blast ends
+the exception. Limits are 0.10 m from the parked position, 0.25 m/s,
+0.10 rad/s and a 0.02 difference in each basis vector. These limits
+select a replay source only. All object checks still require exact
+agreement.
+
+For logs 1705–1708, launch the first three docks players and start the
+fourth around host tick 4,410. The offer must occur after the wake and
+before the next checkpoint. The host offered 4,500 after motion through
+5,024. Seat four restored in 1.69 seconds, replayed 1,425 ticks in
+6.62 seconds and joined at 5,925 with hash `BDC960C9AD5E2D0A`.
+The receiver matched 576 individual checks before admission. Each
+guest matched 247 checks after admission through 6,480. All three
+survivors detached seat four at 6,558 and matched through 6,870.
+The check rejected the earlier offer in 1701–1704 and changes to the
+motion timestamp that put it outside the replayed wake interval.
+
+```powershell
+$logs = 1705..1708 | ForEach-Object { "build/mp16-evidence/1705/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 216 --late-seat 4 --docks-join --checkpoint-join --offer-after-wake --fast-output --drop 4 @logs
+```
