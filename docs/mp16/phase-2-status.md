@@ -11,7 +11,7 @@ failed attempts that later runs superseded.
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat, cooldown and renewed threat after repeated district changes, and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
-| 2B · Campaign | Personal skills, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
+| 2B · Campaign | Personal skills, changed weapon unlocks on reconnect in TU6 and retail, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Confirmed first movement and animation after reconnecting with agility and hidden orbs in TU6. Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, reconnect animation and a sixth player joining and leaving a live world | Broader gameplay coverage. Retail and TU6 use separate rooms |
@@ -4416,3 +4416,31 @@ $dir = "build/mp16-evidence/2222"
 $logs = 2222,2223,2225,2226 | ForEach-Object { "$dir/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 103 --fast-output --checkpoint-join --reconnect-from "$dir/crackdown_2224.log" --reconnect-run --reconnect-animation @logs
 ```
+
+### 2B and 2C · Personal weapons on return
+
+Start four fresh profiles with `-AutoRoom -StreetLevel -SkillTest -ReconnectTest`
+and a shared `-Run` name. Close seat three after frame 420, then restart
+that profile with the same options plus `-WeaponTest`. After the first
+return run, use Leave room on the host and wait for all guest saves.
+Pass `--reconnect-weapons --reconnect-run --reconnect-animation` to
+the parity checker with the original third log as `--reconnect-from`
+and the four final logs as positional arguments.
+
+Runs 2231–2235 exposed a test bug. Replay uses the first agent to
+simulate the launch, so using the planned spawn for test data gave
+the returning guest seat one's skill level and weapon bit. The test
+now selects both by campaign owner. The following runs started with
+stock weapons and added bit 5 to seat three during local profile loading.
+
+| Build and logs | Detach / return | First run | Last frame checked | All saves acknowledged |
+| --- | --- | --- | --- | --- |
+| TU6 2236–2240 | 599 / 1960 | 16.51 m | 2640 | 2750 |
+| Retail 2241–2245 | 570 / 1976 | 16.07 m | 2670 | 2798 |
+
+In each room all four peers agreed on every seat's unlock flags at
+admission, 31 movement samples and the animation changes. The four
+campaign files retained individual skill records and selections 2, 1, 18.
+Only seat three saved the extra flag. This exercises a staged unlock
+during a short replay from launch. Earning a weapon during a mission
+and returning from a rolling checkpoint remain separate cases.

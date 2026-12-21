@@ -217,6 +217,14 @@ struct Session {
 
   void Adopt(Start settings, OrbProfiles orbs) {
     admission->Apply(settings);
+    if (Mp16StreamingTest()) {
+      for (int seat = 1; seat <= kSeats; ++seat) {
+        if (!(settings.mask & Bit(seat))) continue;
+        const auto& w = settings.weapons[seat-1];
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "join armory seat={} tick={} mask={}",
+                               seat, admission->tick, w[0] | w[1]<<8 | w[2]<<16);
+      }
+    }
     orbs[admission->slot-1] = admission->orbs;
     lobby.Adopt(settings, orbs);
     requested |= Bit(admission->slot);

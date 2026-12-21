@@ -1407,19 +1407,47 @@ def stock_catalog(log):
     return (19, 0x020007) if save_version(log) == 4 else (24, 0xfa0007)
 
 
+def check_weapon_save(path, log, mask):
+    count, _ = stock_catalog(log)
+    data = sandbox_save(path, log)[0].read_bytes()
+    weapons = campaign_records(path, data, 17, save_version(log))
+    flags = bytes((mask >> i) & 1 for i in range(count))
+    if len(weapons) != 1 or weapons[0][1] != flags + struct.pack(">III", 2, 1, 18):
+        raise ValueError(f"{path}: incorrect personal weapon unlocks or selections")
+
+
+def check_reconnect_weapons(paths, runs, original, seat, tick):
+    if len(paths) != 4:
+        raise ValueError("weapon reconnect requires four seats")
+    _, stock = stock_catalog(original.read_text(encoding="utf8", errors="replace"))
+    masks = {s: stock for s in range(1, 5)}
+    launch = list(masks.items())
+    masks[seat] |= 1 << (2 + seat)
+    for path, (slot, *_) in zip([original, *paths], [(seat,), *runs]):
+        log = path.read_text(encoding="utf8", errors="replace")
+        rows = re.findall(r"weapon manifest seat=(\d+) mask=(\d+)", log)
+        copies = [launch, launch * 2] if slot == seat and path != original else [launch]
+        if [(int(s), int(m)) for s, m in rows] not in copies:
+            raise ValueError(f"{path}: unexpected launch armory {rows}")
+        if path == original:
+            continue
+        admitted = re.findall(r"join armory seat=(\d+) tick=(\d+) mask=(\d+)", log)
+        if [tuple(map(int, row)) for row in admitted] != [(s, tick, m) for s, m in masks.items()]:
+            raise ValueError(f"{path}: inconsistent armory at admission {admitted}")
+        check_skill_save(path, log, slot, None)
+        check_weapon_save(path, log, masks[slot])
+    print(f"All four peers admitted seat {seat}'s new unlock and saved individual skills and weapons.")
+
+
 def check_weapons(paths, runs):
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
-        count, stock = stock_catalog(log)
+        _, stock = stock_catalog(log)
         masks = {s: stock | (1 << (2+s)) for s in range(1, 5)}
         rows = re.findall(r"weapon manifest seat=(\d+) mask=(\d+)", log)
         if [(int(s), int(mask)) for s, mask in rows] != list(masks.items()):
             raise ValueError(f"{path}: incorrect weapon unlocks in launch manifest {rows}")
-        data = sandbox_save(path, log)[0].read_bytes()
-        weapons = campaign_records(path, data, 17, save_version(log))
-        flags = bytes((masks[slot] >> i) & 1 for i in range(count))
-        if len(weapons) != 1 or weapons[0][1] != flags + struct.pack(">III", 2, 1, 18):
-            raise ValueError(f"{path}: incorrect personal weapon unlocks or selections")
+        check_weapon_save(path, log, masks[slot])
     print("All four manifests and campaign files matched their individual Agency weapon unlocks.")
 
 
@@ -2450,6 +2478,7 @@ def main():
     parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
+    parser.add_argument("--reconnect-weapons", action="store_true", help="verify changed unlocks and all four saves")
     parser.add_argument("--reconnect-animation", action="store_true", help="also verify render binding and animation changes")
     parser.add_argument("--reconnect-run", action="store_true", help="verify the returning player's first forward input")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
@@ -2547,6 +2576,8 @@ def main():
             parser.error("--race-test requires slots 1 to 4 and at least 30 seconds")
         check_race(args.logs, args.driver, args.race_tie)
     returning = None
+    if args.reconnect_weapons and not args.reconnect_from:
+        parser.error("--reconnect-weapons requires --reconnect-from")
     if args.reconnect_animation and not args.reconnect_run:
         parser.error("--reconnect-animation requires --reconnect-run")
     if args.reconnect_run and not args.reconnect_from:
@@ -2635,6 +2666,8 @@ def main():
                 check_occupied_pad(args.logs, expected[first], last)
     if returning:
         expected[returning], removed = check_reconnect(args.logs, runs, args.reconnect_from, before, end)
+        if args.reconnect_weapons:
+            check_reconnect_weapons(args.logs, runs, args.reconnect_from, returning, expected[returning])
         if args.reconnect_run:
             check_reconnect_run(args.logs, runs, returning, expected[returning])
             if args.reconnect_animation:

@@ -464,6 +464,8 @@ std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
 }
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
+// Catch-up simulates seat one, but the local campaign still belongs to the joiner.
+int campaign_owner = 0;
 std::optional<Start> checkpoint_start;
 bool rolling_checkpoints = false;
 std::optional<jip::Checkpoint> pending_checkpoint, staged_restore;
@@ -535,6 +537,7 @@ std::optional<AgentSkills> LoadedSkills(WeaponUnlocks& weapons, OrbProfile& orbs
 void PrepareCampaign(const CampaignWorld& campaign, int slot) {
   std::lock_guard lock(mutex);
   session_campaign = campaign;
+  campaign_owner = slot;
   campaign_error = false;
   CRACKDOWN_ONLINE_EVENT("[MP16]", "host campaign slot={} bytes={}", slot, campaign.records.size());
 }
@@ -629,6 +632,7 @@ void SetInputSession(uint32_t next, int seat) {
     loaded_orbs = {};
     saved_skills.reset();
     session_campaign.reset();
+    campaign_owner = 0;
     starting_supplies.clear();
     new_agent = false;
     campaign_error = false;
@@ -1337,7 +1341,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
       if (!loaded_skills && planned && launching) {
         const auto skills = SkillsOf(campaign_controller);
         if (skills) {
-          const auto armory = ReadArmory(base, planned->slot);
+          const auto armory = ReadArmory(base, campaign_owner);
           if (!armory) {
             if (!campaign_error.exchange(true))
               CRACKDOWN_ONLINE_EVENT("[MP16]", "unsupported weapon catalog");
@@ -1346,11 +1350,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           loaded_weapons = armory->Unlocks();
           auto profile = saved_skills.value_or(AgentSkills::Read(base + skills));
           if (Mp16SkillTest()) {
-            profile.data[1] = profile.data[2] = uint8_t(planned->slot);
-            StoreBE32(profile.data.data(), 3, std::bit_cast<uint32_t>(planned->slot * .25f));
+            profile.data[1] = profile.data[2] = uint8_t(campaign_owner);
+            StoreBE32(profile.data.data(), 3, std::bit_cast<uint32_t>(campaign_owner * .25f));
           }
           CRACKDOWN_ONLINE_EVENT("[MP16]", "campaign skills slot={} valid={} mode={} levels={},{},{},{},{}",
-              planned->slot, profile.Valid(), profile.data[0], profile.data[2], profile.data[12],
+              campaign_owner, profile.Valid(), profile.data[0], profile.data[2], profile.data[12],
               profile.data[22], profile.data[32], profile.data[42]);
           if (profile.Valid()) loaded_skills = profile;
         }
