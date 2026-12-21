@@ -670,6 +670,11 @@ def check_reconnect_run(paths, runs, seat, tick):
     reference = None
     for path, (slot, *_) in zip(paths, runs):
         log = path.read_text(encoding="utf8", errors="replace")
+        # The three logged action indices are 3, 44 and 60. Only the
+        # first receives forward stick travel on the retail input bank.
+        count, forward = (70, "127,0,0") if save_version(log) == 4 else (78, "127,127,127")
+        if f"guest input pool initialized actions={count} " not in log:
+            raise ValueError(f"{path}: unexpected guest action count")
         samples = [(int(t), int(age), pad, tuple(map(float, xyz.split(","))))
                    for t, age, pad, xyz in re.findall(
                        rf"reconnect movement seat={seat} frame=(\d+) age=(\d+) forward=(\S+) xyz=(\S+)", log)]
@@ -683,9 +688,9 @@ def check_reconnect_run(paths, runs, seat, tick):
             captured = [(int(t)-tick, int(missing), pad) for t, missing, pad in re.findall(
                 rf"reconnect capture seat={seat} frame=(\d+) missing=(\d+) forward=(\S+)", log)]
             if any(mask for _, mask, _ in captured) or not any(
-                    165 <= age <= 180 and pad == "127,127,127" for age, _, pad in captured):
+                    165 <= age <= 180 and pad == forward for age, _, pad in captured):
                 raise ValueError(f"{path}: forward input missing at the returning controller")
-    held = [age for _, age, pad, _ in reference if pad == "127,127,127"]
+    held = [age for _, age, pad, _ in reference if pad == forward]
     if len(held) < 6 or held[0] < 160 or held[-1] > 220:
         raise ValueError("returning seat did not receive the initial forward input")
     # Falling onto the pad alone must not count as a successful run.
@@ -2445,7 +2450,7 @@ def main():
     parser.add_argument("--spawn-quota", type=int, choices=(8, 32), help="require matching spawn limits at this budget")
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
-    parser.add_argument("--reconnect-animation", action="store_true", help="also verify TU6 render binding and animation changes")
+    parser.add_argument("--reconnect-animation", action="store_true", help="also verify render binding and animation changes")
     parser.add_argument("--reconnect-run", action="store_true", help="verify the returning player's first forward input")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
     parser.add_argument("--stagger-supply", action="store_true", help="verify staggered rooftop arrivals before a supply join")

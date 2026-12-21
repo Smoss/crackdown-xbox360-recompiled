@@ -1,5 +1,7 @@
 run make_costume_pool sub_825A4498
 host render_pool_tag sub_825A3D68
+value kAnimationLookupSlot 0x528
+value kAnimationKindSlot 0x43C
 run bind_agent_animation sub_822CB320
 host reset_animation_state sub_8230EC40
 host select_animation_map sub_822395E0

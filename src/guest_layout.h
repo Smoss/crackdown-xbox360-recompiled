@@ -44,6 +44,10 @@ struct GuestLayout {
   uint32_t character_visible;
   uint32_t character_model;
   uint32_t character_actor;
+  uint32_t animation_manager;
+  uint32_t character_animation;
+  uint32_t character_animation_map;
+  uint32_t character_animation_clip;
   uint32_t character_distance;
   uint32_t character_lod;
   uint32_t character_owner;
@@ -220,6 +224,10 @@ inline constexpr GuestLayout kLayoutBase = {
     .character_visible = 888,
     .character_model = 9400,
     .character_actor = 4672,
+    .animation_manager = 0x82DE23D4,
+    .character_animation = 6560,
+    .character_animation_map = 8272,
+    .character_animation_clip = 6804,
     .character_distance = 9024,
     .character_lod = 9035,
     .character_owner = 5148,
@@ -354,7 +362,6 @@ inline constexpr uint32_t kTu6Action15Vtable = 0x8208E518;
 inline constexpr uint32_t kTu6CharacterImpulseReturn = 0x822E0890;
 inline constexpr uint32_t kTu6VehiclePhysicsVtable = 0x820BC5A8;
 inline constexpr uint32_t kTu6AgentDriftVtable = 0x8208C6D4;
-inline constexpr uint32_t kTu6AnimationManager = 0x82E7981C;
 inline constexpr uint32_t kTu6Action12Vtable = 0x8208D230;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
@@ -393,6 +400,10 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .character_visible = 892,
     .character_model = 7448,
     .character_actor = 3008,
+    .animation_manager = 0x82E7981C,
+    .character_animation = 4560,
+    .character_animation_map = 6240,
+    .character_animation_clip = 4772,
     .character_distance = 7028,
     .character_lod = 7069,
     .character_owner = 3184,

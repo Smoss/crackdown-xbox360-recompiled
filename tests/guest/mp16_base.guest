@@ -1,3 +1,8 @@
+value kAnimationLookupSlot 0x50C
+value kAnimationKindSlot 0x438
+run bind_agent_animation sub_822A2688
+host reset_animation_state sub_822DDE48
+host select_animation_map sub_82215F90
 run gang_event sub_823C69E8
 run gang_decay sub_823C6C88
 run set_rating sub_823CA378

@@ -134,6 +134,10 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_city_characters"] = [](const GuestLayout& l) { return l.city_characters; };
   a["mp16_character_visible"] = [](const GuestLayout& l) { return l.character_visible; };
   a["mp16_character_model"] = [](const GuestLayout& l) { return l.character_model; };
+  a["mp16_animation_manager"] = [](const GuestLayout& l) { return l.animation_manager; };
+  a["mp16_character_animation"] = [](const GuestLayout& l) { return l.character_animation; };
+  a["mp16_character_animation_map"] = [](const GuestLayout& l) { return l.character_animation_map; };
+  a["mp16_character_animation_clip"] = [](const GuestLayout& l) { return l.character_animation_clip; };
   a["mp16_character_actor"] = [](const GuestLayout& l) { return l.character_actor; };
   a["mp16_character_distance"] = [](const GuestLayout& l) { return l.character_distance; };
   a["mp16_character_lod"] = [](const GuestLayout& l) { return l.character_lod; };
@@ -278,7 +282,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_character_impulse_return", crackdown::kTu6CharacterImpulseReturn},
       {"mp16_vehicle_physics_vtable", crackdown::kTu6VehiclePhysicsVtable},
       {"mp16_agent_drift_vtable", crackdown::kTu6AgentDriftVtable},
-      {"mp16_animation_manager", crackdown::kTu6AnimationManager},
       {"mp16_action12_vtable", crackdown::kTu6Action12Vtable},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},

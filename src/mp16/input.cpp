@@ -788,14 +788,20 @@ static uint32_t CheckpointClock(uint8_t* base) {
   return guest::Plausible(clock) && mem.Writable(clock, 36) ? clock : 0;
 }
 
-// The TU6 agent has a state machine at +4368 and its animation
-// controller at +4560. Validate the owner links before accessing it.
-static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
+// Both builds embed the animation controller 192 bytes after the
+// state machine. Check both back-pointers before binding a late Agent.
+static bool OwnsAnimationController(uint8_t* base, uint32_t body, bool write) {
   const auto mem = guest::CheckedMemory::ForGuestThread();
-  return Layout().campaign_version == 6 && guest::Plausible(body) &&
-         (write ? mem.Writable(body, 5760) : mem.Readable(body, 5760)) &&
-         guest::Load32(base, body + 4368 + 16) == body &&
-         guest::Load32(base, body + 4560 + 20) == body;
+  const auto offset = Layout().character_animation;
+  const auto bytes = Layout().character_animation_map + 8;
+  return guest::Plausible(body) && (write ? mem.Writable(body, bytes) : mem.Readable(body, bytes)) &&
+         guest::Load32(base, body + offset - 192 + 16) == body &&
+         guest::Load32(base, body + offset + 20) == body;
+}
+
+// Checkpoint capture and restore still require the TU6 action layout.
+static bool AnimationOwner(uint8_t* base, uint32_t body, bool write) {
+  return Layout().campaign_version == 6 && OwnsAnimationController(base, body, write);
 }
 
 // The table has a vacant slot before action 12. Its owner is the
@@ -845,7 +851,7 @@ static std::optional<MotionLinks> AgentMovement(uint8_t* base, uint32_t body, bo
     const auto track = body + 4768 + layer*176;
     if (guest::Load32(base, track) != inactive || guest::Load32(base, track + 4) != UINT32_MAX) return {};
   }
-  const auto manager = guest::Load32(base, kTu6AnimationManager);
+  const auto manager = guest::Load32(base, Layout().animation_manager);
   if (!guest::Plausible(manager) || !mem.Readable(manager, 4040)) return {};
   const auto active = guest::Load32(base, manager + 4032);
   const auto index = guest::Load32(base, body + 4564);
@@ -1699,13 +1705,14 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             // and render object but no animation maps. Finish the native
             // character setup before the first action is evaluated.
             const auto body = link - 32;
-            if (joining && calls.bind_agent_animation && AnimationOwner(base, body, true) &&
-                guest::Plausible(guest::Load32(base, body + 4568)) &&
-                mem.Writable(body, 6248) && !guest::Load32(base, body + 6240) &&
-                !guest::Load32(base, body + 6244) && guest::Plausible(guest::Load32(base, body + 368))) {
+            const auto maps = body + Layout().character_animation_map;
+            if (joining && calls.bind_agent_animation && OwnsAnimationController(base, body, true) &&
+                guest::Plausible(guest::Load32(base, body + Layout().character_animation + 8)) &&
+                !guest::Load32(base, maps) && !guest::Load32(base, maps + 4) &&
+                guest::Plausible(guest::Load32(base, body + 368))) {
               invoke(calls.bind_agent_animation, body);
               CRACKDOWN_ONLINE_EVENT("[MP16]", "join animation slot={} frame={} maps={:08X}/{:08X}",
-                  request, remote.spawned, guest::Load32(base, body + 6240), guest::Load32(base, body + 6244));
+                  request, remote.spawned, guest::Load32(base, maps), guest::Load32(base, maps + 4));
             }
             AgentSkills profile;
             {
@@ -2647,10 +2654,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           const auto age = f.tick - start;
           if (!roster.controllers[i] || start <= 30 || age < 150 || age > 300 || age % 5) continue;
           const auto body = roster.characters[i];
-          if ((age == 150 || age == 180 || age == 300) && AnimationOwner(base, body, false)) {
+          if ((age == 150 || age == 180 || age == 300) && OwnsAnimationController(base, body, false)) {
             const auto mem = guest::CheckedMemory::ForGuestThread();
-            const auto animation_manager = guest::Load32(base, kTu6AnimationManager);
-            const auto index = guest::Load32(base, body + 4564);
+            const auto animation_manager = guest::Load32(base, Layout().animation_manager);
+            const auto index = guest::Load32(base, body + Layout().character_animation + 4);
             const auto objects = mem.Load32(animation_manager + 4020).value_or(0);
             const auto render = guest::Load32(base, body + 368);
             const bool bound = guest::Plausible(render) && guest::Plausible(objects) &&
@@ -2658,7 +2665,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
             static LogBudget animation(16, 1);
             WriteOnlineLog(animation, "[MP16]", std::format(
                 "reconnect animation seat={} frame={} age={} bound={} clip={}",
-                i+1, f.tick, age, bound, guest::Load32(base, body + 4772)), OnlineLogKind::kDetail);
+                i+1, f.tick, age, bound, guest::Load32(base, body + Layout().character_animation_clip)), OnlineLogKind::kDetail);
           }
           const auto pose = SamplePose(base, roster.controllers[i]);
           const auto& pad = f.pads[i];

@@ -14,6 +14,7 @@
 #include "guest/mp16_camera.h"
 #include "guest/mp16_world.h"
 #include "guest/mp16_actions.h"
+#include "guest/mp16_animation.h"
 #include "guest/mp16_grid.h"
 #include "guest/mp16_crowd.h"
 #include "guest/mp16_save.h"
@@ -97,6 +98,7 @@ constexpr uint32_t kActorIdentity = 0x82200040;
 constexpr uint32_t kDisplayQuery = 0x82200004, kDisplayNotify = 0x82200008;
 static uint32_t notified_controller, notified_value;
 void GuestIndirectCall(PPCContext& ctx, uint8_t* base, uint32_t target) {
+  if (AnimationVirtual(ctx, base, target)) return;
   if (SkillVirtual(ctx, base, target, kLayoutBase)) return;
   if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
@@ -216,6 +218,7 @@ int main() {
   if (!base) return 1;
   CheckPersonalRecords(base, kLayoutBase);
   CheckWorld(base, kLayoutBase);
+  CheckAgentAnimation(base, kLayoutBase);
   CheckActions(base, kLayoutBase);
   TestGrid(base);
   CheckTrackerOwner(base, kLayoutBase);

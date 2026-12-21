@@ -11,6 +11,7 @@
 #include "guest/mp16_camera.h"
 #include "guest/mp16_world.h"
 #include "guest/mp16_actions.h"
+#include "guest/mp16_animation.h"
 #include "guest/mp16_grid.h"
 #include "guest/mp16_crowd.h"
 #include "guest/mp16_save.h"
@@ -293,61 +294,8 @@ static void TestGangDecay(uint8_t* base) {
   StoreBE32(base + kGangs, 0, 0);
 }
 
-namespace {
-constexpr uint32_t agent = kHeap + 0x790000, animation_table = agent + 8192;
-constexpr uint32_t animation_system = agent + 12288, render_object = agent + 16384;
-constexpr uint32_t animation_lookup = 0x82200100, animation_kind = 0x82200104;
-constexpr uint32_t animation_attach = 0x82200108, animation_finish = 0x8220010C;
-unsigned animation_step;
-}  // namespace
-
-REX_EXTERN(reset_animation_state) {
-  CHECK(ctx.r3.u32 == agent + 4368 && ++animation_step == 1);
-}
-
-REX_EXTERN(select_animation_map) {
-  CHECK(ctx.r3.u32 == agent + 4560 && ctx.r4.u32 == agent + 18000 && ++animation_step == 3);
-  StoreBE32(base + ctx.r3.u32, 1680, ctx.r4.u32);
-}
-
-static void CheckAgentAnimation(uint8_t* base) {
-  StoreBE32(base + kTu6AnimationManager, 0, animation_system);
-  StoreBE32(base + animation_system, 408 + 4 * 2, agent + 19000);
-  StoreBE32(base + agent, 0, animation_table);
-  StoreBE32(base + agent, 368, render_object);
-  StoreBE32(base + agent, 4560, animation_table + 2048);
-  StoreBE32(base + animation_table, 1320, animation_lookup);
-  StoreBE32(base + animation_table, 1084, animation_kind);
-  StoreBE32(base + animation_table, 2048 + 12, animation_attach);
-  StoreBE32(base + animation_table, 444, animation_finish);
-  auto ctx = Registers(agent);
-  bind_agent_animation(ctx, base);
-  CHECK(ctx.r3.u32 == 1 && animation_step == 6);
-  CHECK(LoadBE32(base + agent, 6240) == agent + 18000);
-  CHECK(LoadBE32(base + agent, 6244) == agent + 19000);
-  StoreBE32(base + kTu6AnimationManager, 0, 0);
-}
-
 void GuestIndirectCall(PPCContext& ctx, u8* base, u32 target) {
-  if (target == animation_lookup) {
-    CHECK(ctx.r3.u32 == agent && ++animation_step == 2);
-    ctx.r3.u64 = agent + 18000;
-    return;
-  }
-  if (target == animation_kind) {
-    CHECK(ctx.r3.u32 == agent && ++animation_step == 4);
-    ctx.r3.u64 = 2;
-    return;
-  }
-  if (target == animation_attach) {
-    CHECK(ctx.r3.u32 == agent + 4560 && ctx.r4.u32 == render_object && ++animation_step == 5);
-    CHECK(LoadBE32(base + agent, 6244) == agent + 19000);
-    return;
-  }
-  if (target == animation_finish) {
-    CHECK(ctx.r3.u32 == agent && ++animation_step == 6);
-    return;
-  }
+  if (AnimationVirtual(ctx, base, target)) return;
   if (SkillVirtual(ctx, base, target, kLayoutTitleUpdate6)) return;
   if (FacingVirtual(ctx, target)) return;
   if (guest_test::CrowdVirtual(ctx, target)) return;
@@ -395,7 +343,7 @@ int main() {
   CheckPersonalRecords(base, kLayoutTitleUpdate6);
   CheckWorld(base, kLayoutTitleUpdate6);
   CheckWake(base);
-  CheckAgentAnimation(base);
+  CheckAgentAnimation(base, kLayoutTitleUpdate6);
   CheckActions(base, kLayoutTitleUpdate6);
   CheckLocalViews(base, kLayoutTitleUpdate6);
   TestGrid(base);

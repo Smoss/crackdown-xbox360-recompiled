@@ -14,7 +14,7 @@ failed attempts that later runs superseded.
 | 2B · Campaign | Personal skills, recovery of unsaved orb XP on reconnect, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Confirmed first movement and animation after reconnecting with agility and hidden orbs in TU6. Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
-| 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
+| 2E · Retail build | Four-player shared world, campaign reload, driving, staged squad targeting through death and respawn, reconnect animation and a sixth player joining and leaving a live world | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
 Start with the [Windows setup](status.md#running-the-diagnostic-on-windows).
 Use matching builds on all machines. The scripted tests use disposable
@@ -4370,4 +4370,49 @@ and received the last acknowledgement at 3313.
 $dir = "build/mp16-evidence/2206"
 $logs = 2206,2208,2209,2210 | ForEach-Object { "$dir/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 107 --fast-output --checkpoint-join --reconnect-from "$dir/crackdown_2207.log" --reconnect-run --reconnect-animation @logs
+```
+
+### 2E · Retail animation and live admission
+
+Retail 822A2688 and TU6 822CB320 use the same setup sequence. The
+state machine starts at 6368 and 4368 respectively. The animation
+controller follows 192 bytes later. Its first clip is at character
+offset 6804 or 4772, and the two map pointers start at 8272 or 6240.
+Both routines attach the character's render object to the animation
+manager. The shared guest fixture runs each extracted registration
+routine against its own vtable slots and layout. The checkpoint action
+format remains TU6 only.
+
+Retail logs 2211–2215 used four fresh profiles with `-Base -AutoRoom
+-StreetLevel -ReconnectTest`. Seat three detached at 583 and replayed
+from launch to 1943. Registration filled both maps. All four peers
+agreed on clips 113006, 5001 and 2013 and the first 11.88 metres of
+movement. The checker verifies the input bank size before comparing
+actions 3, 44 and 60. Forward stick produced 127/0/0 in the 70-action
+retail bank and 127/127/127 in the 78-action TU6 bank.
+
+Retail logs 2216–2221 used `-Base -AutoRoom -StreetLevel -AutoSeats 6
+-JoinTest`. Seat six joined the running five-player world at 1963,
+moved on all six peers and disconnected at 2518. All five remaining
+games matched through 2820 and acknowledged shutdown by 3271. This
+smoke test verifies movement and dropout. The animation samples above
+come from the four-player reconnect.
+
+```powershell
+$dir = "build/mp16-evidence/2211"
+$logs = 2211,2212,2214,2215 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 146 --fast-output --reconnect-from "$dir/crackdown_2213.log" --reconnect-run --reconnect-animation @logs
+$logs = 2216..2221 | ForEach-Object { "build/mp16-evidence/2216/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 83 --late-seat 6 --fast-output --drop 6 @logs
+```
+
+The same release build restored a TU6 checkpoint in logs 2222–2226.
+Seat three detached at 1065, restored tick 900, returned at 2437 and
+ran 11.58 metres. All four peers matched the three animation samples
+and 286 individual object checks from 2460 through 3090.
+
+```powershell
+$dir = "build/mp16-evidence/2222"
+$logs = 2222,2223,2225,2226 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 103 --fast-output --checkpoint-join --reconnect-from "$dir/crackdown_2224.log" --reconnect-run --reconnect-animation @logs
 ```
