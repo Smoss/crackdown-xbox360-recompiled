@@ -465,6 +465,7 @@ std::optional<Armory> ReadArmory(uint8_t* base, int test_slot = 0) {
 std::optional<AgentSkills> saved_skills;
 std::optional<CampaignWorld> session_campaign;
 std::optional<Start> checkpoint_start;
+bool rolling_checkpoints = false;
 std::optional<jip::Checkpoint> pending_checkpoint, staged_restore;
 std::vector<Car> staged_cars;
 SupplyPoints last_supplies;
@@ -538,14 +539,16 @@ void PrepareCampaign(const CampaignWorld& campaign, int slot) {
   CRACKDOWN_ONLINE_EVENT("[MP16]", "host campaign slot={} bytes={}", slot, campaign.records.size());
 }
 
-void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs, int room_slots) {
+void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs, int room_slots, bool rolling) {
   std::lock_guard lock(mutex);
   planned.reset();
   // Each future player can choose a distinct preset. A full room may
   // reconnect once with a different preset. Keep the eight-model cap.
   reserved_costumes = settings.late_join ? std::max(1, room_slots - std::popcount(settings.mask)) : 0;
-  if (slot == 1 && orbs && !catching_up && (settings.late_join || Mp16ReplayTest() || Mp16RecordTicks()))
+  if (slot == 1 && orbs && !catching_up && (settings.late_join || Mp16ReplayTest() || Mp16RecordTicks())) {
     checkpoint_start = settings;
+    rolling_checkpoints = rolling && settings.late_join && Layout().campaign_version == 6;
+  }
   presets = settings.presets;
   launch_skills = settings.skills;
   if (orbs) {
@@ -1102,11 +1105,11 @@ static bool RestoreExpired(PPCContext& ctx, uint8_t* base, uint32_t scratch, uin
 
 static bool CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, const CombatRoster& roster) {
   if (f.tick < 150 || f.tick % 30 || f.tag || f.race.course || catching_up) return false;
-  if (f.tick >= jip::max_ticks && !Mp16CheckpointJoinTest() && !Mp16ReplayTest() && !Mp16RecordTicks()) return false;
   const auto supplies = AvailableSupplies();
   jip::Checkpoint cp;
   {
     std::lock_guard lock(mutex);
+    if (f.tick >= jip::max_ticks && !rolling_checkpoints && !Mp16ReplayTest() && !Mp16RecordTicks()) return false;
     if (!checkpoint_start || roster.session != epoch || checkpoint_start->mask != f.mask ||
         (f.tick != 150 && f.tick != Mp16ExportCheckpoint() && f.tick % 900 && supplies == last_supplies)) return false;
     cp.resume.settings = *checkpoint_start;
@@ -1177,7 +1180,8 @@ static bool CaptureCheckpoint(PPCContext& ctx, uint8_t* base, const Frame& f, co
 
 bool jip::StageRestore(const Checkpoint& checkpoint, std::vector<Car> cars) {
   std::lock_guard lock(mutex);
-  if ((!Mp16ReplayTest() && !(catching_up && Mp16CheckpointJoinTest())) ||
+  if ((!Mp16ReplayTest() && !(catching_up && Layout().campaign_version == 6 && checkpoint.action_random &&
+                            checkpoint.resume.settings.late_join && !checkpoint.resume.settings.keys)) ||
       checkpoint.resume.settings.epoch != epoch ||
       !checkpoint.Valid() || staged_restore || applied || !pending.empty()) return false;
   staged_restore = checkpoint;

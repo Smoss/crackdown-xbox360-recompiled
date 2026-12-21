@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests | Extend the local TU6 transfer test to moving traffic and broader player counts. The docks route missed two traffic vehicles at frame 900 |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. Manual F8 launch replay recovered after a rejected checkpoint | Verify more TU6 restores with idle agents, moving traffic and larger rooms. The docks route missed two traffic vehicles at frame 900 |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -896,7 +896,7 @@ foot near the Agency pad with its center clear. Each newcomer in turn finds
 the room, chooses a preset and readies up. Stay in the room until the
 new agent appears. An unsuccessful replay requires leaving the room.
 
-The host keeps at most 9,000 input and world pairs in memory. The
+By default the host keeps at most 9,000 input and world pairs from launch in memory. The
 public room closes to new joins when full, on departure of an active
 player or on expiration. Catch-up must finish before the five-minute
 limit. A new guest downloads a paged launch manifest, pulls windows
@@ -912,8 +912,9 @@ weapons and orbs. Missing roster packets trigger a retry before the
 replay can advance across that tick.
 
 This is the replay portion of 2C. Full rooms can now opt into a
-single reconnect instead (see below). Rolling checkpoint restore
-remains open. A slow machine can fail to catch up.
+single reconnect instead (see below). For the experimental rolling
+window see [TU6 checkpoint controls](#tu6-checkpoint-controls).
+A slow machine can fail to catch up.
 The checks cover tracked objects and inputs, not every AI
 or Havok internal. Spawning away from the landing pad, while driving
 or during combat is unverified. Test on a trusted network.
@@ -3081,4 +3082,58 @@ python tools/mp16-check-parity.py --seconds 110 --checkpoint-join --fast-output 
 $dir = "build/mp16-evidence/1586"
 $logs = 1586,1590,1588,1589 | ForEach-Object { "$dir/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 107 --checkpoint-join --fast-output --reconnect-from "$dir/crackdown_1587.log" @logs
+```
+
+### TU6 checkpoint controls
+
+On matching TU6 builds, use F8 in a trusted room with at least three
+seats. Start with the last seat empty for one late join, or fill the
+room for one reconnect. Enable **Allow late joins** or **Allow one
+reconnect**, then **Offer rolling checkpoints** before starting. Keep
+cars parked and agents on foot near the Agency pad. The host panel
+shows when a checkpoint is ready. For a reconnect, wait for that
+indicator before leaving. The returning player needs the original
+online identity.
+
+The newcomer selects **Use host checkpoints** before **Ready**.
+Both options start off in manual rooms. Retail, Keys and rooms starting
+with multiple vacancies have no rolling export. Guests can still replay
+from launch while that history is available. After launch history expires,
+joining requires a usable checkpoint. A failed restore requires leaving
+and retrying. The host releases the export when a pending guest leaves.
+A stalled partial transfer times out after 15 seconds without progress.
+
+Logs 1591–1595 used the F8 controls with no automated input. The host
+offered 47,536 bytes at tick 900. The fourth game restored all nine
+parked cars but rejected the first checksum with 12 objects on each
+side. The original three kept playing. A fresh fourth process left
+checkpoints off, replayed from launch and entered at 4,881. All four
+agreed on all 188 world samples through 5,640. After a two-second run,
+all three observers showed the fourth player at (1905, -1809) with
+0.00 m error, up from (1895, -1822). All three detached the controller
+at 5,684 and matched through 6,000. This run compares aggregate world
+checksums. It predates per-object logging at manual checkpoint boundaries.
+
+Logs 1596–1599 repeated the four-player test on the revised build
+with automated movement. Seat four restored the tick 900 checkpoint
+in 1.82 s, replayed 1,114 ticks in 5.80 s and joined at 2,014. All
+peers observed movement. The newcomer matched 456 object checks
+before admission and 208 afterwards through 2,490. The original two
+guests each matched 1,012 checks. The scripted host runs briefly near
+the start, so this does not resolve the idle manual mismatch.
+
+```powershell
+$logs = 1596..1599 | ForEach-Object { "build/mp16-evidence/1596/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 83 --late-seat 4 --checkpoint-join --fast-output @logs
+```
+
+Logs 1600–1603 tested a guest requesting a checkpoint from a host
+with offers disabled. The host retained the 150, 900 and 1,800
+captures locally. The guest automatically replayed from launch,
+joined at 1,985 and moved on every machine. All four matched through
+2,460.
+
+```powershell
+$logs = 1600..1603 | ForEach-Object { "build/mp16-evidence/1600/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 82 --late-seat 4 --checkpoints --fast-output @logs
 ```

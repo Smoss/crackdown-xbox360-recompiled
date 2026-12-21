@@ -4,9 +4,41 @@
 #include <sstream>
 
 namespace crackdown::mp16::jip {
-constexpr uint8_t checkpoint_pull = 39, checkpoint_page = 40;
+constexpr uint8_t checkpoint_pull = 39, checkpoint_page = 40, launch_expired = 41;
 constexpr unsigned max_checkpoint_bytes = 256 * 1024;
 constexpr unsigned checkpoint_window = 8;
+
+// A checkpoint describes the launch roster and can cover one change.
+// Successive admissions still need the complete history from launch.
+inline bool CheckpointRoom(CampaignFormat format, int slots, uint16_t mask, bool keys) {
+  return format.version == 6 && !keys && LaunchRoster::CanLaunch(slots, mask) &&
+         std::popcount(mask) >= slots - 1;
+}
+
+// Local opt-in belongs to one room only. Probe older hosts with an
+// ordinary manifest request when no checkpoint page has arrived.
+struct CheckpointChoice {
+  bool enabled = false, requested = false, expired = false;
+  double fallback_at = 0;
+
+  void Cancel() {
+    requested = expired = false;
+    fallback_at = 0;
+  }
+  bool Request(double now, bool partial) {
+    if (!enabled) return false;
+    if (!requested) {
+      requested = true;
+      fallback_at = now + 1;
+    }
+    if (partial || expired || now < fallback_at) return true;
+    fallback_at = now + 1;
+    return false;
+  }
+  bool Accept(CampaignFormat format, int slots, bool keys) const {
+    return enabled && requested && format.version == 6 && slots >= 3 && slots <= kSeats && !keys;
+  }
+};
 
 // Pin one immutable export for the duration of a join. New captures
 // must not replace pages that a slow receiver is still requesting.

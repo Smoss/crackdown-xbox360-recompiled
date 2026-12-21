@@ -1409,6 +1409,29 @@ void TestSequentialJoins() {
 
 void TestJoin() {
   {
+    CHECK(jip::CheckpointRoom({6}, 4, 7, false));
+    CHECK(jip::CheckpointRoom({6}, 4, 15, false));
+    CHECK(jip::CheckpointRoom({6}, 16, 32767, false));
+    CHECK(jip::CheckpointRoom({6}, 16, 65535, false));
+    CHECK(!jip::CheckpointRoom({6}, 4, 3, false));
+    CHECK(!jip::CheckpointRoom({6}, 4, 13, false));
+    CHECK(!jip::CheckpointRoom({4}, 4, 7, false));
+    CHECK(!jip::CheckpointRoom({6}, 4, 7, true));
+    jip::CheckpointChoice choice;
+    CHECK(!choice.Request(1, false) && !choice.Accept({6}, 4, false));
+    choice.enabled = true;
+    CHECK(!choice.Accept({6}, 4, false));
+    CHECK(choice.Request(2, false) && choice.Accept({6}, 4, false));
+    CHECK(!choice.Accept({4}, 4, false) && !choice.Accept({6}, 4, true));
+    CHECK(!choice.Accept({6}, 2, false) && !choice.Accept({6}, 17, false));
+    CHECK(!choice.Request(3, false));  // Probe launch replay on an older host.
+    CHECK(choice.Request(5, true));     // Never mix a partial export with launch.
+    choice.expired = true;
+    CHECK(choice.Request(6, false));
+    choice.Cancel();
+    CHECK(!choice.expired && !choice.Accept({6}, 4, false));
+  }
+  {
     jip::CheckpointSender sender;
     sender.tick = 900;
     sender.data.assign(9 * jip::page_bytes + 53, 'a');

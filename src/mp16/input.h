@@ -15,7 +15,8 @@ inline std::atomic<bool> launching{false};
 inline std::atomic<bool> keys_active{false};
 inline std::atomic<uint32_t> campaign_controller{0};
 inline std::atomic<unsigned> hud_frames{0};
-void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs = nullptr, int room_slots = 0);
+void ConfigureSpawn(const Start& settings, int slot, const OrbProfiles* orbs = nullptr, int room_slots = 0,
+                    bool rolling = false);
 bool OrbCollected(uint32_t pickup, int slot = 0);
 struct CampaignWorld;
 void PrepareCampaign(const CampaignWorld& world, int slot);

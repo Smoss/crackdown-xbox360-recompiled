@@ -466,8 +466,11 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
   WriteOnlineLog((Mp16ReplayTest() || catching_up) ? replay_checks : checks, "[MP16]", std::format(
       "checksum slot={} frame={} native={} entries={} counted={} missing={} bits={:016X}",
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
-  if (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16CheckpointJoinTest() || Mp16ReplayTest() || Mp16RoadTie() ||
-                              (publish && Mp16ExportCheckpoint() && sim.frame <= Mp16RecordTicks()))) {
+  // Keep the object breakdown at checkpoint boundaries in manual rooms
+  // as well, so a rejected restore can be compared with its source.
+  if ((sim.frame % 900 == 0 && (publish || catching_up)) ||
+      (Mp16StreamingTest() && (sim.frame <= 1200 || Mp16CheckpointJoinTest() || Mp16ReplayTest() || Mp16RoadTie() ||
+                              (publish && Mp16ExportCheckpoint() && sim.frame <= Mp16RecordTicks())))) {
     // One bounded line per comparison. A multi-line dump exceeds the
     // diagnostic rate limit and loses the very object that drifted.
     std::string values;
@@ -649,7 +652,7 @@ static void DriveRoadTest(const Car& car, uint32_t frame, unsigned next, float e
 
 void PreloadParked(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t session,
                    const std::vector<Car>& cars) {
-  if (sim.session != session || (!Mp16ReplayTest() && !(catching_up && Mp16CheckpointJoinTest()))) return;
+  if (sim.session != session || (!Mp16ReplayTest() && !(catching_up && Layout().campaign_version == 6))) return;
   std::set<uint32_t> moved;
   for (const auto& car : cars) {
     Vehicle* match = nullptr;
