@@ -315,6 +315,11 @@ bool Mp16AlertTest() {
   return enabled && Mp16RetaliationTest();
 }
 
+bool Mp16PatrolTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_PATROL") == "1";
+  return enabled && Mp16RetaliationTest() && Mp16KeysDamage() && !Mp16AlertTest() && !Mp16GangTest();
+}
+
 bool Mp16BystanderTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_BYSTANDER") == "1";
   return enabled && Mp16AlertTest();

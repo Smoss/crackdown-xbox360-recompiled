@@ -690,8 +690,10 @@ struct Session {
         if (retail_alert && slot == 3 && f->tick == 540)
           menu_pad.Move(MenuPad::Brake, 2300);
         // In the staged alert test, leave the arriving crew unprovoked.
-        if (Mp16RetaliationTest() && slot == 3 && f->tick >= 600 && f->tick < 2100 &&
-            f->tick % 60 == 0 && (!Mp16AlertTest() || f->tick == 600)) {
+        const bool patrol_fire = Mp16PatrolTest() && f->tick < 6000 &&
+                                 (f->tick % 780 >= 600 || f->tick % 780 < 120);
+        if (Mp16RetaliationTest() && slot == 3 && f->tick >= 600 && f->tick % 60 == 0 &&
+            (Mp16PatrolTest() ? patrol_fire : f->tick < 2100 && (!Mp16AlertTest() || f->tick == 600))) {
           menu_pad.Move(MenuPad::Brake | MenuPad::Accelerate, retail_alert ? 2750 : 1300);
           CRACKDOWN_ONLINE_EVENT("[MP16]", "retaliation fire slot={} frame={}", slot, f->tick);
         }

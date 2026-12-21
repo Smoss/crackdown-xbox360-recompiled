@@ -245,6 +245,13 @@ void Mp16GangDecay(PPCContext& ctx, uint8_t* base, GuestFunction original) {
   for (size_t i = 0; i < gang_table.count; ++i) {
     auto& g = gang_table.gangs[i];
     g.Route(base + g.address, regions, remote);
+    if (i == 5 && Mp16PatrolTest() && elapsed > 0 && AppliedTicks() % 30 == 0) {
+      const auto& a = g.agents[2];
+      CRACKDOWN_ONLINE_EVENT("[MP16]",
+          "patrol frame={} gang=5 seat=3 rating={} elapsed={} delay={} decay={} active={} owner={}",
+          AppliedTicks(), a.rating, a.elapsed, guest::Load32(base, g.address + 68),
+          guest::Load32(base, g.address + (a.active ? 72 : 64)), a.active, g.owners[1]);
+    }
     if ((Mp16GangTest() || Mp16RetaliationTest()) && elapsed > 0 && AppliedTicks() % 30 == 0 && (g.owners[0] || g.owners[1])) {
       static LogBudget budgets[GangTable::capacity];
       WriteOnlineLog(budgets[i], "[MP16]",

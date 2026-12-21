@@ -10,7 +10,7 @@ failed attempts that later runs superseded.
 
 | Area | Verified in live games | Still to verify or implement |
 | --- | --- | --- |
-| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
+| 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks, combat-earned threat, cooldown and renewed threat after repeated district changes, and attacks on seat 3 by newly dispatched gang vehicle occupants after a staged alert | Fully natural hit-squad buildup, repeatability of retail targeting and the TU6 roadside hit distribution with a bystander |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit, simultaneous defeat notices and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
 | 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. A fourth TU6 player joined from tick 1800 after a stationary garage launch. A fourth player joined during docks traffic from an earlier garage checkpoint after a verified interval of neutral inputs. Other traffic routes can still require launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during two simultaneous drives after launch history expired, using the previous eligible garage checkpoint when a newer capture was unavailable. Seat four joined at a shared rooftop supply point after staggered departures and in two consecutive TU6 release runs after simultaneous relocation | Further routes and navigation loads across different four-tick windows. Direct restores during traffic and stationary launches away from the garage remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture both drivers on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
@@ -4208,4 +4208,34 @@ remaining players matched through 14,430.
 ```powershell
 $logs = 2109..2112 | ForEach-Object { "build/mp16-evidence/2109/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 470 --late-seat 4 --two-driver-join --driver-setup 330 --idle-join --rolling-join --drop 4 @logs
+```
+
+### 2A · Threat persists across streaming changes and returns after cooldown
+
+Use four fresh TU6 profiles with `-AutoRoom -StreetLevel -PatrolTest`.
+This test uses Keys God Mode for seat three and scripted travel.
+Only seat three sends aim and fire inputs. It makes no synthetic gang
+event calls. The earlier roadside experiment in logs 2113–2116 earned
+two points on the landing and none at the curb. It reached zero by
+tick 2,160. The final route instead leaves the district after each
+fight and returns to the rooftop before approaching the landing.
+
+Logs 2117–2120 passed 200 seconds in one room. All four peers matched
+23 moves, 185 rating and timer samples, and 516 NPC hits on seat three.
+The streaming leader mask changed from 5 at the docks to 1 at home
+and back. Gang 5 credited seat three at 643 and 799. The rating stayed
+at two through tick 1,680. It began decaying after 30,000 milliseconds
+and reached zero by tick 2,160. The next gains were at 3,763, 4,585
+and 5,323, reaching three of 30. Combat resumed after cooldown.
+The route did not reach the squad dispatch threshold.
+
+The verifier compares the exact samples across peers and checks the
+two decay passes per tick against the configured delay and duration.
+It requires a second gain from zero after cooldown. Altered logs with
+a missing sample, a different timer or rating, an incorrect tracker
+mask, a different returning seat or interrupted protection failed.
+
+```powershell
+$logs = 2117..2120 | ForEach-Object { "build/mp16-evidence/2117/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 200 --patrol @logs
 ```

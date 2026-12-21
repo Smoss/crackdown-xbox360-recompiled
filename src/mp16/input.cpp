@@ -2095,8 +2095,15 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // Campaign agents have no Keys protection. Leave the landing
     // before the guards' first lethal burst.
     const unsigned roadside_tick = keys_damage ? 900 : 690;
+    const bool patrol = Mp16PatrolTest();
     const bool roadside = f.tick == roadside_tick && Mp16AlertTest();
-    const bool approach = roadside || (f.tick == 480 && (Mp16EncounterTest() || keys_damage));
+    // Leave the district between firefights. Give streaming six seconds
+    // at home, then another six on the roof before approaching the guards.
+    const auto patrol_tick = f.tick % 780;
+    const bool retreat = patrol && f.tick >= 900 && patrol_tick == 120;
+    const bool roof = patrol && patrol_tick == 300;
+    const bool approach = roadside || retreat || roof || (patrol && patrol_tick == 480) ||
+                          (f.tick == 480 && (Mp16EncounterTest() || keys_damage));
     const bool move_agent = driver ? f.tick == 300
                                   : tunnel ? (returning || (f.tick <= 900 && f.tick % 60 == 0))
                                            : returning || approach || f.tick % interval == 0;
@@ -2208,7 +2215,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     const bool docks_join = f.tick == 1050 && f.mask == 7 && Mp16DocksJoinTest();
     const bool stream_move = !settling && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) &&
-        !supply_test && !Mp16OrbTest() && f.tick >= interval && f.tick <= regroup && move_agent;
+        !supply_test && !Mp16OrbTest() && f.tick >= interval && (f.tick <= regroup || (patrol && approach && f.tick < 6000)) && move_agent;
     // Replay the same door approach on the late machine before the
     // ordinary vehicle-entry actions in the recorded input stream.
     const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 &&
@@ -2226,7 +2233,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         const int route = s == docks ? 2 : s == 2 ? docks : s;
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
-        const bool withdraw = approach && swap && s == 2;
+        const bool withdraw = retreat || (approach && swap && s == 2);
         if (docks_join || supply_join) {
           if ((docks_join && s != 2) || (rooftop_seat && s != rooftop_seat)) continue;
         } else if (approach) {
@@ -2260,7 +2267,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
           target->y = 16.f;
           // In campaign the first car can push the owner west along the road.
           target->z = !bystander && !keys_damage ? -221.f : -215.f;
-        } else if (target && approach && !withdraw) {
+        } else if (target && approach && !withdraw && !roof) {
           // Put the player on the lower landing, beside the guards.
           // Only the player moves. The game chooses all NPC actions.
           target->x = 2732.f;
@@ -2314,7 +2321,7 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         if (withdraw) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "guard withdrawal slot={} frame={} xyz={},{},{}",
               s, f.tick, target->x, target->y, target->z);
-        } else if (approach) {
+        } else if (approach && !roof) {
           CRACKDOWN_ONLINE_EVENT("[MP16]", "guard approach slot={} frame={} xyz={},{},{}",
               s, f.tick, target->x, target->y, target->z);
         } else {
