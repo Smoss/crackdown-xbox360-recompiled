@@ -3667,3 +3667,70 @@ python tools/mp16-check-parity.py --seconds 110 --late-seat 4 --stagger-supply -
 
 For the simultaneous move use `--supply-join` instead of
 `--stagger-supply` and set the duration to cover the new admission.
+
+### Simultaneous rooftop relocation and explosive timing
+
+In logs 1765–1780 the first detected mismatch moved between frames
+1,140 and 1,200. A temporary trace included every tracked car, its
+driver inputs and wheel state, plus the local explosion requests
+before host dispatch. In 1777–1780 the local game clocks agreed.
+At tick 1,135 seat two armed an explosive at street level while
+the host armed it at 1,154. The deadline equalled the current
+game time in both cases. Car 19's height first differed by about
+5.7 mm at 1,147. Dispatching the same host blast on every machine
+did not undo the earlier local difference.
+
+Logs 1781–1784 passed with diagnostic tracing. The second projectile
+appeared at 1,029 and all machines armed it at 1,135. Seat four
+joined at 2,636 with hash `6929F62B1A7F9991`, appeared at point 14
+and moved on all machines. Each guest matched 1,232 object checks
+through 2,610 and 288 more through 3,150. Seat four left at 3,437
+and the other three matched through 3,750. This single pass does
+not establish repeatability.
+
+```powershell
+$logs = 1781..1784 | ForEach-Object { "build/mp16-evidence/1781/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 105 --late-seat 4 --supply-join --drop 4 @logs
+```
+
+In 1785–1788 the second projectile appeared at 1,029 on the host
+and 1,049 on seats two and three. Those two guests matched the
+host's 18 dispatched explosions but made only 17 local requests.
+Logs 1789–1792 passed through 3,150 with all 18 requests matching.
+The three survivors matched through 3,690.
+
+In 1793–1796 a trace of the character holding the explosive showed
+the host in weapon state 11 by 909 and the two original guests still
+in state 9 until 911. The action random value agreed at that point.
+The two guests failed the vehicle checks at 1,200. In 1797–1800 all
+four games switched to state 11 at 911 and matched through 3,150.
+
+The default event log can drop records during accelerated playback.
+For example, 1800 only logged 25 of the host's 27 dispatches. The
+supply diagnostic now records local requests and dispatches in one
+ordered stream with its own 8,192-line budget. The verifier rejects
+a saturated trace and compares ticks, kinds, IDs, types, coordinates
+and sources over the shared interval. Older logs without this stream
+can still verify placement, movement and checksums.
+
+In 1805–1808 seat two first differed at record 19. In 1809–1812
+seat four differed at the same record during replay. Both requested
+the second explosion at 1,135 instead of 1,154. A temporary TU6
+trace found a prior difference in the NPC command at character
+offset 3024. The controller stopped aiming at a moving street
+target at 907 or 909. In 1813–1816 the AI instance at controller
+offset 2516 changed its field at +804 from 21 to 22 on the host
+at 907, while seat three still had 21. The corresponding command
+at +1328 was 12 or 10. The earlier cause remains unresolved.
+
+Logs 1817–1820 passed with tracing. All four agreed on 27 requests
+and 27 dispatches, including replay. Seat four joined at 2,647
+with hash `E1D0831EDCA3563B`. Each guest matched 1,247 object
+checks through 2,640 and 272 more through 3,150. Seat four left at
+3,340 and the three survivors matched through 3,660. The temporary
+AI, projectile and wheel traces have been removed.
+
+```powershell
+$logs = 1817..1820 | ForEach-Object { "build/mp16-evidence/1817/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 105 --late-seat 4 --supply-join --drop 4 @logs
+```

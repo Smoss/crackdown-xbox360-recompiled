@@ -897,6 +897,16 @@ void crackdown::hooks::Mp16Blast(PPCContext& ctx, uint8_t* base, GuestFunction o
   // The host decides the location and type. A replay uses TU6's point
   // wrapper, which dispatches through this same entry with local pointers.
   const auto position = ReadPoint(base,ctx.r4.u32+48);
+  // Replay can consume an entire burst before the normal event log refills.
+  // Record both sides of the host decision independently for the supply test.
+  if (Mp16SupplyJoinTest()) {
+    static LogBudget requests(8192, 0);
+    WriteOnlineLog(requests, "[WORLD]", std::format(
+        "supply blast tick={} kind={} id={} type={} xyz={},{},{} source={}",
+        sim.frame, sim.replay ? "dispatch" : "request", sim.replay ? sim.dispatched.last : 0,
+        ctx.r5.u32, position[0], position[1], position[2], guest::Load32(base,ctx.r1.u32+84) & 65535),
+        OnlineLogKind::kDetail);
+  }
   if (!sim.replay) {
     if (sim.slot == 1 && !catching_up && !Mp16ReplayTest() && Bounded(position)) {
       const auto source = guest::Load32(base,ctx.r1.u32+84) & 65535;

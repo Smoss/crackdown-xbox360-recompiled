@@ -452,8 +452,33 @@ def check_docks_join(logs, host, admission, end, restored=None):
     print(f"Matched {len(cars)} moving docks vehicles at 1200 and seat two's respawn at {respawns[0]}.")
 
 
+def check_supply_blasts(logs, start, end):
+    """Include local requests that host dispatch can otherwise hide."""
+    def events(log):
+        entries = re.findall(r"\[WORLD\] (supply blast tick=(\d+) [^\r\n]+)", log)
+        if len(entries) >= 8192:
+            raise ValueError("supply blast log reached its limit")
+        return [event for event, tick in entries if start <= int(tick) < end]
+
+    reference = events(logs[1])
+    for slot, log in logs.items():
+        if slot == 1:
+            continue
+        actual = events(log)
+        if actual != reference:
+            index = next((i for i, (a, b) in enumerate(zip(reference, actual)) if a != b),
+                         min(len(reference), len(actual)))
+            expected = reference[index] if index < len(reference) else "none"
+            found = actual[index] if index < len(actual) else "none"
+            raise ValueError(f"slot {slot}: blast #{index + 1} differs, host {expected}, guest {found}")
+    if reference:
+        requests = sum("kind=request " in event for event in reference)
+        print(f"Matched {requests} local explosion requests and {len(reference) - requests} host dispatches on all seats.")
+
+
 def check_supply_join(logs, admission, end, checkpoint, staggered):
     """Compare the actual supply spawn and every owner's location."""
+    check_supply_blasts(logs, checkpoint or 0, end)
     agreed = None
     for slot, log in logs.items():
         records = re.findall(rf"join supply slot=4 frame={admission} point=(\d+) mask=(\d+) xyz=(\S+)", log)
