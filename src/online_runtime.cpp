@@ -371,6 +371,16 @@ bool Mp16MultiJoinTest() {
   return enabled && Mp16StreetTest() && Mp16AutoRoom();
 }
 
+bool Mp16StaggerSupplyJoin() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_STAGGER_SUPPLY") == "1";
+  return enabled && Mp16SupplyJoinTest();
+}
+
+bool Mp16SupplyJoinTest() {
+  static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_SUPPLY_JOIN") == "1";
+  return enabled && Mp16JoinTest() && Mp16AutoSeats() == 4;
+}
+
 bool Mp16OccupiedJoinTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_OCCUPIED_JOIN") == "1";
   return enabled && Mp16MultiJoinTest() && Mp16AutoSeats() == 4;

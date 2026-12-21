@@ -452,6 +452,47 @@ def check_docks_join(logs, host, admission, end, restored=None):
     print(f"Matched {len(cars)} moving docks vehicles at 1200 and seat two's respawn at {respawns[0]}.")
 
 
+def check_supply_join(logs, admission, end, checkpoint, staggered):
+    """Compare the actual supply spawn and every owner's location."""
+    agreed = None
+    for slot, log in logs.items():
+        records = re.findall(rf"join supply slot=4 frame={admission} point=(\d+) mask=(\d+) xyz=(\S+)", log)
+        if len(records) != 1 or (agreed and records[0] != agreed):
+            raise ValueError(f"slot {slot}: absent or divergent supply spawn")
+        agreed = records[0]
+        index, mask, xyz = agreed
+        point = tuple(map(float, xyz.split(",")))
+        if (not 1 <= int(index) <= 40 or not int(mask) & (1 << (int(index)-1)) or
+                len(point) != 3 or not all(map(math.isfinite, point))):
+            raise ValueError(f"slot {slot}: invalid or locked supply point")
+        if slot != 4 or not checkpoint or checkpoint < 600:
+            moves = [(int(s), int(t)) for s, t in re.findall(r"stream move slot=(\d+) frame=(\d+) ", log)]
+            expected = [(3, 300), (2, 450), (1, 600)] if staggered else [(i, 600) for i in (1, 2, 3)]
+            if (not re.search(rf"supply unlock slot=1 bank=\d point={index} mask={mask}\b", log) or
+                    moves != expected):
+                raise ValueError(f"slot {slot}: missing shared unlock or relocation")
+            if staggered:
+                for tick, leader, members in ((450, 4, 4), (600, 2, 6), (750, 1, 7)):
+                    if not re.search(rf"sector slot=3 frame={tick} flags=\w+ display={leader} members={members} ", log):
+                        raise ValueError(f"slot {slot}: wrong rooftop tracker group at {tick}")
+        samples = {int(t): tuple(map(float, pos.split(","))) for t, pos in
+                   re.findall(rf"stream owner={slot} frame=(\d+) xyz=(\S+) visible=1 ", log)}
+        if slot != 4:
+            before = [t for t in samples if admission - 150 <= t < admission]
+            if (150 not in samples or math.dist(samples[150], point) < 350 or not before or
+                    not 1.25 <= math.dist(samples[max(before)], point) <= 6):
+                raise ValueError(f"slot {slot}: expected owner near remote supply before join")
+        else:
+            arrived = [t for t in samples if admission <= t < admission + 160]
+            if not arrived or not math.dist(samples[min(arrived)], point) < .25:
+                raise ValueError("late agent did not materialize at the selected supply point")
+            walked = [p for t, p in samples.items() if admission + 160 <= t <= end]
+            if (not walked or not all(abs(p[1]-point[1]) < 1 for p in walked)
+                    or not math.hypot(walked[-1][0]-point[0], walked[-1][2]-point[2]) > 1):
+                raise ValueError("expected the late agent to walk on the rooftop")
+    print(f"All four machines placed seat four at unlocked supply point {index} at {xyz}.")
+
+
 def check_occupied_pad(paths, third, fourth):
     offsets = set()
     for path in paths:
@@ -2017,6 +2058,8 @@ def main():
     parser.add_argument("--crowd-quota", action="store_true", help="also verify full-list BubbleTest recycling")
     parser.add_argument("--bubbles", action="store_true", help="verify six-seat BubbleTest and summarize memory")
     parser.add_argument("--reconnect-from", type=Path, help="original dropped guest log, with the replacement in the main logs")
+    parser.add_argument("--stagger-supply", action="store_true", help="verify staggered rooftop arrivals before a supply join")
+    parser.add_argument("--supply-join", action="store_true", help="verify late spawn at an unlocked distant supply point")
     parser.add_argument("--occupied-pad", action="store_true", help="verify successive arrivals with seat three waiting on the pad")
     parser.add_argument("--successive", action="store_true", help="verify two successive admissions ending at --late-seat")
     parser.add_argument("--rolling-join", action="store_true", help="require a checkpoint prepared after launch history expired")
@@ -2041,6 +2084,13 @@ def main():
         parser.error("--resume-objects requires --resume-from")
     if args.resume_from and (not args.replay or args.checkpoints):
         parser.error("--resume-from requires --replay without --checkpoints")
+    if args.stagger_supply:
+        args.supply_join = True
+    if args.supply_join:
+        if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
+                args.reconnect_from or args.docks_join or args.driver_join):
+            parser.error("--supply-join requires four seats and --late-seat 4")
+        args.fast_output = True
     if args.driver_join:
         if (args.late_seat != 4 or len(args.logs) != 4 or args.successive or args.replay or
                 args.reconnect_from or args.docks_join):
@@ -2201,9 +2251,12 @@ def main():
             for seat in (2, 3, 4):
                 check_ordered_objects(logs[1], logs[seat], start, stop, host, set(range(1, count+1)), f"slot {seat}")
             start = stop + 30
-    if args.driver_join:
+    if args.driver_join or args.supply_join:
         drivers = {run[0]: path.read_text(encoding="utf8", errors="replace") for run, path in zip(runs, args.logs)}
-        check_driver_join(drivers, expected[4], end, first if resumed else None)
+        if args.supply_join:
+            check_supply_join(drivers, expected[4], end, first if resumed else None, args.stagger_supply)
+        else:
+            check_driver_join(drivers, expected[4], end, first if resumed else None)
         if not resumed:
             boundary = (expected[4] - 1) // 30 * 30
             for seat in sorted(slots - {1}):

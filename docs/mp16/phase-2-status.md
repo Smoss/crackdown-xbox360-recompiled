@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired | Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
+| 2C · Joining in progress | Successive late joins, including an occupied pad, or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary starts and traffic after a checkpoint use launch replay. A fourth player joined after docks traffic and regeneration by launch replay and in a separate run from a newer parked checkpoint. Seat four joined during garage driving by launch replay and by replaying vehicle entry from a rolling checkpoint after launch history expired. After three staggered departures from the garage, seat four joined at a shared rooftop supply point | Simultaneous relocation can diverge in traffic. Idle starts and direct restores during traffic remain unverified. A parked checkpoint can now handle the tested garage cars waking during transfer. The host must still capture the driver on foot |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3614,3 +3614,56 @@ seat four at 4,181 and matched through 4,500.
 $logs = 1741..1744 | ForEach-Object { "build/mp16-evidence/1741/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 134 --late-seat 4 --successive --occupied-pad --fast-output --drop 4 @logs
 ```
+
+### Joining near a shared supply point away from the garage
+
+If the original formation has no usable placement, inspect the game's
+respawn table. Require a matching shared supply count and an unlocked
+point with a living agent within 50 m horizontally and 6 m vertically.
+Reject overlap within 1.25 m and keep 5 m clear of drivers. Choose the
+point closest to an agent, breaking ties in table order. Use the
+supply point's XYZ for this arrival only. Default respawn still uses
+the launch formation. Joining in a district without a nearby unlocked
+supply point remains open.
+
+Use `-AutoRoom -SupplyJoinTest` on four fresh TU6 instances. Start a,
+b and c together and d after tick 810. At 600 the host uses the native
+supply setter to open point 14. All three original agents move from
+the garage to the roof about 1.6 km away. The fourth player replays
+the move and must appear at the center, walk over a metre and stay on
+the roof. The verifier checks every sampled vehicle and agent.
+
+In 1745–1748 the host's test offset placed it over the edge. The
+late game rejected three traffic vehicles at 690. Moving the host
+inward kept all three agents on the roof in 1749–1752. Two newly
+spawned cars disagreed at 720 during accelerated replay.
+
+In 1753–1756 the replay used the guest limiter for 180 ticks after a
+district jump. Seat four matched the host through replay, joined at
+2,614 at supply point 14 and walked about 2 m. Seat three had already
+diverged on cars 14 and 19 at 1,140. In 1757–1760 all three guests
+agreed with each other but differed from the host on car 19 at 1,200.
+These runs fail world parity even when the new character appears.
+
+For the staggered test use `-AutoRoom -StaggerSupplyJoin` with the
+same launch order. Seat three travels at 300, seat two at 450 and the
+host at 600. This exercises both streaming groups before they merge.
+During catch-up, a continuing group leader moving more than 350 m in
+one tick re-enables the guest frame limiter for 180 ticks. Replay
+output stays suppressed and physics still runs at a fixed step. This
+adds time to catch-up and has not resolved all traffic differences.
+
+Logs 1761–1764 passed. All machines reported rooftop membership masks
+4, 6 and 7 at ticks 450, 600 and 750. Seat four joined at 2,790 with
+hash `C4834779F77D58A5`. The player appeared at point 14 and walked
+2.07 m across the roof. Each guest matched 1,335 individual object
+checks through 2,760 and 288 more through 3,300. The remaining three
+released seat four at 3,493 and matched through 3,810.
+
+```powershell
+$logs = 1761..1764 | ForEach-Object { "build/mp16-evidence/1761/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 110 --late-seat 4 --stagger-supply --drop 4 @logs
+```
+
+For the simultaneous move use `--supply-join` instead of
+`--stagger-supply` and set the duration to cover the new admission.

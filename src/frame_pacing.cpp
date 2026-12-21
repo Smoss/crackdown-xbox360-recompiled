@@ -247,7 +247,7 @@ void crackdown::hooks::FrameLoop(PPCContext& ctx, uint8_t* base, GuestFunction o
   crackdown::NoteGuestFrame();
   crackdown::PumpOnlineNetwork();
   crackdown::NoteLockstepFrame(lockstep, crackdown::lockstep::LogicalTick(base, crackdown::Layout()));
-  if (mp16::replay_ready && mp16::fixed_step) {
+  if (mp16::replay_ready && mp16::fixed_step && !mp16::replay_streaming) {
     // Keep every native frame callback, including the timing object's
     // update. Only remove the outer loop's integer 1000/rate sleep.
     const auto limiter = Layout().limiter_frame_rate;

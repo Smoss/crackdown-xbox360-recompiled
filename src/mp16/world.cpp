@@ -5,6 +5,7 @@
 #include "guest_layout.h"
 #include "guest_memory.h"
 #include "mp16/input.h"
+#include "mp16/playback.h"
 #include "mp16/menu_pad.h"
 #include "mp16/race.h"
 #include "mp16/combat.h"
@@ -26,6 +27,9 @@ struct Simulation {
   uint16_t last_roster = 0;
   uint32_t road_stalled = 0, reverse_until = 0;
   Point road_origin{};
+  std::array<Point, kSeats> prior_centers{};
+  uint16_t prior_leaders = 0;
+  uint32_t stream_until = 0;
   BlastCursor dispatched;
   uint32_t batch = 0, next_blast = 0;
   int slot = 0;
@@ -509,7 +513,7 @@ void Checksum(PPCContext& ctx, uint8_t* base, WorldFrame& sample, bool publish,
       sim.slot,sim.frame,native,dump.entries,count,dump.unreadable,bits), OnlineLogKind::kDetail);
   // Keep the object breakdown at checkpoint boundaries in manual rooms
   // as well, so a rejected restore can be compared with its source.
-  const bool join_samples = Mp16CheckpointJoinTest() || Mp16OccupiedJoinTest() ||
+  const bool join_samples = Mp16CheckpointJoinTest() || Mp16SupplyJoinTest() || Mp16OccupiedJoinTest() ||
                             (Mp16DriverTest() && Mp16JoinTest());
   if ((sim.frame % 900 == 0 && (publish || catching_up)) ||
       (Mp16StreamingTest() && (sim.frame <= 1200 || join_samples || Mp16ReplayTest() || Mp16RoadTie() ||
@@ -642,7 +646,7 @@ void Publish(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t driven,
 }
 }  // namespace
 
-void ResetWorld() { sim = {}; }
+void ResetWorld() { sim = {}; replay_streaming = false; }
 
 // Loopback fixture. Move the occupied chassis, leaving the driver,
 // checkpoint detection and leaderboard on their normal gameplay paths.
@@ -745,9 +749,16 @@ void StepWorld(PPCContext& ctx, uint8_t* base, uint32_t scratch, uint32_t sessio
     if (!(leaders & Bit(i+1)) || !mem.Readable(body + kCharacterPositionOffset, 12)) continue;
     const auto center = ReadPoint(base, body + kCharacterPositionOffset);
     if (!Bounded(center)) continue;
+    if (catching_up && (sim.prior_leaders & Bit(i+1)) && Distance(center, sim.prior_centers[i]) > 350.f) {
+      sim.stream_until = frame + 180;
+      CRACKDOWN_ONLINE_EVENT("[MP16]", "replay district change frame={} seat={}", frame, i+1);
+    }
     traffic.centers[i] = center;
     traffic.leaders |= Bit(i+1);
   }
+  sim.prior_centers = traffic.centers;
+  sim.prior_leaders = traffic.leaders;
+  replay_streaming = catching_up && frame < sim.stream_until;
   if (Mp16DriverTest() && Mp16JoinTest() && frame >= 300 && (slot == 3 || frame % 30 == 0)) {
     const auto it = sim.vehicles.find(occupied[2]);
     if (it != sim.vehicles.end()) {

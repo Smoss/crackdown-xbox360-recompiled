@@ -2276,6 +2276,32 @@ void TestPoseFeed() {
     }
     CHECK(!AdmissionSpawn(agents, origin, guest));
   }
+  {
+    std::array<Pose, kSeats> agents{};
+    const std::array<Pose, 3> sites{{{100, 10, 0, 100}, {106, 10, 0, 100}, {108, 10, 0, 100}}};
+    const SupplyPoints open{7, 3};
+    CHECK(!AdmissionSupply(agents, open, sites));
+    agents[2] = {104, 10, 0, 100};
+    CHECK(!AdmissionSpawn(agents, origin, Spawn{4, 3, 0, 0}));
+    CHECK(AdmissionSupply(agents, open, sites) == 1);
+    CHECK(AdmissionSupply(agents, SupplyPoints{5, 3}, sites) == 0);
+    CHECK(!AdmissionSupply(agents, SupplyPoints{0, 3}, sites));
+    CHECK(!AdmissionSupply(agents, SupplyPoints{3, 2}, sites));
+    CHECK(!AdmissionSupply(agents, SupplyPoints{15, 3}, sites));
+    agents[0] = sites[1];
+    CHECK(AdmissionSupply(agents, open, sites) == 2);
+    agents[0].driving = true;
+    CHECK(AdmissionSupply(agents, open, sites) == 0);
+    agents[0] = {};
+    agents[2].y += 7;
+    CHECK(!AdmissionSupply(agents, open, sites));
+    agents[2].y = 10;
+    agents[2].x = 159;
+    CHECK(!AdmissionSupply(agents, open, sites));
+    agents[2].x = 104;
+    agents[2].health = 0;
+    CHECK(!AdmissionSupply(agents, open, sites));
+  }
   EarlyReports early;
   CHECK(!early.Match(10, Pose{1, 0, 0, 100, false, 12}));
   CHECK(!early.Match(11, Pose{2, 0, 0, 100, false, 13}));

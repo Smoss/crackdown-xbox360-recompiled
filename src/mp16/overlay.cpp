@@ -682,7 +682,7 @@ struct Session {
             (admission && f->tick == admission->tick + 160 &&
              (Mp16OccupiedJoinTest() ? admission->slot == 4 && (slot == 3 || slot == 4)
                                      : slot == admission->slot))))
-          menu_pad.Move(MenuPad::Forward, 1500);
+          menu_pad.Move(MenuPad::Forward, Mp16SupplyJoinTest() && slot == 4 ? 400 : 1500);
         // Exercise the ordinary device capture path. The standalone
         // replay receives only the resulting action bytes.
         if (recorder.cursor && !Mp16JoinTest() && f->tick == 90) menu_pad.Move(MenuPad::Forward, 1500);

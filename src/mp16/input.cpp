@@ -1479,15 +1479,33 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         }
       }
       const auto selected = AdmissionSpawn(agents, origin, point);
-      if (!selected) {
-        CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement unavailable slot={} frame={}", request, applied.load());
-        return;
+      if (selected) {
+        ring[request - 1] = *selected;
+        spawn_pose.x = origin.x + selected->x_mm / 1000.f;
+        spawn_pose.z = origin.z + selected->z_mm / 1000.f;
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement slot={} frame={} offset={},{} mm",
+            request, applied.load(), selected->x_mm, selected->z_mm);
+      } else {
+        unsigned count = 0;
+        const auto table = SupplyTable(base, count);
+        std::array<Pose, SupplyPoints::capacity> points{};
+        if (!table) count = 0;
+        for (unsigned i = 0; i < count; ++i) {
+          const auto xyz = table + 64 * (i + 1);
+          points[i] = {guest::LoadFloat(base, xyz), guest::LoadFloat(base, xyz + 4),
+                       guest::LoadFloat(base, xyz + 8), 100};
+        }
+        const auto unlocked = AvailableSupplies();
+        const auto index = AdmissionSupply(agents, unlocked, std::span(points).first(count));
+        if (!index) {
+          CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement unavailable slot={} frame={}", request, applied.load());
+          return;
+        }
+        // Keep the original formation for respawn choice zero.
+        spawn_pose = points[*index];
+        CRACKDOWN_ONLINE_EVENT("[MP16]", "join supply slot={} frame={} point={} mask={} xyz={},{},{}",
+            request, applied.load(), *index + 1, unlocked.mask, spawn_pose.x, spawn_pose.y, spawn_pose.z);
       }
-      ring[request - 1] = *selected;
-      spawn_pose.x = origin.x + selected->x_mm / 1000.f;
-      spawn_pose.z = origin.z + selected->z_mm / 1000.f;
-      CRACKDOWN_ONLINE_EVENT("[MP16]", "join placement slot={} frame={} offset={},{} mm",
-          request, applied.load(), selected->x_mm, selected->z_mm);
     } else {
       const auto self = SamplePose(base);
       if (!self || !CanPlacePeer(*self, spawn_pose)) return;
@@ -2175,6 +2193,10 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     }
     // Exercise traffic that appears after the checkpoint. Run the same
     // move on the original timeline and the joining guest's replay.
+    // Stage seat three first, then seat two and finally the host.
+    const int rooftop_seat = Mp16StaggerSupplyJoin() && f.tick >= 300 && f.tick <= 600 && !(f.tick % 150)
+        ? 5 - int(f.tick / 150) : 0;
+    const bool supply_join = (f.tick == 600 || rooftop_seat) && f.mask == 7 && Mp16SupplyJoinTest();
     const bool docks_join = f.tick == 1050 && f.mask == 7 && Mp16DocksJoinTest();
     const bool stream_move = !settling && f.mask == (profiling ? 63 : 15) && Mp16StreamingTest() &&
         (!Mp16KeysTest() || keys_damage) && !Mp16JoinTest() && (driver || !Mp16RaceTest()) &&
@@ -2183,11 +2205,11 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
     // ordinary vehicle-entry actions in the recorded input stream.
     const bool driver_join = driver && Mp16JoinTest() && f.mask == 7 &&
                              f.tick == Mp16DriverApproachTick();
-    if (fixed_step && placed && (docks_join || driver_join || stream_move)) {
+    if (fixed_step && placed && (supply_join || docks_join || driver_join || stream_move)) {
       // Load the same crowd as the slot 2 control before changing players.
       const bool swap = Mp16SwapTest();
       const int docks = swap && f.tick < 480 ? 2 : Mp16DocksSlot();
-      for (int s = road_tie ? 1 : 2; s <= (profiling ? 6 : 4); ++s) {
+      for (int s = (road_tie || supply_join) ? 1 : 2; s <= (supply_join ? 3 : profiling ? 6 : 4); ++s) {
         // Keep the physical destinations and frame schedule fixed while
         // swapping which controller faces the defenders at the docks.
         if (keys_damage && (s != docks || (!approach && f.tick != interval))) continue;
@@ -2195,15 +2217,32 @@ void AfterInput(PPCContext& ctx, uint8_t* base, uint32_t manager) {
         // In the six-seat pressure run, load the busy docks last.
         const int order = profiling ? s : route;
         const bool withdraw = approach && swap && s == 2;
-        if (docks_join) {
-          if (s != 2) continue;
+        if (docks_join || supply_join) {
+          if ((docks_join && s != 2) || (rooftop_seat && s != rooftop_seat)) continue;
         } else if (approach) {
           if (s != docks && !withdraw) continue;
         } else if ((driver || tunnel) ? (!road_tie && s != 3) : (!returning && order != 1 + int(f.tick / interval))) continue;
-        const auto controller = s == current_slot ? local_controller : remotes[s - 1].controller;
+        const auto controller = supply_join ? combat.load().controllers[s-1] :
+            s == current_slot ? local_controller : remotes[s - 1].controller;
         const auto pose = controller ? SamplePose(base, controller) : std::nullopt;
-        auto target = (returning || withdraw || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, route);
-        if (target && approach && !withdraw) {
+        auto target = (returning || withdraw || tunnel || driver) ? std::optional<Pose>(origin) : StreamingDestination(base, origin, supply_join ? 3 : route);
+        if (supply_join && target && table && pose) {
+          // Open this rooftop with the same native setter as the supply
+          // test, then move all three existing agents clear of its center.
+          if (s == 1) {
+            for (unsigned i = 0; i < count_points; ++i) {
+              const auto xyz = table + 64 * (i + 1);
+              if (guest::LoadFloat(base, xyz) != target->x || guest::LoadFloat(base, xyz + 8) != target->z) continue;
+              auto call = ctx;
+              call.lr = Layout().supply_unlock_return;
+              call.r28.u64 = controller;
+              Call(call, base, calls.unlock_supply, table, guest::Load32(base, controller + Layout().controller_bank), i);
+              break;
+            }
+          }
+          if (s != 3) target->x -= 2.5f;
+          if (s != 2) target->z -= 2.5f;
+        } else if (target && approach && !withdraw) {
           // Put the player on the lower landing, beside the guards.
           // Only the player moves. The game chooses all NPC actions.
           target->x = 2732.f;

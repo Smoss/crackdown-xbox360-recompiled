@@ -7,6 +7,7 @@
 
 #include "lockstep16/engine.h"
 #include "mp16/players.h"
+#include "mp16/supply.h"
 
 namespace crackdown::mp16 {
 struct Pose {
@@ -74,6 +75,31 @@ inline std::optional<Spawn> AdmissionSpawn(const std::array<Pose, kSeats>& agent
       result = Spawn{seat.slot, seat.preset, point.x_mm, point.z_mm};
   });
   return result;
+}
+// When the launch area is empty, use an unlocked native respawn point
+// near a live agent. Table order resolves equal distances on every peer.
+inline std::optional<unsigned> AdmissionSupply(const std::array<Pose, kSeats>& agents,
+                                               SupplyPoints unlocked, std::span<const Pose> points) {
+  if (!unlocked.Valid() || points.size() != unlocked.count) return {};
+  std::optional<unsigned> selected;
+  float best = 0;
+  for (unsigned i = 0; i < points.size(); ++i) {
+    const auto& point = points[i];
+    if (!unlocked.Open(i) || !CanPlaceAdmission(agents, point)) continue;
+    float nearest = 51;
+    bool blocked = false;
+    for (const auto& agent : agents) {
+      if (!agent.health || !agent.Valid() || std::abs(agent.y - point.y) > 6) continue;
+      const float distance = std::hypot(agent.x - point.x, agent.z - point.z);
+      if (agent.driving && distance < 5) blocked = true;
+      nearest = std::min(nearest, distance);
+    }
+    if (!blocked && (!selected || nearest < best)) {
+      selected = i;
+      best = nearest;
+    }
+  }
+  return selected;
 }
 // A peer may be ahead while this instance constructs cameras. Retain
 // early reports until our matching frame instead of overwriting them
