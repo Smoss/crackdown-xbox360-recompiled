@@ -4355,3 +4355,19 @@ $dir = "build/mp16-evidence/2201"
 $logs = 2201,2202,2204,2205 | ForEach-Object { "$dir/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 86 --fast-output --reconnect-from "$dir/crackdown_2203.log" --orbs --hidden --reconnect-run --reconnect-animation @logs
 ```
+
+### 2C · Seat two animation after checkpoint restore
+
+Logs 2206–2210 use the original co-op tracker for the returning player.
+Seat two left at 1092, restored the 61,141-byte tick 900 checkpoint in
+2.29 seconds and replayed 1,568 ticks in 7.51 seconds. It returned at
+2468 and moved 11.88 metres on the first run. All four peers matched
+31 movement samples, clips 2001, 5001 and 2013, and 325 individual
+object checks from 2490 through 3210. The host started saving at 3218
+and received the last acknowledgement at 3313.
+
+```powershell
+$dir = "build/mp16-evidence/2206"
+$logs = 2206,2208,2209,2210 | ForEach-Object { "$dir/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 107 --fast-output --checkpoint-join --reconnect-from "$dir/crackdown_2207.log" --reconnect-run --reconnect-animation @logs
+```
