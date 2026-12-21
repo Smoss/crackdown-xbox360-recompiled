@@ -12,7 +12,7 @@ failed attempts that later runs superseded.
 | --- | --- | --- |
 | 2A · City and combat | Multiple streaming regions, traffic, separate gang alerts, unprovoked guard attacks and retaliation against extra players | Natural hit-squad dispatch |
 | 2B · Campaign | Personal skills, pickups, supply points, boss credit and save reloads on tested routes | Full campaign progression and synchronized presentation across missions |
-| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. Manual F8 launch replay recovered after a rejected checkpoint | Verify more TU6 restores with idle agents, moving traffic and larger rooms. The docks route missed two traffic vehicles at frame 900 |
+| 2C · Joining in progress | Successive late joins or one reconnect by replaying from launch in a short session. Restored a live host’s frame 1500 checkpoint in a separate process with all 273 object checks matching through 2100. A fourth TU6 peer joined from a rolling checkpoint after seven minutes in the garage, moved and disconnected cleanly. Seats two and three returned from checkpoints in separate four-player tests. A sixth TU6 peer restored a checkpoint and moved in a five-player world. Stationary hosts automatically use launch replay | Verify more TU6 restores with idle agents and moving traffic. The docks route missed two traffic vehicles at frame 900 |
 | 2D · Streaming and modes | Six separate regions, dropout, Rocket Tag transfers, simultaneous rooftop finishes, a complete driven Road 9 race, a staged four-car tie with post-finish driving, combat, regeneration and movement on foot, and lobby access to Keys to the City with shared spawns, God Mode under fire and personal agility awards with Fast Skill Development | Longer continuous drives and further combat routes |
 | 2E · Retail build | Four-player shared world, campaign reload, driving and six-seat smoke tests | Broader gameplay coverage. Retail and TU6 use separate rooms |
 
@@ -3179,4 +3179,42 @@ seat four at 2,644 and stayed synchronized through 2,970.
 ```powershell
 $logs = 1618..1621 | ForEach-Object { "build/mp16-evidence/1618/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 85 --late-seat 4 --checkpoint-join --fast-output --drop 4 @logs
+```
+
+### 2C · Six-player checkpoint smoke test
+
+Logs 1622–1627 used one loopback room with five starting agents.
+The host offered its newest eligible checkpoint at tick 1,800
+(74,714 bytes, hash `8B01A4B05752AEA9`). Seat six restored all
+five agents and nine parked cars in 2.96 s, replayed 715 ticks in
+4.64 s including handoff, and joined at 2,515. Every game observed
+movement. The arriving player matched 336 individual object checks
+before joining and 195 after joining through 2,880. Each of the four
+original guests matched 1,357. All five survivors detached seat six
+at 2,975 and agreed through 3,300.
+
+The verifier now derives the launch mask and checks every original
+guest plus the newcomer. Changing only the first character's object
+contribution in temporary copies of seat five's log made it fail at
+the altered frame, separately at 1,800 and 2,760. Four-seat checkpoint
+join and reconnect evidence from 1618 and 1581 also passed.
+
+Use the loopback service on port 18791 and a fresh run name. Start
+profiles a through e with the same options, wait for `checkpoint ready`
+in the host log, then launch f. After admission and at least ten seconds
+of gameplay, close f and allow the survivors another ten seconds.
+The scripted checkpoint reconnect route remains four-seat only.
+
+```powershell
+$run = [guid]::NewGuid().ToString('N')
+foreach ($name in 'a','b','c','d','e') {
+    .\tools\mp16-instance.ps1 -Name $name -AutoRoom -StreetLevel -Port 18791 -CheckpointJoinTest -AutoSeats 6 -Run $run
+    Start-Sleep -Milliseconds 1300
+}
+# After checkpoint ready
+.\tools\mp16-instance.ps1 -Name f -AutoRoom -StreetLevel -Port 18791 -CheckpointJoinTest -AutoSeats 6 -Run $run
+
+# Recorded run
+$logs = 1622..1627 | ForEach-Object { "build/mp16-evidence/1622/crackdown_$_.log" }
+python tools/mp16-check-parity.py --seconds 96 --late-seat 6 --checkpoint-join --fast-output --drop 6 @logs
 ```

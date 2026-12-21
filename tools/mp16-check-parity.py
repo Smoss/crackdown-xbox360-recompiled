@@ -1905,10 +1905,13 @@ def main():
         returning = before[0]
     resumed = None
     if args.checkpoint_join or args.rolling_join:
-        if len(args.logs) != 4 or args.successive or not (args.late_seat == 4 or returning in (2, 3, 4)):
-            parser.error("checkpoint transfer requires four seats and --late-seat 4 or --reconnect-from")
-        recipient = returning or 4
-        launch_mask = 15 if returning else 7
+        seats = len(args.logs)
+        late_join = seats in (4, 6) and args.late_seat == seats
+        reconnect = seats == 4 and returning in (2, 3, 4)
+        if args.successive or not (late_join or reconnect):
+            parser.error("checkpoint transfer requires the last seat in a four- or six-seat room, or a four-seat reconnect")
+        recipient = returning or seats
+        launch_mask = (1 << (seats if returning else seats - 1)) - 1
         args.checkpoints = True
         logs = {p: p.read_text(encoding="utf8", errors="replace") for p in args.logs}
         transfers = [(p, *m) for p, log in logs.items() for m in re.findall(
@@ -1998,7 +2001,7 @@ def main():
             check_checkpoints(source, removed - 1, launch_mask, True)
             check_ordered_objects(source, args.reconnect_from.read_text(encoding="utf8", errors="replace"),
                                   30, max(before[2]), host, slots, "original guest")
-        for seat in (2, 3, 4):
+        for seat in sorted(slots - {1}):
             start = first if seat == recipient else 30
             if returning:
                 last_full = ((removed - 1) // 30) * 30
@@ -2232,7 +2235,7 @@ def main():
             raise ValueError("physical Agent checks failed")
         print("Stage A action checks passed.")
     if resumed:
-        print(f"Three continuous seats matched from frame 30 and seat {recipient} from {first} through {end}.")
+        print(f"{len(slots) - 1} continuous seats matched from frame 30 and seat {recipient} from {first} through {end}.")
     else:
         print(f"{len(slots)} seats matched for {args.seconds} seconds through frame {end}.")
 

@@ -366,7 +366,8 @@ bool Mp16MultiJoinTest() {
 
 bool Mp16CheckpointJoinTest() {
   static const bool enabled = EnvironmentValue("CRACKDOWN_MP16_CHECKPOINT_JOIN") == "1";
-  return enabled && Mp16JoinTest() && Mp16AutoSeats() == 4 && !Mp16MultiJoinTest();
+  return enabled && Mp16JoinTest() && !Mp16MultiJoinTest() &&
+         (!Mp16ReconnectTest() || Mp16AutoSeats() == 4);
 }
 
 bool Mp16JoinTest() {

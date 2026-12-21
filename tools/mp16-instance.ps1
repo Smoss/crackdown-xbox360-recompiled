@@ -97,9 +97,9 @@ if ($RoadTest) {
     $DriverTest = [switch]$true
 }
 if ($CheckpointJoinTest) {
-    if ($Base -or $MultiJoinTest -or $AutoSeats -ne 4 -or $KeysTest -or
+    if ($Base -or $MultiJoinTest -or ($ReconnectTest -and $AutoSeats -ne 4) -or $KeysTest -or
         -not $StreetLevel -or -not $AutoRoom -or $ReplayRun -or $RaceTest -or $TagTest -or $Worker) {
-        throw 'CheckpointJoinTest requires a four-seat TU6 StreetLevel AutoRoom without other game modes.'
+        throw 'CheckpointJoinTest requires a TU6 StreetLevel AutoRoom without other modes. ReconnectTest requires four seats here.'
     }
     if (-not $ReconnectTest) { $JoinTest = [switch]$true }
 }
