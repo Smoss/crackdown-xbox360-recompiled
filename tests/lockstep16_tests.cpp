@@ -57,6 +57,11 @@ void TestAiTrackerOwner() {
       words[query + layout->ai_subject] = 0;
       words[seats + layout->driver_link] = body + 32;
       CHECK(owner() == expected);
+      words[seats + layout->driver_link] = controller + 32;
+      words[body + layout->character_vehicle] = vehicle + 4;
+      CHECK(!owner());
+      words[body + layout->character_vehicle] = vehicle;
+      CHECK(owner() == expected);
       words[query + layout->ai_subject] = roster.characters[0];
       CHECK(!owner());
       words[query + layout->ai_subject] = 0;

@@ -462,9 +462,11 @@ int main() {
     auto drivers = roster;
     drivers.session = 1;
     for (int i = 0; i < kSeats; ++i) {
-      drivers.characters[i] = agent(i);
+      const auto actor_body = drivers.characters[i] = kHeap + 0xC0000 + 8192*i;
       word(agent(i) + 24, position_vt);
-      word(agent(i) + kLayoutBase.character_owner, agent(i) + kLayoutBase.owner_bias);
+      word(agent(i) + 292, actor_body + 32);
+      word(actor_body + kLayoutBase.character_owner, agent(i) + kLayoutBase.owner_bias);
+      word(actor_body + kLayoutBase.character_vehicle, car);
       word(agent(i) + kLayoutBase.controller_tracker, network + 0x5000 + i * 64);
       word(seats + kLayoutBase.driver_link, agent(i) + 32);
       const auto native = call(ai_tracker_owner, event);
@@ -472,6 +474,7 @@ int main() {
       const auto extra = ExtraTrackerOwner(drivers, kLayoutBase, event,
           [&](uint32_t object, uint32_t offset) { return LoadBE32(base + object, offset); });
       CHECK((native ? native : extra) == agent(i));
+      word(agent(i) + 292, agent(i) + 32);
     }
     word(seats + kLayoutBase.driver_link, 0);
     CHECK(!call(ai_tracker_owner, event));

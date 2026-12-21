@@ -59,7 +59,12 @@ uint32_t ExtraTrackerOwner(const CombatRoster& roster, const GuestLayout& layout
     if (!seats) return 0;
     const auto link = read(seats, layout.driver_link);
     if (link <= 32) return 0;
-    body = link - 32;
+    const auto driver = link - 32;
+    const auto index = roster.Slot(driver);
+    if (!index) return 0;
+    body = roster.characters[index-1];
+    if (driver == roster.controllers[index-1] && (!body || read(body, layout.character_vehicle) != vehicle))
+      return 0;
   }
   const int slot = roster.Slot(body);
   if (slot < 3 || roster.characters[slot - 1] != body) return 0;

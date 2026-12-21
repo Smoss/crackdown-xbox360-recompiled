@@ -4164,3 +4164,24 @@ the roster changes.
 $logs = 2094..2097 | ForEach-Object { "build/mp16-evidence/2094/crackdown_$_.log" }
 python tools/mp16-check-parity.py --seconds 126 --late-seat 4 --two-driver-join --idle-join --driver-setup 330 --checkpoint-join --drop 4 @logs
 ```
+
+### 2A and 2C · Driver tracking and seated restore experiment
+
+The TU6 entry path at `82318938` passes the controller to `8253E290`.
+Seat zero can hold controller + 32 at offset 188. The AI tracker now
+resolves this through the roster and checks the character's vehicle
+before using the controller. The original character link remains valid.
+The retail guest test uses distinct character and controller objects.
+Both layouts have tests for a mismatched car and missing tracker.
+
+Logs 2098–2100 exposed the link type during a checkpoint experiment.
+In 2101–2104 and 2105–2108 a local TU6 probe captured both drivers
+at tick 1,350. Vehicle action event 6 attached seats two and three to
+cars 9 and 4 in the joining game. All nine vehicles and the agent on
+foot matched after 330 setup ticks. Both seated agents failed the
+first physics comparison and admission stopped. In 2105–2108 the
+differences already appeared inside `822E4D90`, then grew by about
+149 and 37,023 respectively between the return from `8214EED0` and
+entry to `82303F68`. Reinstating seat links alone cannot reproduce
+that state. The probes and experimental format were removed. Live
+games still use an on-foot checkpoint and replay the entry inputs.
