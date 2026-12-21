@@ -3951,3 +3951,17 @@ including 47 after the alert cleared. Two of those later impacts
 hit seat 4. Seat 3 returned at frame 946 with full health at the
 next sample. Seat 4 survived. This verifies the staged encounter
 on this route. The test does not establish natural buildup from zero.
+
+## Retail navigation retry
+
+Retail now uses the same timing rule as TU6 for an initial route
+assignment from the retryable navigation search. The 47 instructions
+through the call match after normalizing branch destinations. The
+address verifier checks the call target, controller load and route
+store on both builds. The two other callers run without deferral.
+
+Logs 2010 to 2013 passed the four-player retail encounter again.
+The two hosts in runs 2006 and 2010 matched at all 70 checksum samples.
+All eight logs agreed on combat history, including 13 active roadside
+hits, the alert clear at 858 and the respawn at 946. This is a
+regression test. It does not force a late navigation load.

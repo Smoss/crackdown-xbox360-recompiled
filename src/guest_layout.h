@@ -37,6 +37,7 @@ struct GuestLayout {
   uint32_t npc_role;
   uint32_t npc_ordinary;
   uint32_t npc_squad;
+  uint32_t route_retry_return;
   uint32_t gang_reset_register;
   uint32_t district_manager;
   uint32_t city_characters;
@@ -211,6 +212,7 @@ inline constexpr GuestLayout kLayoutBase = {
     .npc_role = 2740,
     .npc_ordinary = 2744,
     .npc_squad = 2792,
+    .route_retry_return = 0x821914A4,
     .gang_reset_register = 29,
     .district_manager = 0x82DE44F4,
     .city_characters = 0x82DE2368,
@@ -353,7 +355,6 @@ inline constexpr uint32_t kTu6AgentDriftVtable = 0x8208C6D4;
 inline constexpr uint32_t kTu6AnimationManager = 0x82E7981C;
 inline constexpr uint32_t kTu6Action12Vtable = 0x8208D230;
 inline constexpr uint32_t kTu6CityVehicleType = 0x830C51EC;
-inline constexpr uint32_t kTu6RouteRetryReturn = 0x821A41F4;
 inline constexpr uint32_t kTu6EnforcerActorReturn = 0x8240D5AC;
 inline constexpr uint32_t kTu6EnforcerAllyReturn = 0x8240D64C;
 
@@ -383,6 +384,7 @@ inline constexpr GuestLayout kLayoutTitleUpdate6 = {
     .npc_role = 2724,
     .npc_ordinary = 2728,
     .npc_squad = 2776,
+    .route_retry_return = 0x821A41F4,
     .gang_reset_register = 30,
     .district_manager = 0x82E7B9F0,
     .city_characters = 0x82E797A8,

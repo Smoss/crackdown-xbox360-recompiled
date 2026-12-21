@@ -123,6 +123,7 @@ std::map<std::string, Accessor> Accessors() {
   a["mp16_gang_active"] = [](const GuestLayout& l) { return l.gang_active; };
   a["mp16_gang_dispatch"] = [](const GuestLayout& l) { return l.gang_dispatch; };
   a["mp16_gang_id"] = [](const GuestLayout& l) { return l.gang_id; };
+  a["mp16_route_retry_return"] = [](const GuestLayout& l) { return l.route_retry_return; };
   a["mp16_npc_role"] = [](const GuestLayout& l) { return l.npc_role; };
   a["mp16_npc_ordinary"] = [](const GuestLayout& l) { return l.npc_ordinary; };
   a["mp16_npc_squad"] = [](const GuestLayout& l) { return l.npc_squad; };
@@ -279,7 +280,6 @@ void TestRecordMatchesTheLayout() {
       {"mp16_animation_manager", crackdown::kTu6AnimationManager},
       {"mp16_action12_vtable", crackdown::kTu6Action12Vtable},
       {"mp16_city_vehicle_type", crackdown::kTu6CityVehicleType},
-      {"mp16_route_retry_return", crackdown::kTu6RouteRetryReturn},
       {"mp16_enforcer_actor_return", crackdown::kTu6EnforcerActorReturn},
       {"mp16_enforcer_ally_return", crackdown::kTu6EnforcerAllyReturn}};
   for (const Row& row : LoadMap()) {

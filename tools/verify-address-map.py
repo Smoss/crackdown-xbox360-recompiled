@@ -299,6 +299,9 @@ def check_world(image, column, records):
         'prior campaign': returns_to('campaign_read_return', 'read prior guest campaign'),
         'campaign terminator': returns_to('campaign_finish_return', 'preserve guest campaign') and
                                image.word(int(records['mp16_campaign_finish_return'][column], 16) - 12) == 0x38800001,
+        'retry route': returns_to('route_retry_return', 'initial route') and
+                       image.word(int(records['mp16_route_retry_return'][column], 16) - 8) == 0x807C0058,
+        'route assignment': word('initial route', 7) == 0x93DF0084,
         'crowd filter query': calls('crowd nodes', 19, 'spatial query'),
         'crowd descriptor': all(word('spatial query', i) == op for i, op in
                                 [(7, 0x817D0008), (75, 0x817D0014), (82, 0x817D0014)]),
